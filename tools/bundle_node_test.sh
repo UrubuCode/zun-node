@@ -263,6 +263,7 @@ vm __node_vm Script,compileFunction,createContext,SourceTextModule,SyntheticModu
 crypto __node_crypto Hash,Hmac,Cipheriv,Decipheriv,KeyObject,Sign,Verify,ECDH,DiffieHellman,DiffieHellmanGroup
 [.][.]/common/crypto __node_harness_crypto -
 internal/crypto/x509 __node_internal_crypto_x509 -
+internal/crypto/util __node_internal_crypto_util -
 test __node_test test
 test/reporters __node_test_reporters -
 internal/test_runner/utils __node_internal_test_runner_utils -
@@ -448,6 +449,10 @@ internal/crypto/x509 src/buffer/buffer.ts
 internal/crypto/x509 src/string_decoder/string_decoder.ts
 internal/crypto/x509 src/stream/stream.ts
 internal/crypto/x509 src/crypto/crypto.ts
+internal/crypto/util src/buffer/buffer.ts
+internal/crypto/util src/string_decoder/string_decoder.ts
+internal/crypto/util src/stream/stream.ts
+internal/crypto/util src/crypto/crypto.ts
 [.][.]/common/crypto src/buffer/buffer.ts
 [.][.]/common/crypto src/string_decoder/string_decoder.ts
 [.][.]/common/crypto src/stream/stream.ts
@@ -1550,8 +1555,9 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
         [ "$alias" != "$canon" ] || continue
         # Not after a `.`: `'nodejs.util.inspect.custom'` (a symbol
         # description test-console.js spells out) is not a member read of the
-        # `util` alias.
-        printf "s#\\\\(^\\\\|[^.A-Za-z0-9_\$]\\\\)%s\\.%s\\\\b#\\\\1%s#g\n" "$alias" "$canon" "$canon"
+        # `util` alias. Nor right after a quote: `'crypto.Hash constructor is
+        # deprecated.'` is the DEP0179 text test-crypto-hash.js expects.
+        printf "s#\\\\(^\\\\|[^.A-Za-z0-9_\$'\"]\\\\)%s\\.%s\\\\b#\\\\1%s#g\n" "$alias" "$canon" "$canon"
       done
     done
   done

@@ -787,6 +787,12 @@ class __CryptoCipherBase extends Transform {
 
   update(data: any, inputEncoding?: any, outputEncoding?: any): any {
     if (this._finalized === true) throw new ERR_CRYPTO_INVALID_STATE("update");
+    // OpenSSL's `EVP_CipherUpdate` takes an `int` length and the output may
+    // be a block longer than the input, so Node refuses an input within a
+    // block of INT_MAX (nodejs/node#45757) -- before it is ever copied.
+    if (__cIsByteView(data) && Number(data.byteLength) > 2147483647 - 32) {
+      throw new NodeRangeError("ERR_OUT_OF_RANGE", "The value of \"data.byteLength\" is out of range.");
+    }
     const base64: string = __cToBase64(data, inputEncoding, "data");
     // The output encoding is resolved before the cipher runs, so a bad one
     // leaves the state untouched — the order Node's `getDecoder` imposes.
@@ -1753,12 +1759,18 @@ function __cRsaCrypt(op: string, key: any, buffer: any, defaultPadding: number):
     }
     if (key.oaepLabel !== undefined) label = __cKeyBytes(key.oaepLabel, key.encoding, "key.oaepLabel");
   }
+  // A string `buffer` is decoded with the key object's `encoding`, as Node's
+  // `getArrayBufferOrView(buffer, 'buffer', options.encoding)` does.
+  let dataEncoding: any = undefined;
+  if (key !== null && typeof key === "object" && !__cIsKeyObject(key) && !__cIsByteView(key)) {
+    dataEncoding = key.encoding;
+  }
   let data: string = "";
   if (buffer instanceof ArrayBuffer) {
     const bytes: Buffer = Buffer.from(buffer);
     data = bytes.toString("base64");
   } else {
-    data = __cToBase64(buffer, undefined, "buffer");
+    data = __cToBase64(buffer, dataEncoding, "buffer");
   }
   const opts: string = String(padding) + __C_US + hash + __C_US + label;
   const payload: string = __cPayload(
@@ -1873,8 +1885,13 @@ class __CECDHClass {
     const name: string = curve;
     const point: string = __cToBase64(key, inEnc, "key");
     const shape: string = __cEcdhFormat(format);
-    const uncompressed: string = __cPayload(__cNative.cryptoEcdhConvert(name, point, false));
-    return __cFromBase64(__cEcdhPoint(name, uncompressed, shape), outEnc);
+    // An undecodable point is Node's generic `ERR_CRYPTO_OPERATION_FAILED`
+    // here (`ECDH::ConvertKey`), as it is in `setPublicKey` above.
+    const uncompressed: any = __cMaybePayload(__cNative.cryptoEcdhConvert(name, point, false));
+    if (uncompressed === undefined) {
+      throw new NodeError("ERR_CRYPTO_OPERATION_FAILED", "Failed to convert Buffer to EC_POINT");
+    }
+    return __cFromBase64(__cEcdhPoint(name, String(uncompressed), shape), outEnc);
   }
 }
 
@@ -3085,6 +3102,16 @@ function __cIsX509Certificate(value: any): boolean {
 const __node_internal_crypto_x509: any = {
   X509Certificate: X509Certificate,
   isX509Certificate: __cIsX509Certificate,
+};
+
+// `internal/crypto/util`, the part `test-crypto-sec-level.js` reaches
+// (`--expose-internals`). There is no OpenSSL here; the answer is the default
+// security level of the OpenSSL 3.5 the harness reports (`SSL_CTX_new`'s
+// `OPENSSL_TLS_SECURITY_LEVEL`, 2 since 3.2).
+const __node_internal_crypto_util: any = {
+  getOpenSSLSecLevel(): number {
+    return 2;
+  },
 };
 
 // ---------------------------------------------------------------------------
