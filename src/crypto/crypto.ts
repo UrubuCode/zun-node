@@ -81,9 +81,10 @@
 //     (the free functions below take the stream as `any`, because a class
 //     method is unreachable as a value — zun#19). `src/zlib/zlib.ts` documents
 //     the same finding at `ZlibBase`.
-//   * a class cannot be called without `new` in this engine (zun#25), so
-//     `crypto.Hash('sha256')` — the DEP0179 form two corpus files use — raises
-//     a `ReferenceError` instead of constructing.
+//   * a class cannot be called without `new` (that is ES semantics, not an
+//     engine gap), so the nine constructors Node lets a caller invoke plainly
+//     -- `crypto.Hash('sha256')`, the DEP0179 form -- are plain functions over
+//     `__C<Name>Class`; see "Constructors callable without `new`".
 //
 // ---------------------------------------------------------------------------
 // The one deviation that is scheduling, not behaviour
@@ -488,7 +489,7 @@ function __cFromBase64(base64: string, encoding: any): any {
 // The emitted-once bookkeeping is a module-level table rather than a closure
 // so that every call site shares it.
 
-const __cWarned: any = { DEP0182: false, DEP0198: false };
+const __cWarned: any = { DEP0179: false, DEP0181: false, DEP0182: false, DEP0198: false };
 
 function __cEmitWarning(code: string, message: string): void {
   if (__cWarned[code] === true) return;
@@ -526,6 +527,8 @@ function __cOutputLength(options: any): number {
 // `_transform` / `_flush` accessors, for the reason the header note gives.
 
 // `Hash.prototype._transform` / `Hmac.prototype._transform`.
+// Synchronous callback, as Node's `Hash.prototype._transform` has: see
+// `__cCipherTransformHook`.
 function __cDigestTransformHook(self: any, chunk: any, encoding: any, cb: any): void {
   let failure: any = null;
   try {
@@ -533,7 +536,7 @@ function __cDigestTransformHook(self: any, chunk: any, encoding: any, cb: any): 
   } catch (error) {
     failure = error;
   }
-  __cTick(cb, failure === null ? undefined : failure);
+  cb(failure === null ? undefined : failure);
 }
 
 // The finalized digest, computed once and cached on the object.
@@ -566,7 +569,7 @@ function __cDigestFlushHook(self: any, cb: any): void {
   } catch (error) {
     failure = error;
   }
-  __cTick(cb, failure === null ? undefined : failure);
+  cb(failure === null ? undefined : failure);
 }
 
 // `process.nextTick`, through `../process/process.ts`' FIFO queue — which is
@@ -601,6 +604,7 @@ class __CryptoDigestBase extends Transform {
   _finalized: any = false;
   _algorithm: any = "";
   _outputLength: any = -1;
+  _isHmac: any = false;
   // The finalized digest as base64, or `null` while the state is still open.
   // See `__cFinalizeDigest`.
   _digest: any = null;
@@ -624,7 +628,12 @@ class __CryptoDigestBase extends Transform {
   }
 
   digest(outputEncoding?: any): any {
-    if (this._finalized === true) throw new ERR_CRYPTO_HASH_FINALIZED();
+    if (this._finalized === true) {
+      // A second `hmac.digest()` answers an empty digest in Node (the
+      // context is gone); a second `hash.digest()` is an error.
+      if (this._isHmac === true) return __cFromBase64("", outputEncoding);
+      throw new ERR_CRYPTO_HASH_FINALIZED();
+    }
     // The encoding is resolved *before* the object is marked finalized, so an
     // encoding whose `toString` throws leaves it usable, as in Node.
     const answer: any = __cFromBase64(__cFinalizeDigest(this), outputEncoding);
@@ -633,7 +642,7 @@ class __CryptoDigestBase extends Transform {
   }
 }
 
-class Hash extends __CryptoDigestBase {
+class __CHashClass extends __CryptoDigestBase {
   constructor(algorithm: any, options?: any) {
     super(options);
     __cValidateString(algorithm, "algorithm");
@@ -661,11 +670,15 @@ class Hash extends __CryptoDigestBase {
   // with a different XOF output length.
   copy(options?: any): any {
     if (this._finalized === true) throw new ERR_CRYPTO_HASH_FINALIZED();
-    const requested: number = __cOutputLength(options);
+    // A copy without `options.outputLength` takes the algorithm's default
+    // XOF length, not the original's (`createHash('shake256', {
+    // outputLength: 0 }).copy()` digests 32 bytes in Node).
+    let requested: number = __cOutputLength(options);
+    if (requested < 0) requested = __cDefaultXofLength(String(this._algorithm));
     const payload: string = __cPayload(
       __cNative.cryptoHashCopy(Number(this._handle), requested),
     );
-    const copy: any = new Hash(String(this._algorithm), __cCopyOptions(this, options));
+    const copy: any = new __CHashClass(String(this._algorithm), options);
     // The fresh `Hash` allocated a handle of its own in its constructor;
     // replace it with the cloned state and release the unused one.
     __cNative.cryptoHashFree(Number(copy._handle));
@@ -674,18 +687,27 @@ class Hash extends __CryptoDigestBase {
   }
 }
 
-// The options a `copy()` passes to the new `Hash`: the caller's, or an
-// explicit `outputLength` of the original when none was given, so the copy
-// inherits the length rather than falling back to the algorithm default.
-function __cCopyOptions(self: any, options: any): any {
-  if (options !== undefined && options !== null) return options;
-  if (Number(self._outputLength) < 0) return undefined;
-  return { outputLength: Number(self._outputLength) };
+// `Hash` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function Hash(algorithm?: any, options?: any): any {
+  __cEmitWarning("DEP0179", "crypto.Hash constructor is deprecated.");
+  return new __CHashClass(algorithm, options);
+}
+(Hash as any).prototype = __CHashClass.prototype;
+
+// The default output length of an XOF digest (`shake128`/`shake256`), or -1
+// for a fixed-length one, which keeps the length the native already has.
+function __cDefaultXofLength(name: string): number {
+  const lower: string = name.toLowerCase();
+  if (lower === "shake128") return 16;
+  if (lower === "shake256") return 32;
+  return -1;
 }
 
-class Hmac extends __CryptoDigestBase {
+class __CHmacClass extends __CryptoDigestBase {
   constructor(algorithm: any, key: any, options?: any) {
     super(options);
+    this._isHmac = true;
     __cValidateString(algorithm, "hmac");
     const name: string = algorithm;
     const keyBase64: string = __cKeyToBase64(key, __cOptionEncoding(options), "key");
@@ -693,6 +715,14 @@ class Hmac extends __CryptoDigestBase {
     this._algorithm = name;
   }
 }
+
+// `Hmac` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function Hmac(hmac?: any, key?: any, options?: any): any {
+  __cEmitWarning("DEP0181", "crypto.Hmac constructor is deprecated.");
+  return new __CHmacClass(hmac, key, options);
+}
+(Hmac as any).prototype = __CHmacClass.prototype;
 
 // `options.encoding`, which is how a string key's encoding reaches
 // `createHmac`.
@@ -706,7 +736,10 @@ function __cOptionEncoding(options: any): any {
 // Cipheriv and Decipheriv
 // ---------------------------------------------------------------------------
 
-// `Cipher.prototype._transform`.
+// `Cipher.prototype._transform`. Like Node's, the callback runs
+// synchronously: a deferred one leaves `end(data); read()` reading only the
+// `update()` output, because `_flush` (and so `final()`'s block) would come a
+// tick later (`test-crypto-cipheriv-decipheriv.js`' streaming case).
 function __cCipherTransformHook(self: any, chunk: any, encoding: any, cb: any): void {
   let failure: any = null;
   try {
@@ -714,7 +747,7 @@ function __cCipherTransformHook(self: any, chunk: any, encoding: any, cb: any): 
   } catch (error) {
     failure = error;
   }
-  __cTick(cb, failure === null ? undefined : failure);
+  cb(failure === null ? undefined : failure);
 }
 
 // `Cipher.prototype._flush`.
@@ -725,7 +758,7 @@ function __cCipherFlushHook(self: any, cb: any): void {
   } catch (error) {
     failure = error;
   }
-  __cTick(cb, failure === null ? undefined : failure);
+  cb(failure === null ? undefined : failure);
 }
 
 class __CryptoCipherBase extends Transform {
@@ -899,7 +932,7 @@ function __cCipherOut(self: any, base64: string, encoding: any): any {
   return decoder.write(bytes);
 }
 
-class Cipheriv extends __CryptoCipherBase {
+class __CCipherivClass extends __CryptoCipherBase {
   constructor(cipher: any, key: any, iv: any, options?: any) {
     super(true, __cCipherInit(cipher, true, key, iv, options), options);
     this._mode = __cCipherMode(cipher);
@@ -907,13 +940,27 @@ class Cipheriv extends __CryptoCipherBase {
   }
 }
 
-class Decipheriv extends __CryptoCipherBase {
+// `Cipheriv` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function Cipheriv(cipher?: any, key?: any, iv?: any, options?: any): any {
+  return new __CCipherivClass(cipher, key, iv, options);
+}
+(Cipheriv as any).prototype = __CCipherivClass.prototype;
+
+class __CDecipherivClass extends __CryptoCipherBase {
   constructor(cipher: any, key: any, iv: any, options?: any) {
     super(false, __cCipherInit(cipher, false, key, iv, options), options);
     this._mode = __cCipherMode(cipher);
     this._explicitTagLength = __cExplicitTagLength(options);
   }
 }
+
+// `Decipheriv` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function Decipheriv(cipher?: any, key?: any, iv?: any, options?: any): any {
+  return new __CDecipherivClass(cipher, key, iv, options);
+}
+(Decipheriv as any).prototype = __CDecipherivClass.prototype;
 
 // The native `init`, with Node's argument validation in front of it. Runs as
 // an argument expression of the `super(...)` call, because nothing may precede
@@ -1588,7 +1635,7 @@ function __cSignData(data: any): string {
 
 // `Sign` / `Verify`: the data is buffered (as base64 chunks) and the one-shot
 // natives run at `sign()` / `verify()`.
-class Sign {
+class __CSignClass {
   __cAlgorithm: string = "";
   __cChunks: string[] = [];
   constructor(algorithm: any, options?: any) {
@@ -1620,7 +1667,14 @@ class Sign {
   }
 }
 
-class Verify {
+// `Sign` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function Sign(algorithm?: any, options?: any): any {
+  return new __CSignClass(algorithm, options);
+}
+(Sign as any).prototype = __CSignClass.prototype;
+
+class __CVerifyClass {
   __cAlgorithm: string = "";
   __cChunks: string[] = [];
   constructor(algorithm: any, options?: any) {
@@ -1648,6 +1702,13 @@ class Verify {
     return __cVerifyBytes(this.__cAlgorithm, __cJoinChunks(this.__cChunks), publicKey, sig);
   }
 }
+
+// `Verify` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function Verify(algorithm?: any, options?: any): any {
+  return new __CVerifyClass(algorithm, options);
+}
+(Verify as any).prototype = __CVerifyClass.prototype;
 
 class ERR_CRYPTO_SIGN_KEY_REQUIRED extends NodeError {
   constructor() {
@@ -1739,7 +1800,7 @@ function __cEcdhPoint(curve: string, uncompressed: string, format: string): stri
   return bytes.toString("base64");
 }
 
-class ECDH {
+class __CECDHClass {
   __cCurve: string = "";
   __cPrivate: string = "";
   __cPublic: string = "";
@@ -1816,6 +1877,16 @@ class ECDH {
     return __cFromBase64(__cEcdhPoint(name, uncompressed, shape), outEnc);
   }
 }
+
+// `ECDH` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function ECDH(curve?: any): any {
+  return new __CECDHClass(curve);
+}
+(ECDH as any).prototype = __CECDHClass.prototype;
+(ECDH as any).convertKey = function (key: any, curve: any, inEnc?: any, outEnc?: any, format?: any): any {
+  return __CECDHClass.convertKey(key, curve, inEnc, outEnc, format);
+};
 
 // ---------------------------------------------------------------------------
 // Finite-field Diffie-Hellman
@@ -1894,7 +1965,7 @@ class __CryptoDhBase {
   }
 }
 
-class DiffieHellman extends __CryptoDhBase {
+class __CDiffieHellmanClass extends __CryptoDhBase {
   constructor(sizeOrKey: any, keyEncoding?: any, generator?: any, genEncoding?: any) {
     super();
     let gen: any = generator;
@@ -1978,7 +2049,14 @@ class DiffieHellman extends __CryptoDhBase {
   }
 }
 
-class DiffieHellmanGroup extends __CryptoDhBase {
+// `DiffieHellman` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function DiffieHellman(sizeOrKey?: any, keyEncoding?: any, generator?: any, genEncoding?: any): any {
+  return new __CDiffieHellmanClass(sizeOrKey, keyEncoding, generator, genEncoding);
+}
+(DiffieHellman as any).prototype = __CDiffieHellmanClass.prototype;
+
+class __CDiffieHellmanGroupClass extends __CryptoDhBase {
   constructor(name: any) {
     super();
     __cValidateString(name, "name");
@@ -1990,6 +2068,13 @@ class DiffieHellmanGroup extends __CryptoDhBase {
     this.__cGenerator = __cIntBytes(2);
   }
 }
+
+// `DiffieHellmanGroup` is callable without `new`, as Node's ES5 constructor is;
+// see "Constructors callable without `new`" below.
+function DiffieHellmanGroup(name?: any): any {
+  return new __CDiffieHellmanGroupClass(name);
+}
+(DiffieHellmanGroup as any).prototype = __CDiffieHellmanGroupClass.prototype;
 
 // ---------------------------------------------------------------------------
 // Primes (`lib/internal/crypto/random.js`)
@@ -2264,6 +2349,33 @@ function __cScrypt(password: any, salt: any, keylen: any, options: any): string 
       Number(params.parallelization),
       Number(keylen),
     ),
+  );
+}
+
+// `argon2` / `argon2Sync` (`lib/internal/crypto/argon2.js`): Node's argument
+// checks, in its order, then RFC 9106 in the native.
+function __cArgon2(algorithm: any, parameters: any): string {
+  __cValidateString(algorithm, "algorithm");
+  const variant: string = algorithm;
+  if (variant !== "argon2d" && variant !== "argon2i" && variant !== "argon2id") {
+    throw new ERR_INVALID_ARG_VALUE("algorithm", algorithm, "must be one of: 'argon2d', 'argon2i', 'argon2id'");
+  }
+  __cValidateObject(parameters, "parameters");
+  const message: string = __cKdfToBase64(parameters.message, "parameters.message");
+  const nonce: string = __cKdfToBase64(parameters.nonce, "parameters.nonce");
+  __cValidateInteger(Buffer.from(nonce, "base64").length, "parameters.nonce.byteLength", 8, 4294967295);
+  let secret: string = "";
+  if (parameters.secret !== undefined) secret = __cKdfToBase64(parameters.secret, "parameters.secret");
+  let associatedData: string = "";
+  if (parameters.associatedData !== undefined) {
+    associatedData = __cKdfToBase64(parameters.associatedData, "parameters.associatedData");
+  }
+  const parallelism: number = __cValidateInteger(parameters.parallelism, "parameters.parallelism", 1, 16777215);
+  const tagLength: number = __cValidateInteger(parameters.tagLength, "parameters.tagLength", 4, 4294967295);
+  const memory: number = __cValidateInteger(parameters.memory, "parameters.memory", 8 * parallelism, 4294967295);
+  const passes: number = __cValidateInteger(parameters.passes, "parameters.passes", 1, 4294967295);
+  return __cPayload(
+    __cNative.cryptoArgon2(variant, message, nonce, secret, associatedData, parallelism, tagLength, memory, passes),
   );
 }
 
@@ -3642,6 +3754,22 @@ const __cWebcrypto: any = {
 };
 
 // ---------------------------------------------------------------------------
+// Constructors callable without `new`
+// ---------------------------------------------------------------------------
+//
+// Node's `Hash`, `Hmac`, `Cipheriv`, `Decipheriv`, `Sign`, `Verify`, `ECDH`,
+// `DiffieHellman` and `DiffieHellmanGroup` are ES5 functions that answer
+// `new X(...)` when called plainly (`crypto.Hash('sha256')`), and the corpus
+// asserts both forms. A class constructor cannot be called, so each class is
+// declared as `__C<Name>Class` and `<Name>` is a plain function that
+// constructs it and shares its prototype: `instanceof <Name>` stays true, and
+// `new <Name>(...)` answers the same object. The plain names are what the
+// module object exports and what the bundler binds a destructured import to.
+// The wrappers declare no `this` parameter on purpose: a function declared
+// with one loses its first argument when it is called through an `any` value
+// (zun engine bug, see docs/reports/crypto.md).
+
+// ---------------------------------------------------------------------------
 // The module object
 // ---------------------------------------------------------------------------
 
@@ -3655,10 +3783,10 @@ const __node_crypto: any = {
   KeyObject: KeyObject,
 
   createHash(algorithm: any, options?: any): any {
-    return new Hash(algorithm, options);
+    return new __CHashClass(algorithm, options);
   },
   createHmac(algorithm: any, key: any, options?: any): any {
-    return new Hmac(algorithm, key, options);
+    return new __CHmacClass(algorithm, key, options);
   },
 
   // `crypto.hash(algorithm, data, outputEncoding | options)`, Node 21's
@@ -3782,6 +3910,15 @@ const __node_crypto: any = {
     }
     __cDeferred(callback, function (): any {
       return Buffer.from(__cPbkdf2(password, salt, iterations, keylen, digest), "base64");
+    });
+  },
+
+  argon2Sync(algorithm: any, parameters: any): any {
+    return Buffer.from(__cArgon2(algorithm, parameters), "base64");
+  },
+  argon2(algorithm: any, parameters: any, callback: any): void {
+    __cDeferred(callback, function (): any {
+      return Buffer.from(__cArgon2(algorithm, parameters), "base64");
     });
   },
 
