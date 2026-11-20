@@ -296,7 +296,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-assert:start -->
 ### Node.js v25 `assert` compatibility
 
-`█████░░░░░░░░░░░░░░░░░░░` **21.4%** — 3 / 14 Node `test-assert*` tests passing
+`██████░░░░░░░░░░░░░░░░░░` **28.5%** — 4 / 14 Node `test-assert*` tests passing
 <!-- node-assert:end -->
 
 > `assert` is the module every other corpus runs *through* — each
