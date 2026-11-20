@@ -11,8 +11,11 @@
 //!      `killSignal` is `SIGTERM`, so on Unix the signal is delivered with
 //!      `libc::kill` and only Windows (which has no signals — libuv's `uv_kill`
 //!      terminates the process whatever the signal) falls back to `kill()`.
-//!   3. **`maxBuffer`.** A pipe that produces more than `maxBuffer` bytes is
-//!      truncated there and the result carries `ENOBUFS`, as Node reports.
+//!   3. **`maxBuffer`.** Once a pipe has produced more than `maxBuffer` bytes
+//!      reading stops and the result carries `ENOBUFS`. The output is *not*
+//!      cut at `maxBuffer`: like libuv's `spawn_sync`, the chunk that crossed
+//!      the limit is kept whole (Node's tests assert `maxBuffer: 1` still
+//!      returns the first line).
 
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -560,17 +563,15 @@ fn run(request: &Request) -> Reply {
     }
     let mut overflowed = false;
     if let Some(handle) = out_reader {
-        let mut bytes = handle.join().unwrap_or_default();
+        let bytes = handle.join().unwrap_or_default();
         if request.max_buffer != u64::MAX && bytes.len() as u64 > request.max_buffer {
-            bytes.truncate(request.max_buffer as usize);
             overflowed = true;
         }
         reply.stdout = Some(bytes);
     }
     if let Some(handle) = err_reader {
-        let mut bytes = handle.join().unwrap_or_default();
+        let bytes = handle.join().unwrap_or_default();
         if request.max_buffer != u64::MAX && bytes.len() as u64 > request.max_buffer {
-            bytes.truncate(request.max_buffer as usize);
             overflowed = true;
         }
         reply.stderr = Some(bytes);

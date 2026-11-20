@@ -259,6 +259,7 @@ internal/readline/callbacks __node_internal_readline_callbacks -
 internal/util/inspect __node_internal_util_inspect -
 [.][.]/common/arraystream __node_harness_arraystream ArrayStream
 [.][.]/common/countdown __node_harness_countdown Countdown
+[.][.]/common/child_process __node_harness_child_process -
 vm __node_vm Script,compileFunction,createContext,SourceTextModule,SyntheticModule
 crypto __node_crypto Hash,Hmac,Cipheriv,Decipheriv,KeyObject,Sign,Verify,ECDH,DiffieHellman,DiffieHellmanGroup
 [.][.]/common/crypto __node_harness_crypto -
@@ -523,6 +524,11 @@ internal/util/inspect src/readline/readline.ts
 [.][.]/common/arraystream src/stream/stream.ts
 [.][.]/common/arraystream tools/harness/arraystream.ts
 [.][.]/common/countdown tools/harness/countdown.ts
+[.][.]/common/child_process src/buffer/buffer.ts
+[.][.]/common/child_process src/string_decoder/string_decoder.ts
+[.][.]/common/child_process src/stream/stream.ts
+[.][.]/common/child_process src/child_process/child_process.ts
+[.][.]/common/child_process tools/harness/child_process_common.ts
 tty src/buffer/buffer.ts
 tty src/string_decoder/string_decoder.ts
 tty src/stream/stream.ts

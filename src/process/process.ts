@@ -2228,6 +2228,10 @@ function __processInstallNative(ops: any): void {
       process.arch = String(row[3]);
       process.execPath = String(row[4]);
       process.argv = __processBuildArgv(String(row[4]));
+      // A re-executed child's `argv0` (src/child_process/child_process.ts).
+      if (host.envHas("ZUN_NODE_ARGV0")) {
+        process.argv0 = String(host.envGet("ZUN_NODE_ARGV0"));
+      }
     }
   }
 

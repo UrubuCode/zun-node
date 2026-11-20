@@ -186,11 +186,12 @@ fn ignored_stdio_is_not_captured() {
 }
 
 #[test]
-fn max_buffer_truncates_and_reports_enobufs() {
+fn max_buffer_overflow_reports_enobufs_and_keeps_the_chunk() {
     let mut request = shell_request("echo abcdefghij");
     request.max_buffer = "3".to_owned();
     let fields = call(&request);
-    assert_eq!(decode_base64(&fields[3]).len(), 3);
+    // The chunk that crossed the limit is kept whole, as libuv's spawn_sync does.
+    assert!(decode_base64(&fields[3]).starts_with("abcdefghij"));
     assert_eq!(fields[7], "ENOBUFS");
 }
 

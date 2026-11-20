@@ -355,6 +355,9 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
   // Does the command line run `process.execPath`? Only then does the child
   // need the re-execution variables (see below).
   let mentionsExec: boolean = String(file).indexOf(String(process.execPath)) !== -1;
+  // A direct spawn of `process.execPath` (no shell) hands its `argv[0]` over.
+  const directExec: boolean = String(file) === String(process.execPath) &&
+    (shell === undefined || shell === null || shell === false);
   for (let i = 0; i < Number(args.length); i++) {
     if (String(args[i]).indexOf(String(process.execPath)) !== -1) mentionsExec = true;
   }
@@ -419,7 +422,7 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
     const value: any = sourceEnv[key];
     if (value === undefined) continue;
     // Set afresh below for a re-execution, never inherited (see there).
-    if (key === "ZUN_NODE_PPID") continue;
+    if (key === "ZUN_NODE_PPID" || key === "ZUN_NODE_ARGV0") continue;
     const folded: string = __cpIsWindows ? key.toUpperCase() : key;
     if (seen[folded] === true) continue;
     seen[folded] = true;
@@ -442,6 +445,10 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
     // the child's `zun` is not this process. `process.ppid` in the child reads
     // this instead (`__processInstallNative`).
     pairs.push("ZUN_NODE_PPID=" + String(process.pid));
+    // Likewise the child's `process.argv0`: the launcher's own `argv[0]` never
+    // reaches the child's `zun`, so the requested one (`options.argv0`, or the
+    // file) travels here.
+    pairs.push("ZUN_NODE_ARGV0=" + (directExec ? String(argv[0]) : String(process.execPath)));
   }
 
   return {
@@ -1072,6 +1079,11 @@ class ChildProcess extends EventEmitter {
   }
 }
 
+// `ChildProcess.prototype[SymbolDispose]`: kill a child that has not been.
+(ChildProcess.prototype as any)[Symbol.dispose] = function (this: any): void {
+  if (this.killed !== true) this.kill();
+};
+
 // `child.kill(sig)`.
 function __cpKill(child: any, sig: any): boolean {
   const signal: string =
@@ -1145,6 +1157,10 @@ function __cpOnExit(child: any, exitCode: any, signalCode: any): void {
   }
   if (child.stdin !== null && child.stdin !== undefined) child.stdin.destroy();
   child._handle = null;
+  if (child._patience === true) {
+    child._patience = false;
+    __ioPatience.holders = Number(__ioPatience.holders) - 1;
+  }
   // A child that exits without ever connecting its channel never sends the
   // EOF that would end it.
   const link: any = child._ipc;
@@ -1399,6 +1415,18 @@ function __cpSpawnInto(child: any, o: any, killSignal: string): void {
   const errId: number = Number(fields[5]);
   state.proc = procId;
   child._handle = { id: procId };
+  // A re-execution of `process.execPath` (it carries `ZUN_NODE_PPID`, see
+  // `__cpNormalize`) spends its first seconds bundling and compiling the
+  // child script, which can outlast the harness's I/O deadline. Hold the
+  // loop's patience until it exits, as a `Worker` does; the runner's own
+  // timeout stays the guard against a child that never ends.
+  for (let i = 0; i < Number(envPairs.length); i++) {
+    if (String(envPairs[i]).indexOf("ZUN_NODE_PPID=") === 0) {
+      child._patience = true;
+      __ioPatience.holders = Number(__ioPatience.holders) + 1;
+      break;
+    }
+  }
 
   if (stdinId !== 0) {
     const sink: any = new __CpWritable();
