@@ -307,6 +307,30 @@ function __harnessDnsErrorLookupMock(code?: any, syscall?: any): any {
   };
 }
 
+// `createMockedLookup(...addresses)`: a `lookup` that answers the given
+// addresses without asking any resolver -- all of them for `all: true`, the
+// first otherwise -- on a later tick. The rest parameter is spelled as four
+// optional ones (no `test-net-*` file passes more than two).
+function __harnessDnsCreateMockedLookup(a?: any, b?: any, c?: any, d?: any): any {
+  const addresses: any[] = [];
+  for (const address of [a, b, c, d]) {
+    if (address === undefined) continue;
+    const text: string = String(address);
+    addresses.push({ address: text, family: text.indexOf(":") !== -1 ? 6 : 4 });
+  }
+  return function (hostname: any, options: any, cb: any): void {
+    if (options !== null && options !== undefined && options.all === true) {
+      process.nextTick(function (): void {
+        cb(null, addresses);
+      });
+      return;
+    }
+    process.nextTick(function (): void {
+      cb(null, addresses[0].address, addresses[0].family);
+    });
+  };
+}
+
 // A class instance rather than an object literal: an argument handed to a
 // plain function stored in an object-literal property arrives degraded (a
 // `Buffer` no longer answers `Buffer.isBuffer`), while a class method receives
@@ -325,6 +349,9 @@ class __HarnessDns {
   errorLookupMock(code?: any, syscall?: any): any {
     return __harnessDnsErrorLookupMock(code, syscall);
   }
+  // A function-valued field, not a method: a method called through an `any`
+  // receiver loses a returned function (zun#138, zun#170).
+  createMockedLookup: any = __harnessDnsCreateMockedLookup;
 }
 
 const __node_harness_dns: any = new __HarnessDns();

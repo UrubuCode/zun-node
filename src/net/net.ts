@@ -642,10 +642,33 @@ function __netDefaultLookup(hostname: any, options: any, callback: any): void {
 // honoured and reported while the racing is not — `__netState.autoSelectFamily`
 // decides whether an AAAA answer is tried before an A one, which is the part
 // `test-net-autoselectfamily-ipv4first.js` observes.
-const __netState: any = {
-  autoSelectFamily: true,
-  autoSelectFamilyAttemptTimeout: 250,
-};
+const __netState: any = __netInitialState();
+
+// Node seeds both defaults from `--[no-]network-family-autoselection` and
+// `--network-family-autoselection-attempt-timeout=N`. The `zun` CLI has no
+// such flags, so they are read the way `src/dns/dns.ts` reads
+// `--dns-result-order`: from `NODE_OPTIONS` and the engine's option vector.
+function __netInitialState(): any {
+  const state: any = { autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 250 };
+  const words: string[] = [];
+  const raw: any = __processEnvGet("NODE_OPTIONS");
+  if (typeof raw === "string" && raw !== "") {
+    for (const word of raw.split(" ")) words.push(word);
+  }
+  for (const word of process.execArgv) words.push(String(word));
+  const prefix = "--network-family-autoselection-attempt-timeout=";
+  for (const word of words) {
+    if (word === "--no-network-family-autoselection") state.autoSelectFamily = false;
+    if (word === "--network-family-autoselection") state.autoSelectFamily = true;
+    if (word.slice(0, prefix.length) === prefix) {
+      const value: number = Number(word.slice(prefix.length));
+      if (value > 0 && value === Math.floor(value)) {
+        state.autoSelectFamilyAttemptTimeout = value < 10 ? 10 : value;
+      }
+    }
+  }
+  return state;
+}
 
 function __netGetDefaultAutoSelectFamily(): boolean {
   return __netState.autoSelectFamily === true;
@@ -764,6 +787,10 @@ class Socket extends Duplex {
       optNoDelay: false,
       optKeepAlive: false,
       optKeepAliveDelay: 0,
+      // What the handle was last told (Node's `kSetNoDelay`/`kSetKeepAlive`).
+      noDelaySet: false,
+      keepAliveSet: false,
+      keepAliveDelaySet: 0,
       // `setTimeout`'s timer and its listener.
       timeout: 0,
       timer: null,
@@ -816,11 +843,25 @@ class Socket extends Duplex {
     });
 
     if (__netIsObj(options)) {
-      if (options.handle !== undefined && options.handle !== null) {
+      const given: any = options.handle;
+      if (given !== undefined && given !== null && typeof given === "object" && typeof given.__zunId !== "number") {
+        // A handle object that is not one of ours -- the corpus hands
+        // `{ setNoDelay, readStart }` fakes in. Node keeps it as `_handle`
+        // and calls into it; there is no loop handle behind it.
+        self._handle = given;
+      } else if (given !== undefined && given !== null) {
         // `new net.Socket({ handle })` adopts a handle the loop already has,
-        // which is how `Server` builds the socket it emits.
-        __netAdopt(self, Number(options.handle), options);
+        // which is how `Server` builds the socket it emits; one of our own
+        // wraps (`{ handle: socket._handle }`) names its loop handle.
+        __netAdopt(self, typeof given === "object" ? Number(given.__zunId) : Number(given), options);
       } else if (options.fd !== undefined && options.fd !== null) {
+        // `validateInt32(fd, 'options.fd', 0)` comes first.
+        if (typeof options.fd !== "number") {
+          throw new ERR_INVALID_ARG_TYPE("options.fd", "number", options.fd);
+        }
+        if (options.fd < 0 || options.fd !== Math.floor(options.fd) || options.fd > 2147483647) {
+          throw new ERR_OUT_OF_RANGE("options.fd", ">= 0 && <= 2147483647", options.fd);
+        }
         // A raw fd is a different kernel object story (a pipe, a tty or a
         // socket, decided by `fstat`), and the loop has only the socket half.
         throw new ERR_INVALID_ARG_VALUE(
@@ -839,8 +880,13 @@ class Socket extends Duplex {
       this._sockState.optNoDelay = __netTruthy(options.noDelay);
       this._sockState.optKeepAlive = __netTruthy(options.keepAlive);
       this._sockState.optKeepAliveDelay = options.keepAliveInitialDelay;
-      if (this._sockState.optNoDelay === true) __netSetNoDelay(self, true);
+      if (this._sockState.optNoDelay === true) {
+        this._sockState.noDelaySet = true;
+        __netSetNoDelay(self, true);
+      }
       if (this._sockState.optKeepAlive === true) {
+        this._sockState.keepAliveSet = true;
+        this._sockState.keepAliveDelaySet = __netKeepAliveSeconds(options.keepAliveInitialDelay);
         __netSetKeepAlive(self, true, options.keepAliveInitialDelay);
       }
     }
@@ -885,12 +931,37 @@ class Socket extends Duplex {
   }
 
   setNoDelay(enable?: any): any {
-    __netSetNoDelay(this, enable === undefined ? true : enable === true);
+    // Node's `kSetNoDelay`: truthiness, and the handle is only told about a
+    // change (test-net-socket-setnodelay.js counts the calls).
+    const on: boolean = enable === undefined ? true : __netTruthy(enable);
+    const state: any = this._sockState;
+    if (this._handle === null || this._handle === undefined) {
+      state.optNoDelay = on;
+      return this;
+    }
+    if (on !== (state.noDelaySet === true)) {
+      state.noDelaySet = on;
+      __netSetNoDelay(this, on);
+    }
     return this;
   }
 
   setKeepAlive(enable?: any, initialDelay?: any): any {
-    __netSetKeepAlive(this, enable === undefined ? true : enable === true, initialDelay);
+    // Node's `kSetKeepAlive` / `kSetKeepAliveInitialDelay`: the handle is
+    // only called when the flag or the (whole-second) delay changes.
+    const on: boolean = __netTruthy(enable);
+    const state: any = this._sockState;
+    if (this._handle === null || this._handle === undefined) {
+      state.optKeepAlive = on;
+      state.optKeepAliveDelay = initialDelay;
+      return this;
+    }
+    const seconds: number = __netKeepAliveSeconds(initialDelay);
+    if (on !== (state.keepAliveSet === true) || (on && seconds !== Number(state.keepAliveDelaySet))) {
+      state.keepAliveSet = on;
+      state.keepAliveDelaySet = seconds;
+      __netSetKeepAlive(this, on, initialDelay);
+    }
     return this;
   }
 
@@ -947,10 +1018,14 @@ class Socket extends Duplex {
   // ---- the readings -------------------------------------------------------
 
   get bytesRead(): any {
+    if (!__netIsInstance(this)) return undefined;
     return Number(this._sockState.bytesRead);
   }
 
   get bytesWritten(): any {
+    // Read through a prototype (`net.Socket.prototype.bytesWritten`), Node's
+    // getter answers `undefined`; here the field read would throw.
+    if (!__netIsInstance(this)) return undefined;
     // Node counts the bytes *queued*, not the bytes flushed, so a write that
     // has not reached the kernel is already included.
     const state: any = this._sockState;
@@ -1027,6 +1102,12 @@ class Socket extends Duplex {
 // socket whose peer ends also ends), and the readable side must not be
 // auto-destroyed, because a half-open socket is still writable after its
 // readable side ended.
+// Whether a getter's receiver is a constructed socket rather than a prototype
+// in its chain: only an instance carries the `_sockState` field.
+function __netIsInstance(self: any): boolean {
+  return Object.prototype.hasOwnProperty.call(self, "_sockState");
+}
+
 function __netSocketOptions(options: any): any {
   if (__netIsObj(options)) {
     // Node refuses the three object-mode knobs outright: a socket is a byte
@@ -1171,6 +1252,11 @@ function __netOnEnd(self: any): void {
   state.eof = true;
   __netUpdateReadInterest(self);
   self.push(null);
+  // Node's `onStreamRead` follows the EOF push with `read(0)`: a socket that
+  // nobody reads (no `'data'` listener, never resumed) must still emit
+  // `'end'` once its buffer is empty, or a client that only listens for
+  // `'end'` waits forever.
+  self.read(0);
   if (self.allowHalfOpen !== true) {
     // Node ends the writable side as well, which is what makes a plain
     // `socket.pipe(socket)` echo server shut down cleanly.
@@ -1554,12 +1640,19 @@ function __netSocketConnectOptions(self: any, options: any): any {
   // observable half of `autoSelectFamily` (see `__netState`). A caller's own
   // `lookup` is called the way Node calls it, one address, because that is the
   // contract the corpus's replacement functions are written against.
+  // A per-connection `autoSelectFamily` overrides the module default. Node
+  // asks a caller's own `lookup` for `all: true` too in that mode
+  // (`lookupAndConnectMultiple`); one that ignores the flag and answers a
+  // single address still works, since `__netAfterLookup` takes either shape.
+  const autoSelect: boolean =
+    options.autoSelectFamily === undefined || options.autoSelectFamily === null
+      ? __netState.autoSelectFamily === true
+      : options.autoSelectFamily === true;
+  const all: boolean = family === 0 && autoSelect;
   if (resolver === undefined) {
-    __netDefaultLookup(
-      host,
-      { family: family, hints: hints, all: family === 0 && __netState.autoSelectFamily === true },
-      onLookup,
-    );
+    __netDefaultLookup(host, { family: family, hints: hints, all: all }, onLookup);
+  } else if (all) {
+    __netInvoke(resolver, [host, { family: family, hints: hints, all: true }, __evBox(onLookup)]);
   } else {
     __netInvoke(resolver, [host, { family: family, hints: hints }, __evBox(onLookup)]);
   }
@@ -1671,6 +1764,14 @@ function __netTryCandidate(self: any): void {
     return;
   }
 
+  // Node's `internalConnect`: a `blockList` that names the address destroys
+  // the socket with `ERR_IP_BLOCKED` instead of dialling it.
+  if (__netIsBlocked(options.blockList, target.address, Number(target.family) === 6 ? "IPv6" : "IPv4")) {
+    self.connecting = false;
+    state.connectPending = false;
+    __netDestroyWith(self, new __NetIpBlocked(String(target.address)));
+    return;
+  }
   state.attempted.push(String(target.address) + ":" + String(state.requestedPort));
   const handle: number = Number(state.handle);
   const payload: any = ops.connect(
@@ -1787,8 +1888,13 @@ function __netAfterConnect(self: any): void {
   // Node's `afterConnect` applies the two socket options here, through the
   // handle wrap -- which is what a test that replaced `_handle.setNoDelay`
   // observes.
-  if (state.optNoDelay === true) __netSetNoDelay(self, true);
+  if (state.optNoDelay === true) {
+    state.noDelaySet = true;
+    __netSetNoDelay(self, true);
+  }
   if (state.optKeepAlive === true) {
+    state.keepAliveSet = true;
+    state.keepAliveDelaySet = __netKeepAliveSeconds(state.optKeepAliveDelay);
     __netSetKeepAlive(self, true, state.optKeepAliveDelay);
   }
   self.emit("ready");
@@ -1880,6 +1986,9 @@ function __netHandleWrap(self: any, id: number): any {
     // The loop's handle number is the honest answer here (see src/io/mod.rs on
     // why the published number is the table's own).
     fd: id,
+    // The loop handle, so `new net.Socket({ handle: socket._handle })` can
+    // tell one of these from a caller's fake handle object.
+    __zunId: id,
     setNoDelay(enable?: any): void {
       __netSockOpt(id, "noDelay", enable === undefined ? true : enable === true, 0);
     },
@@ -1920,11 +2029,20 @@ function __netSetNoDelay(self: any, enable: boolean): void {
   if (__netIsFn(fn)) __netInvoke(fn, [enable]);
 }
 
+// The socket API takes milliseconds; the handle takes whole seconds
+// (`~~(msecs / 1000)` in `lib/net.js`), never negative.
+function __netKeepAliveSeconds(initialDelay: any): number {
+  if (initialDelay === undefined || initialDelay === null) return 0;
+  const raw: number = Number(initialDelay) / 1000;
+  if (Number.isNaN(raw) || raw < 0) return 0;
+  return Math.floor(raw);
+}
+
 function __netSetKeepAlive(self: any, enable: boolean, initialDelay: any): void {
   const wrap: any = self._handle;
   if (wrap === null || wrap === undefined) return;
   const fn: any = wrap.setKeepAlive;
-  if (__netIsFn(fn)) __netInvoke(fn, [enable, initialDelay]);
+  if (__netIsFn(fn)) __netInvoke(fn, [enable, __netKeepAliveSeconds(initialDelay)]);
 }
 
 // ---------------------------------------------------------------------------
@@ -2091,6 +2209,7 @@ class Server extends EventEmitter {
   allowHalfOpen: any = false;
   pauseOnConnect: any = false;
   noDelay: any = false;
+  blockList: any = null;
   keepAlive: any = false;
   keepAliveInitialDelay: any = 0;
   highWaterMark: any = undefined;
@@ -2143,6 +2262,9 @@ class Server extends EventEmitter {
         ? 0
         : Number(settings.keepAliveInitialDelay);
     if (settings.highWaterMark !== undefined) this.highWaterMark = settings.highWaterMark;
+    if (settings.blockList !== undefined && settings.blockList !== null) {
+      this.blockList = __netCheckBlockListOption(settings.blockList);
+    }
     if (settings.maxConnections !== undefined) {
       this.maxConnections = Number(settings.maxConnections);
     }
@@ -2306,24 +2428,32 @@ function __netServerListen(self: any, a: any, b: any, c: any, d: any): any {
     // Node binds the IPv6 wildcard when it can and falls back to IPv4; the
     // native side's dual-stack `::` is the same reachability, and `ipv6Only`
     // is the documented opt-out.
-    __netTick(__netBindNow, self, {
+    // Node binds an address it needs no lookup for *synchronously*, so
+    // `server.listen(0); server.address().port` works on the next line; only
+    // the `'listening'` / `'error'` events wait for a later tick.
+    __netBindNow(self, {
       address: ipv6Only ? "6" : "",
       port: port,
       backlog: backlog,
       exclusive: exclusive,
       ipv6Only: ipv6Only,
+      deferEvents: true,
     });
     return self;
   }
 
   const name: string = String(host);
   if (__netIsIP(name) !== 0) {
-    __netTick(__netBindNow, self, {
+    // Node binds an address it needs no lookup for *synchronously*, so
+    // `server.listen(0); server.address().port` works on the next line; only
+    // the `'listening'` / `'error'` events wait for a later tick.
+    __netBindNow(self, {
       address: name,
       port: port,
       backlog: backlog,
       exclusive: exclusive,
       ipv6Only: ipv6Only,
+      deferEvents: true,
     });
     return self;
   }
@@ -2404,7 +2534,7 @@ function __netBindNow(self: any, request: any): void {
     if (isPipe) {
       const pipeError: any = __netPipeError(info, "listen", String(request.path));
       pipeError.message = "listen " + String(info.code) + ": " + String(info.message) + " " + String(request.path);
-      self.emit("error", pipeError);
+      __netBindEmit(self, request, "error", pipeError);
       return;
     }
     // A `listen` failure is Node's *described* shape:
@@ -2413,7 +2543,7 @@ function __netBindNow(self: any, request: any): void {
     // composes the error with that name either way --
     // `test-net-better-error-messages-listen.js` asserts
     // `e.syscall === 'listen'` for a bind that could not get the address.
-    self.emit("error", __netSystemError(info, "listen", undefined, true));
+    __netBindEmit(self, request, "error", __netSystemError(info, "listen", undefined, true));
     return;
   }
   const parts: any[] = __ioFields(payload);
@@ -2443,7 +2573,26 @@ function __netBindNow(self: any, request: any): void {
     state.unrefPending = false;
     __ioUnref(handle);
   }
-  self.emit("listening");
+  __netBindEmit(self, request, "listening", undefined);
+}
+
+// The events of a bind: on this tick when the bind itself was already
+// deferred (a lookup or a pipe), on the next one when `listen()` bound
+// synchronously. A deferred `'listening'` is dropped if the server was closed
+// in between, as Node's `emitListeningNT` checks `this._handle`.
+function __netBindEmit(self: any, request: any, event: string, value: any): void {
+  if (request.deferEvents !== true) {
+    if (event === "listening") self.emit(event);
+    else self.emit(event, value);
+    return;
+  }
+  __netTick(function (): void {
+    if (event === "listening") {
+      if (self._srvState.listening === true) self.emit(event);
+      return;
+    }
+    self.emit(event, value);
+  });
 }
 
 // The listening handle is readable: accept everything pending.
@@ -2478,6 +2627,17 @@ function __netOnConnection(self: any): void {
       family: String(parts[3]),
       port: Number(parts[5]),
     };
+    // Node's `onconnection`: a peer the server's `blockList` names is closed
+    // before a socket is ever built (test-net-server-blocklist.js).
+    if (state.pipe !== true && __netIsBlocked(self.blockList, remote.address, remote.family)) {
+      __ioRegister(accepted, {
+        readable(): void {},
+        writable(): void {},
+        failed(): void {},
+      });
+      __ioUnregister(accepted);
+      continue;
+    }
     if (Number(state.sockets.length) >= Number(self.maxConnections)) {
       // Node closes the connection and emits `'drop'` with what it knows
       // about it, which is exactly this triple.
@@ -2515,8 +2675,13 @@ function __netAcceptSocket(self: any, handle: number, remote: any, local: any): 
   socket._server = self;
   state.sockets.push(socket);
   self._connections = Number(state.sockets.length);
-  if (self.noDelay === true) __netSetNoDelay(socket, true);
+  if (self.noDelay === true) {
+    socket._sockState.noDelaySet = true;
+    __netSetNoDelay(socket, true);
+  }
   if (self.keepAlive === true) {
+    socket._sockState.keepAliveSet = true;
+    socket._sockState.keepAliveDelaySet = __netKeepAliveSeconds(self.keepAliveInitialDelay);
     __netSetKeepAlive(socket, true, self.keepAliveInitialDelay);
   }
   if (self.pauseOnConnect === true) socket.pause();
@@ -2542,7 +2707,9 @@ function __netServerConnectionClosed(self: any): void {
 // when the server was not listening, and the error is *not* emitted.
 function __netServerClose(self: any, callback: any): any {
   const state: any = self._srvState;
-  if (callback !== undefined && callback !== null) {
+  // Node only takes a function here; `close('bad argument')` closes all the
+  // same (test-net-listen-close-server-callback-is-not-function.js).
+  if (__netIsFn(callback)) {
     if (state.listening !== true && Number(state.handle) === 0) {
       __netTick(function (): void {
         __netInvoke(callback, [new ERR_SERVER_NOT_RUNNING()]);
@@ -2652,6 +2819,28 @@ function __netSamePrefix(left: any, right: any, prefix: number): boolean {
   if (remaining === 0) return true;
   const mask: number = (0xff << (8 - remaining)) & 0xff;
   return (Number(left[index]) & mask) === (Number(right[index]) & mask);
+}
+
+class __NetIpBlocked extends NodeError {
+  constructor(address: string) {
+    super("ERR_IP_BLOCKED", "IP(" + address + ") is blocked by net.BlockList");
+  }
+}
+
+// `options.blockList` must be a `net.BlockList` (`ERR_INVALID_ARG_TYPE`).
+function __netCheckBlockListOption(value: any): any {
+  if (!(value instanceof BlockList)) {
+    throw new ERR_INVALID_ARG_TYPE("options.blockList", "net.BlockList", value);
+  }
+  return value;
+}
+
+// Whether `list` (a `BlockList`, or nothing) blocks `address`; `family` is
+// `"IPv4"`/`"IPv6"` as the loop reports it.
+function __netIsBlocked(list: any, address: any, family: any): boolean {
+  if (list === null || list === undefined) return false;
+  const name: string = String(family).toLowerCase() === "ipv6" || String(family) === "6" ? "ipv6" : "ipv4";
+  return list.check(String(address), name) === true;
 }
 
 class BlockList {
@@ -2896,10 +3085,13 @@ function __netConnect(a: any, b: any, c: any, d: any): any {
   if (options.timeout !== undefined && options.timeout !== null) {
     __netSetTimeout(socket, options.timeout, undefined);
   }
-  // The callback is registered straight from the caller's arguments; see the
-  // note above `__netNormalizeArgs`.
-  __netAttachListener(socket, "connect", a, b, c, d);
-  return __netSocketConnectOptions(socket, options);
+  // Through the method, as Node's `socket.connect(normalized)` is: a test may
+  // have replaced `Socket.prototype.connect`
+  // (test-net-connect-call-socket-connect.js). The marked pair keeps the
+  // options object the caller gave.
+  const normalized: any = [options, __netLastFn(a, b, c, d)];
+  normalized[__netNormalizedArgs] = true;
+  return socket.connect(normalized);
 }
 
 // ---------------------------------------------------------------------------

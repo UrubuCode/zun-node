@@ -462,8 +462,10 @@ fn listen_on(
     let ipv6 = addr.is_ipv6();
     let raw = sys::socket(ipv6).map_err(|err| fail_io("socket", &err, ""))?;
     // Node binds with SO_REUSEADDR unless `exclusive` was asked for, which is
-    // what lets a test rebind a just-closed port.
-    if !exclusive {
+    // what lets a test rebind a just-closed port. Not on Windows: there
+    // SO_REUSEADDR lets a second socket bind a port that is *actively
+    // listening* (libuv never sets it there), so `EADDRINUSE` never came.
+    if !exclusive && cfg!(not(windows)) {
         let _ = sys::set_reuse_addr(raw, true);
     }
     if ipv6 {
@@ -637,7 +639,11 @@ fn connect_to(
                 }
             }
         };
-        let _ = sys::set_reuse_addr(raw, true);
+        // See `listen_on`: on Windows SO_REUSEADDR would let two sockets
+        // share an in-use local port.
+        if cfg!(not(windows)) {
+            let _ = sys::set_reuse_addr(raw, true);
+        }
         if let Err(err) = sys::bind(raw, &SocketAddr::new(ip, local_port)) {
             sys::close(raw);
             return Err(fail_io("bind", &err, &format!("{ip}:{local_port}")));
