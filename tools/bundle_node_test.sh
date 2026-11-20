@@ -732,10 +732,29 @@ requires_module() {
 DECLARE_DERIVED_FIELDS='
   my %lib;
   if (open(my $fh, "<", $ENV{LIB_MEMBERS})) { while (<$fh>) { chomp; $lib{$_} = 1; } close($fh); }
+  my (%base, %mem);
+  if (open(my $fh, "<", "$ENV{LIB_MEMBERS}.classes")) {
+    while (<$fh>) {
+      chomp; my ($k, $c, $v) = split /\t/;
+      if ($k eq "E") { $base{$c} = $v // ""; } elsif (defined $v) { $mem{$c}{$v} = 1; }
+    }
+    close($fh);
+  }
   my $src = do { local $/; <STDIN> };
   my @edits;
-  while ($src =~ /\bclass\s+[A-Za-z_\$][\w\$]*\s+extends\s+[A-Za-z_\$][\w\$.]*\s*\{/g) {
+  while ($src =~ /\bclass\s+[A-Za-z_\$][\w\$]*\s+extends\s+([A-Za-z_\$][\w\$.]*)\s*\{/g) {
     my $open = pos($src) - 1;
+    # A base that is a library class: skip only the members of its chain. Any other
+    # base (a test class, a member expression) skips every library member name.
+    my $skip = \%lib;
+    if (exists $base{$1}) {
+      my (%chain, %hops); my $b = $1;
+      while ($b ne "" && exists $base{$b} && !$hops{$b}++) {
+        $chain{$_} = 1 for keys %{ $mem{$b} || {} };
+        $b = $base{$b};
+      }
+      $skip = \%chain if $b eq "";
+    }
     my ($depth, $i, $len) = (0, $open, length($src));
     for (; $i < $len; $i++) {
       my $c = substr($src, $i, 1);
@@ -746,7 +765,7 @@ DECLARE_DERIVED_FIELDS='
     my (%seen, @names);
     while ($body =~ /\bthis\.([A-Za-z_\$][\w\$]*)(?!\s*\(|[\w\$])/g) {
       my $n = $1;
-      next if $seen{$n}++ || $lib{$n};
+      next if $seen{$n}++ || $skip->{$n};
       next if $body =~ /^\s*(?:static\s+|async\s+|get\s+|set\s+|\*\s*)*\Q$n\E\s*[(=;:]/m;
       push @names, $n;
     }
@@ -876,6 +895,17 @@ if grep -Eq '^[[:space:]]{0,3}return[[:space:]]*;' "$SRC" \
   WRAP_BODY=1
 else
   WRAP_BODY=0
+fi
+# Engine workaround (zun#94): a top-level `let` that a function declaration
+# reassigns splits into two bindings, one for function declarations and one
+# for module code and arrows (test-readline-keys.js: `let keys = []`, reset in
+# `addTest`, pushed by a `keypress` arrow). Function locals do not split, so
+# such a body is wrapped too. Only for the readline corpus, so every other
+# bundle stays byte-identical.
+if [ "$WRAP_BODY" = 0 ] && grep -Eq "require\('(node:)?readline'\)" "$SRC"; then
+  for _v in $(sed -n 's/^let[[:space:]]\{1,\}\([A-Za-z_$][A-Za-z0-9_$]*\)[[:space:]]*=.*/\1/p' "$SRC"); do
+    if grep -Eq "^[[:space:]]+$_v[[:space:]]*=[^=]" "$SRC"; then WRAP_BODY=1; break; fi
+  done
 fi
 
 # The final file list: the always-inlined modules, then the extension-backed
@@ -1608,6 +1638,30 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # out of reach too, since `_` is a word character and `\b` does not match
   # inside them.
   cat "$LATE"
+  # Engine workaround, same shape as the stream rule below: a local bound to
+  # `<controller>.signal` is typed `AbortSignal`, and the readline corpus
+  # replaces a method on it (`signal.removeEventListener = common.mustCall(...)`),
+  # which is `no field or setter` at compile time. Through `any` the write
+  # works. Emitted only for a bundle that requires `readline`.
+  if requires_module "readline"; then
+    printf '%s\n' "s#\b\(const\|let\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*\([A-Za-z_\$][A-Za-z0-9_\$]*\.signal\);#\1 \2: any = \3;#g"
+    # Node's `Interface` is callable without `new` (it constructs itself); a
+    # class here is not, and `readline.Interface({ input })` (already renamed
+    # to `Interface(` above) dies with `ReferenceError: Interface is not
+    # defined`. Every such call gets its `new`.
+    printf '%s\n' "s#\(^\|[^A-Za-z0-9_\$.]\)Interface(#\1new Interface(#g"
+    printf '%s\n' "s#\bnew[[:space:]]\{1,\}new Interface(#new Interface(#g"
+    # Engine workaround (zun#118, which is not async-only): a `let [a, b] = f();`
+    # whose names are later reassigned (`[a, b] = f();`) binds each name to
+    # its binding box (`{ $value: ... }`) instead of the element, so `a.on`
+    # is `not a function`. The reassignment does not even have to be in the
+    # same scope: a later closure that reassigns `[rli, fi]` boxes an earlier,
+    # unrelated top-level block's `const [rli, fi] = ...` as well. A
+    # destructuring *assignment* binds correctly, so a one-line `let`/`const`
+    # array pattern of plain names becomes a `let` declaration plus an
+    # assignment on the same line.
+    printf '%s\n' "s#^\([[:space:]]*\)\(const\|let\)[[:space:]]\{1,\}\[\([A-Za-z_\$][A-Za-z0-9_\$]*\([[:space:]]*,[[:space:]]*[A-Za-z_\$][A-Za-z0-9_\$]*\)*\)\][[:space:]]*=\(.*;\)[[:space:]]*\$#\1let \3; [\3] =\5#"
+  fi
   # Engine workaround: a local bound to `new Readable(...)` (or any of the
   # stream classes) is typed as that class (this runs after $LATE, so a
   # renamed alias has already become the canonical class name), and an
@@ -1680,6 +1734,10 @@ EOF_FILES
   # Every member name the inlined library declares (see DECLARE_DERIVED_FIELDS).
   LIB_MEMBERS="$OUT.members"
   perl -ne '$c = 1 if /^(?:export\s+)?(?:abstract\s+)?class\s/; $c = 0 if /^\}/; print "$1\n" if $c && /^ {2}(?:static\s+|async\s+|get\s+|set\s+|readonly\s+|private\s+|public\s+|protected\s+|\*\s*)*([A-Za-z_\$][\w\$]*)\s*[(:;=?!]/' "$@" | sort -u > "$LIB_MEMBERS"
+  # The same scan per class: `E <class> <base>` and `M <class> <member>` lines,
+  # so a test class extending a known library class only skips the members of
+  # its own base chain (see DECLARE_DERIVED_FIELDS).
+  perl -ne 'if (/^(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_\$][\w\$]*)(?:\s+extends\s+([A-Za-z_\$][\w\$]*))?/) { $c = $1; print "E\t$c\t" . ($2 // "") . "\n"; next; } $c = "" if /^\}/; print "M\t$c\t$1\n" if $c ne "" && /^ {2}(?:static\s+|async\s+|get\s+|set\s+|readonly\s+|private\s+|public\s+|protected\s+|\*\s*)*([A-Za-z_\$][\w\$]*)\s*[(:;=?!]/' "$@" > "$LIB_MEMBERS.classes"
   echo "const __filename: string = $(json_string "$TEST_PATH");"
   echo "const __dirname: string = $(json_string "$TEST_DIR");"
   # Node's `process.argv[1]` is the main script. Run directly, the engine

@@ -1788,6 +1788,15 @@ const __processStdin: any = {
   emit(): boolean {
     return false;
   },
+  // The inert event interface still answers the EventEmitter queries that
+  // `readline.emitKeypressEvents` makes (`readline.createInterface({ input:
+  // process.stdin })` in test-readline-interface.js).
+  listenerCount(): number {
+    return 0;
+  },
+  listeners(): any[] {
+    return [];
+  },
   ref(): any {
     return __processStdin;
   },
