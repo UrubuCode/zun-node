@@ -192,6 +192,50 @@ function __tlsAlpnList(value: any): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// The default CA store (`tls.getCACertificates('default')` /
+// `tls.setDefaultCACertificates`). With no bundled or system roots the
+// built-in default is empty; a store set by the program replaces it, is
+// returned as the same (cached) array until the next set, and is the trust
+// list of every context created without its own `ca`.
+// ---------------------------------------------------------------------------
+
+const __tlsCaStore: any = { certs: null, cached: null };
+
+function __tlsDefaultCACertificates(): any {
+  if (__tlsCaStore.cached === null) {
+    const list: string[] = [];
+    if (__tlsCaStore.certs !== null) for (const pem of __tlsCaStore.certs) list.push(pem);
+    __tlsCaStore.cached = list;
+  }
+  return __tlsCaStore.cached;
+}
+
+function __tlsSetDefaultCACertificates(certs: any): void {
+  if (!Array.isArray(certs)) throw new ERR_INVALID_ARG_TYPE("certs", "Array", certs);
+  const out: string[] = [];
+  const seen: string[] = [];
+  const count: number = Number(certs.length);
+  for (let i = 0; i < count; i++) {
+    const item: any = certs[i];
+    let text: string = "";
+    if (typeof item === "string") {
+      text = item;
+    } else if (__tlsIsBytes(item)) {
+      text = Buffer.from(__tlsB64(item), "base64").toString("utf8");
+    } else {
+      throw new ERR_INVALID_ARG_TYPE("certs[" + String(i) + "]", ["string", "ArrayBufferView"], item);
+    }
+    // Duplicates collapse to one entry, as in OpenSSL's X509_STORE.
+    const key: string = text.split("\r\n").join("\n").trim();
+    if (seen.indexOf(key) !== -1) continue;
+    seen.push(key);
+    out.push(key + "\n");
+  }
+  __tlsCaStore.certs = out;
+  __tlsCaStore.cached = null;
+}
+
+// ---------------------------------------------------------------------------
 // SecureContext / createSecureContext (`lib/_tls_common.js`)
 // ---------------------------------------------------------------------------
 
@@ -345,6 +389,10 @@ function __tlsContextRecord(ctx: any, extra: any[]): string {
   if (Number(state.cert.length) > 0) pairs.push(["cert", state.cert[0]]);
   if (Number(state.key.length) > 0) pairs.push(["key", state.key[0]]);
   for (const ca of state.ca) pairs.push(["ca", ca]);
+  // A context without its own `ca` trusts the default store.
+  if (Number(state.ca.length) === 0 && __tlsCaStore.certs !== null) {
+    for (const pem of __tlsCaStore.certs) pairs.push(["ca", __tlsB64(pem)]);
+  }
   if (state.passphrase !== undefined) pairs.push(["passphrase", state.passphrase]);
   if (state.ciphers !== undefined && state.ciphers !== null) pairs.push(["ciphers", state.ciphers]);
   const minV: any = state.minVersion !== undefined && state.minVersion !== null ? state.minVersion : __tlsDefaults.minVersion;
@@ -1542,10 +1590,12 @@ const __node_tls: any = {
     if (type !== undefined && type !== "default" && type !== "system" && type !== "bundled" && type !== "extra") {
       throw new ERR_INVALID_ARG_VALUE("type", type, "must be one of 'default', 'system', 'bundled', 'extra'");
     }
+    if (type === undefined || type === "default") return __tlsDefaultCACertificates();
+    // No bundled or system roots ship with this engine (test/tls/README.md).
     return [];
   },
   setDefaultCACertificates(certs: any): void {
-    if (!Array.isArray(certs)) throw new ERR_INVALID_ARG_TYPE("certs", "Array", certs);
+    __tlsSetDefaultCACertificates(certs);
   },
   convertALPNProtocols(protocols: any, out: any): void {
     __tlsConvertALPNProtocols(protocols, out);

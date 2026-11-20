@@ -170,13 +170,19 @@ esac
 # would be left unresolved. A `.js` code fixture named without its extension is
 # therefore spliced in here, before anything else, as an IIFE returning its
 # `module.exports`; its requires are then rewritten like the test's own.
+#
+# `require('../common/tls')` is Node's own `test/common/tls.js` (a module
+# list `NODE_FIXTURES.txt` downloads next to the test), spliced in the same way:
+# it is plain code over `crypto`/`net`/`assert`, so no Zun port is needed.
 JS_FIXTURE_DIR="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
-if grep -q "require(fixtures\.path('[^'.]*'))" "$SRC" 2>/dev/null; then
+if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')" "$SRC" 2>/dev/null; then
   FIX_SRC="$(mktemp)"
   FIXTURE_DIR="$JS_FIXTURE_DIR" perl -0pe '
     sub __codefix {
       my ($name) = @_;
+      # `../common/tls` resolves from the fixture directory to `test/common/tls.js`.
       my $file = "$ENV{FIXTURE_DIR}/$name.js";
+      $file =~ s{/fixtures/\.\./common/}{/common/};
       return undef unless -f $file;
       open(my $fh, "<", $file) or return undef;
       local $/; my $text = <$fh>; close($fh);
@@ -191,6 +197,7 @@ if grep -q "require(fixtures\.path('[^'.]*'))" "$SRC" 2>/dev/null; then
       return "((function (): any { const module: any = { exports: {} }; const exports: any = module.exports;\n" . $text . "\nreturn module.exports; })())";
     }
     s{require\(fixtures\.path\(\x27([^\x27.]*)\x27\)\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
+    s{require\(\x27(\.\./common/tls)\x27\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
   ' "$SRC" > "$FIX_SRC"
   SRC="$FIX_SRC"
 fi
