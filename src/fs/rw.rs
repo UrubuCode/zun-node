@@ -147,6 +147,12 @@ pub(crate) unsafe extern "C" fn fs_copy_file(
     };
     let mode = unsafe { arg_i64(args, n, 2) };
 
+    // libuv opens the source first, so a missing source is ENOENT even when
+    // COPYFILE_EXCL would also refuse an existing destination.
+    if let Err(err) = fs::metadata(src) {
+        let payload = fail_io2("copyfile", &err, src, dest);
+        return unsafe { ret_str(out, &payload) };
+    }
     if mode & UV_FS_COPYFILE_EXCL != 0 && fs::symlink_metadata(dest).is_ok() {
         let payload = fail_code("copyfile", "EEXIST", src, dest);
         return unsafe { ret_str(out, &payload) };
