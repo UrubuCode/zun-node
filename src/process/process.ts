@@ -2270,5 +2270,13 @@ process.stderr.isTTY = __processIsTty(2);
 // `process.emitWarning`, so `process.on('warning')` sees it.
 __evSetWarningSink(__processEmitWarning);
 
+// Node's `process` answers `[object process]` to `Object.prototype.toString`.
+Object.defineProperty(process, Symbol.toStringTag, {
+  value: "process",
+  writable: false,
+  enumerable: false,
+  configurable: true,
+});
+
 // `node:process` module object for the bundler's `require` rewriting.
 const __node_process: any = process;
