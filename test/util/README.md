@@ -145,44 +145,43 @@ The whole Node 25 public surface of `node:util`, with nothing stubbed:
 
 ## Status and what blocks the rest
 
-**Measured 2026-11-18 (Windows, release engine): 11/26**, up from 9/26 under
-the same engine. What changed in this pass:
+**Measured 2026-11-20 (Windows, release engine): 12/26**, up from 11/26 under
+the same engine. What changed in this pass (full study in
+[`docs/reports/util.md`](../../docs/reports/util.md)):
 
-* the corpus runs with `--ext` (see above);
-* `styleText` follows Node's `shouldColorize` (`FORCE_COLOR` alone decides,
-  else the stream must be a TTY whose `getColorDepth()` exceeds 2) -- it
-  regressed under `--ext`, where stdin is a real TTY and the TTY branch runs;
-* `inspect` formats accessors (`[Getter]`, `[Setter]`, `[Getter/Setter]`,
-  `[Getter: 123]` with `getters`) and, under `showHidden`, a user class's
-  prototype properties (`addPrototypeProperties`) -- a reflected getter can be
-  invoked against a receiver now, so `test-util-inspect-getters-accessing-this.js`
+* `parseEnv` kept an unterminated quoted value without its quote
+  (`MULTI_NOT_VALID_QUOTE="` must parse to `'"'`), and the runner now fetches
+  `test/fixtures/dotenv/valid.env` (`NODE_FIXTURES.txt`) -- `test-util-parse-env.js`
   passes;
-* `callbackify` forwards `this` and copies `length + 1` / `name + 'Callbackified'`;
-  the bundler binds util's top-level functions canonically, because a test's
-  `const { callbackify } = require('util')` made the module object's own
-  shorthand read the test's unassigned const (`util.callbackify` was
-  `undefined`);
-* `promisify` marks a custom function as its own promisified form;
-  `getCallSites` no longer reports its own frame; the bundler accepts any
-  relative spelling of `common/fixtures`.
+* `inspect` formats a `vm` module namespace as Node's `formatNamespaceObject`
+  does (`[Module: null prototype] { a: <uninitialized>, b: undefined }`; a
+  `var` export is `undefined` from instantiation, any other binding is
+  uninitialized until published), and hides non-enumerable symbol keys unless
+  `showHidden`. `test-util-inspect-namespace.js` passes when its bundle runs
+  without `--ext`; under `--ext` it dies on zun#107.
 
-Current blockers, by file (the table further down is the older analysis):
+Earlier pass (2026-11-18, 9 -> 11/26): the corpus runs with `--ext`;
+`styleText` follows `shouldColorize`; `inspect` formats accessors and, under
+`showHidden`, prototype properties; `callbackify` forwards `this` and copies
+`length`/`name`; `promisify` marks a custom function as its own promisified
+form; `getCallSites` no longer reports its own frame.
+
+Current blockers, by file:
 
 | Test | Blocker |
 |---|---|
-| `test-util.js` | engine: no `eval` / code generation from strings |
-| `test-util-callbackify.js` | engine: a function declared in a nested scope has `name === ''` ([zun#123](https://github.com/UrubuCode/zun/issues/123)); `getOwnPropertyDescriptors`/`defineProperties` throw on a function ([zun#121](https://github.com/UrubuCode/zun/issues/121), worked around) |
-| `test-util-format.js` | engine: `class extends Array` / function-prototype model ([zun#25](https://github.com/UrubuCode/zun/issues/25)) |
+| `test-util.js` | engine: `--ext` disables `new Function`, so `vm.runInNewContext` throws `EvalError` ([zun#107](https://github.com/UrubuCode/zun/issues/107)) |
+| `test-util-callbackify.js` | engine: a function declared in a nested scope has `name === ''` ([zun#123](https://github.com/UrubuCode/zun/issues/123)) |
+| `test-util-format.js` | engine: `super()` with no arguments in `class extends Error` is a compile error ([zun#115](https://github.com/UrubuCode/zun/issues/115)) |
 | `test-util-getcallsites.js` | engine: stack frames are byte spans, no file:line ([zun#127](https://github.com/UrubuCode/zun/issues/127)) |
-| `test-util-inherits.js` | engine: function-constructor prototype model ([zun#25](https://github.com/UrubuCode/zun/issues/25)) |
-| `test-util-inspect.js` | harness: `trace_events` |
-| `test-util-inspect-long-running.js` | Tier-0 throughput (timeout) |
-| `test-util-inspect-namespace.js` | harness: `vm.SourceTextModule` |
-| `test-util-inspect-proxy.js` | harness: `internalBinding('util').getProxyDetails`; engine: no proxy introspection |
-| `test-util-inspect-regexp.js` | engine: duplicate named capture groups |
-| `test-util-internal.js` | harness: a run-time `require` of a fixture |
-| `test-util-isDeepStrictEqual.js` | engine: a derived class cannot introduce a field ([zun#77](https://github.com/UrubuCode/zun/issues/77)) |
-| `test-util-parse-env.js` | runner: `fixtures/dotenv/valid.env` is not downloaded |
+| `test-util-inherits.js` | engine: a method gained through a run-time prototype change is a compile error ([zun#180](https://github.com/UrubuCode/zun/issues/180)); function-constructor model ([zun#25](https://github.com/UrubuCode/zun/issues/25)) |
+| `test-util-inspect.js` | harness: `trace_events`, `js_stream`, `previewEntries` ([zun-node#1](https://github.com/UrubuCode/zun-node/issues/1)); engine: zun#107, zun#175 |
+| `test-util-inspect-long-running.js` | engine: Tier-0 string-building throughput (timeout) ([zun#177](https://github.com/UrubuCode/zun/issues/177)) |
+| `test-util-inspect-namespace.js` | engine: zun#107 only (passes without `--ext`) |
+| `test-util-inspect-proxy.js` | engine: no proxy introspection ([zun#175](https://github.com/UrubuCode/zun/issues/175)); harness: `getProxyDetails` ([zun-node#1](https://github.com/UrubuCode/zun-node/issues/1)) |
+| `test-util-inspect-regexp.js` | engine: duplicate named capture groups ([zun#41](https://github.com/UrubuCode/zun/issues/41)) |
+| `test-util-internal.js` | engine: no private symbols ([zun#176](https://github.com/UrubuCode/zun/issues/176)); harness: run-time `require` of a syntax-error fixture |
+| `test-util-isDeepStrictEqual.js` | engine: `Object(primitive)` cannot take an own property ([zun#179](https://github.com/UrubuCode/zun/issues/179)) |
 | `test-util-promisify.js` | engine: a property stored on a function that crossed the `Any` lane is lost ([zun#50](https://github.com/UrubuCode/zun/issues/50)) |
 | `test-util-types.js` | harness: `internalBinding('js_stream')` (an `External` value) |
 
