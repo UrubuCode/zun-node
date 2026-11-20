@@ -368,6 +368,10 @@ fn bundle_into(
         .arg(bundler)
         .arg(&absolute)
         .arg(&partial)
+        // The child's stdin belongs to the script, never to the bundler: a
+        // tool in the pipeline that reads stdin would swallow what the parent
+        // writes before the script starts.
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .status()
         .map_err(|err| format!("cannot run bash {bundler}: {err}"))?;
