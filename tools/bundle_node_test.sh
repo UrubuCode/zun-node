@@ -1229,6 +1229,13 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
     printf '%s\n' "s#__zunPerformance\.markResourceTiming(\(.*\), *\.\.\.\([A-Za-z_\$][A-Za-z0-9_\$]*\))#__zunPerformanceMarkResourceTiming([\1].concat(\2))#g"
   fi
 
+  # `Function.call.bind(<fn>)` -- Node's idiom for a receiver-taking built-in,
+  # e.g. `Function.call.bind(Object.prototype.propertyIsEnumerable)` -- dies on
+  # `Function.call` being undefined (https://github.com/UrubuCode/zun/issues/166).
+  # It is spelled as the arrow it denotes, with `.apply` because a spread into
+  # a call does not lower (zun#92); `.apply` on the bound value works.
+  printf '%s\n' "s#Function\.call\.bind(\([A-Za-z_\$][A-Za-z0-9_\$.]*\))#((__o: any, ...__a: any[]): any => (\1 as any).apply(__o, __a))#g"
+
   # `crypto` as a *receiver* becomes `__zunCrypto`, for the same reason and by
   # the same rules as `console` and `performance` above: the engine's prelude
   # has a `crypto` of its own (`crates/zun_prelude/builtin/crypto.zun`, the
