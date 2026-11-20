@@ -1,0 +1,6 @@
+# Node test fixtures the http corpus opens (downloaded next to the tests by
+# tools/run_node_tests.sh). The `https` legs of test-http-default-port,
+# test-http-request-agent and test-http-url.parse-https.request read these keys.
+test/fixtures/keys/agent1-key.pem
+test/fixtures/keys/agent1-cert.pem
+test/fixtures/person.jpg
