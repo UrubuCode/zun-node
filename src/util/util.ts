@@ -1448,6 +1448,9 @@ function __utilFormatRaw(ctx: any, value: any, recurseTimes: number): string {
   } else if (value instanceof Error) {
     kind = "error";
     base = __utilFormatError(ctx, value);
+  } else if (__utilNamespaceValues(value) !== undefined) {
+    kind = "namespace";
+    braces = ["[Module: null prototype] {", "}"];
   } else if (prefixBase !== "") {
     braces = [prefixBase + " {", "}"];
   }
@@ -1484,6 +1487,8 @@ function __utilFormatRaw(ctx: any, value: any, recurseTimes: number): string {
     output = __utilFormatSet(ctx, value, recurseTimes);
   } else if (kind === "promise") {
     output = [__utilStylize(ctx, "<pending>", "special")];
+  } else if (kind === "namespace") {
+    output = __utilFormatNamespace(ctx, value, recurseTimes);
   }
 
   // Two built-ins report own keys they do not have in Node. A `Date` exposes an
@@ -1497,7 +1502,7 @@ function __utilFormatRaw(ctx: any, value: any, recurseTimes: number): string {
   // `RegExp`, `Error`, plain objects and arrays were all verified clean in the
   // same bundle.)
   let extraCount = 0;
-  if (kind === "date" || kind === "promise") {
+  if (kind === "date" || kind === "promise" || kind === "namespace") {
     // no own properties to show
   } else if (kind !== "array") {
     const extra = __utilFormatKeys(ctx, value, recurseTimes, kind === "error");
@@ -1553,6 +1558,38 @@ function __utilFormatRaw(ctx: any, value: any, recurseTimes: number): string {
     return __utilStylize(ctx, "<ref *" + String(circularIndex) + ">", "special") + " " + result;
   }
   return result;
+}
+
+// A `vm` module namespace (src/vm/vm.ts registers each one next to the record
+// of the bindings published so far). Node's `formatNamespaceObject`: every
+// export name, in order, and `<uninitialized>` for a binding still in its TDZ
+// -- one the module has not published yet. A synthetic module's record is
+// `null`: its exports start out as `undefined`, never uninitialized.
+function __utilNamespaceValues(value: any): any {
+  if (value === null || typeof value !== "object") return undefined;
+  const list: any = (globalThis as any).__zunVmNamespaces;
+  if (list === undefined) return undefined;
+  const values: any = (globalThis as any).__zunVmNamespaceValues;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] === value) return values === undefined ? null : values[i];
+  }
+  return undefined;
+}
+
+function __utilFormatNamespace(ctx: any, value: any, recurseTimes: number): string[] {
+  const published: any = __utilNamespaceValues(value);
+  const output: string[] = [];
+  ctx.indentationLvl = Number(ctx.indentationLvl) + 2;
+  for (const key of __utilOwnKeys(value)) {
+    const label = __utilInspectKey(ctx, key);
+    if (published !== null && published !== undefined && !(key in published)) {
+      output.push(label + ": " + __utilStylize(ctx, "<uninitialized>", "special"));
+    } else {
+      output.push(label + ": " + __utilFormatValue(ctx, value[key], recurseTimes + 1));
+    }
+  }
+  ctx.indentationLvl = Number(ctx.indentationLvl) - 2;
+  return output;
 }
 
 // Node's output budget: the rendered length produced at each indentation level
@@ -1905,6 +1942,12 @@ function __utilFormatKeys(ctx: any, value: any, recurseTimes: number, isError: b
     }
   }
   for (const sym of Object.getOwnPropertySymbols(value)) {
+    // As in Node, a non-enumerable symbol key is only shown under `showHidden`
+    // (a module namespace's `Symbol.toStringTag` is one).
+    if (ctx.showHidden !== true) {
+      const symDesc: any = __utilOwnDescriptor(value, sym);
+      if (symDesc !== undefined && symDesc !== null && symDesc.enumerable === false) continue;
+    }
     // Node 25 prints a symbol key bare: `Symbol(foo): 1`, not `[Symbol(foo)]`.
     const label = __utilStylize(ctx, String(sym), "symbol");
     output.push(label + ": " + __utilFormatValue(ctx, value[sym], recurseTimes + 1));
