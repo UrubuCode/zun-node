@@ -357,9 +357,12 @@ if [ -f "$FIXTURES" ]; then
     [ -n "$fixture" ] || continue
     case "$fixture" in \#*) continue;; esac
     mkdir -p "$(dirname "$WORK/$fixture")"
-    # Fetched concurrently: `crypto` lists over a hundred key files.
+    # Fetched concurrently: `crypto` lists over a hundred key files. A
+    # non-ASCII path (`copy/utf/新建文件夹/`) is percent-encoded in the URL, and
+    # the body is written by the shell: a native Windows curl cannot open a
+    # UTF-8 `-o` path.
     ( curl -fsSL --max-time "$TIMEOUT" \
-        "https://raw.githubusercontent.com/nodejs/node/$TAG/$(printf '%s' "$fixture" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("%%%02X", ord($1))/ge')" -o "$WORK/$fixture" \
+        "https://raw.githubusercontent.com/nodejs/node/$TAG/$(printf '%s' "$fixture" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("%%%02X", ord($1))/ge')" > "$WORK/$fixture" \
         || echo "warning: could not download fixture $fixture" >&2 ) &
   done < "$FIXTURES"
   wait
