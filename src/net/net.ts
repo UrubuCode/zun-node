@@ -1371,6 +1371,11 @@ function __netOnReadableEnd(self: any): void {
 // `_write(chunk, encoding, cb)` — queue the chunk and offer it to the kernel.
 function __netWriteHook(self: any, chunk: any, encoding: any, cb: any): void {
   const state: any = self._sockState;
+  // `_writeGeneric`: a socket whose `_handle` was taken away is closed.
+  if (self._handle === null && self.connecting !== true && Number(state.handle) !== 0) {
+    __netInvoke(cb, [new ERR_SOCKET_CLOSED()]);
+    return;
+  }
   if (Number(state.handle) === 0) {
     if (self.connecting === true) {
       // A write before the connection is up is queued, which is what makes
@@ -1423,7 +1428,11 @@ function __netFlush(self: any): void {
     const payload: any = ops.write(handle, remaining);
     if (__ioFailed(payload)) {
       const info: any = __ioLastError();
-      const error: any = __netSystemError(info, "write");
+      // `errnoException(err, 'write')`: a plain `Error`, `write EBADF`.
+      const error: any = new Error("write " + String(info.code));
+      error.code = String(info.code);
+      error.errno = Number(info.errno);
+      error.syscall = "write";
       const callback: any = entry.callback;
       state.queue.shift();
       __netInvoke(callback, [error]);
@@ -2216,6 +2225,12 @@ function __netHandleWrap(self: any, id: number): any {
     readStop(): void {
       __ioUnwant(id, 1);
     },
+    // `handle.close()` behind the socket's back: the kernel socket goes, the
+    // `Socket` does not know, and its next write fails with `EBADF`
+    // (test-net-socket-write-after-close.js).
+    close(): void {
+      __ioUnregister(id);
+    },
   };
 }
 
@@ -2731,11 +2746,13 @@ function __netListenSignal(self: any, signal: any): void {
     });
     return;
   }
+  // A bare function: the engine's native `addEventListener` refuses a boxed
+  // one ("invalid argument to built-in function").
   signal.addEventListener(
     "abort",
-    __evBox(function (): void {
+    function (): void {
       __netServerClose(self, undefined);
-    }),
+    },
     { once: true },
   );
 }
