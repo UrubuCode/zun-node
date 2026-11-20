@@ -989,12 +989,18 @@ function __processSetExitCode(code: any): void {
 // the code to hand the host — read *after* the listeners have run, because an
 // 'exit' listener may set `process.exitCode` and Node honours that (which is
 // the whole of `test-process-exit-recursive.js`).
+const __processExitHooks: any[] = [];
+
 function __processRunExit(code?: any): number {
   if (code !== undefined && code !== null) __processSetExitCode(code);
   if (!__exitState.emitted) {
     __exitState.emitted = true;
     process._exiting = true;
     __evEmit(__processEmitter, "exit", [__processResolvedExitCode()]);
+    // Library-internal work that must finish before the process goes, after
+    // the user's 'exit' listeners and invisible to `listenerCount('exit')`
+    // (a forked child's unflushed IPC messages, src/child_process).
+    for (const hook of __processExitHooks) hook();
   }
   return __processResolvedExitCode();
 }

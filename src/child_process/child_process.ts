@@ -1165,7 +1165,15 @@ function __cpOnExit(child: any, exitCode: any, signalCode: any): void {
   // EOF that would end it.
   const link: any = child._ipc;
   if (link !== null && link !== undefined && link.closed !== true && Number(link.id) === 0) {
-    __cpIpcClose(link, true);
+    // It may have connected, sent and exited before this loop saw the accept
+    // (`process.send('x'); process.exit()`): take a pending connection and
+    // read what it carried before deciding the channel never opened.
+    __cpIpcAccept(link);
+    if (Number(link.id) !== 0) {
+      __cpIpcRead(link);
+    } else {
+      __cpIpcClose(link, true);
+    }
   }
   const state: any = child._cp;
   if (Number(state.proc) !== 0) {
@@ -1603,9 +1611,17 @@ function execFile(file?: any, args?: any, options?: any, callback?: any): any {
     cmd: String(normalized.file),
   };
 
-  const join = function (parts: any[]): any {
-    if (encoding !== null || (child.stdout !== null && child.stdout.readableEncoding)) {
-      return parts.join("");
+  // Node checks each stream's own `readableEncoding`; a part that is already
+  // text (the stream was given an encoding after the fact) also means text.
+  const join = function (parts: any[], stream: any): any {
+    let text: boolean = encoding !== null || (stream !== null && stream !== undefined && !!stream.readableEncoding);
+    for (const part of parts) {
+      if (typeof part === "string") text = true;
+    }
+    if (text) {
+      let out: string = "";
+      for (const part of parts) out = out + (typeof part === "string" ? part : String(part.toString()));
+      return out;
     }
     const buffers: Buffer[] = [];
     for (const part of parts) {
@@ -1623,8 +1639,8 @@ function execFile(file?: any, args?: any, options?: any, callback?: any): any {
       state.timer = null;
     }
     if (done === undefined || done === null) return;
-    const stdout: any = join(state.stdout);
-    const stderr: any = join(state.stderr);
+    const stdout: any = join(state.stdout, child.stdout);
+    const stderr: any = join(state.stderr, child.stderr);
     const sig: any = signal === undefined ? null : signal;
     if (state.ex === null && code === 0 && sig === null) {
       __evCall(done, [null, stdout, stderr]);
@@ -2118,6 +2134,16 @@ function __cpIpcBootChild(): void {
     },
   });
   __cpIpcSyncRef(link);
+  // `process.send('x'); process.exit()` must still deliver: Node's pipe write
+  // completes synchronously, but this channel's connect (or a partial write)
+  // may still be in flight. Drive the loop a bounded number of turns until the
+  // queue drains, after the 'exit' listeners ran.
+  __processExitHooks.push(function (): void {
+    for (let turn = 0; turn < 500; turn++) {
+      if (link.closed === true || Number(link.out.length) === 0) return;
+      if (!__ioPumpOnce()) return;
+    }
+  });
 }
 
 // `util.promisify(exec)` / `util.promisify(execFile)`: resolves
