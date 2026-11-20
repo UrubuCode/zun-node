@@ -52,6 +52,8 @@ const NAMES: &[(&str, Alg)] = &[
     ("rsa-md5", Alg::Md5),
     ("rsa-ripemd160", Alg::Ripemd160),
     ("rsa-sha1", Alg::Sha1),
+    // OpenSSL's legacy DSA digest name; `test-crypto-rsa-dsa.js` signs with it.
+    ("dss1", Alg::Sha1),
     ("rsa-sha224", Alg::Sha224),
     ("rsa-sha256", Alg::Sha256),
     ("rsa-sha3-224", Alg::Sha3_224),

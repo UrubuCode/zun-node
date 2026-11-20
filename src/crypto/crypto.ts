@@ -260,6 +260,10 @@ function __cTakeError(): any {
   const code: string = String(__cNative.cryptoErrorCode());
   const message: string = String(__cNative.cryptoErrorMessage());
   if (code === "") return new __CryptoAuthError(message);
+  if (code === "ERR_CRYPTO_INVALID_DIGEST" && message.indexOf("Invalid digest: ") !== 0) {
+    // `Invalid MGF1 digest: <name>` keeps its own text.
+    return new NodeTypeError(code, message);
+  }
   if (code === "ERR_CRYPTO_INVALID_DIGEST") {
     // The message is `Invalid digest: <name>`; the name is what the error
     // carrier wants.
@@ -1030,7 +1034,7 @@ class ERR_CRYPTO_INCOMPATIBLE_KEY_OPTIONS extends NodeError {
   }
 }
 
-class __CErrIncompatibleOptionPair extends NodeError {
+class __CErrIncompatibleOptionPair extends NodeTypeError {
   constructor(a: string, b: string) {
     super(
       "ERR_INCOMPATIBLE_OPTION_PAIR",
@@ -1258,6 +1262,11 @@ function __cImportKey(input: any, wantPrivate: boolean, name: string): string[] 
     if (format === "der" && type === "") {
       throw new ERR_INVALID_ARG_VALUE(name + ".type", input.type, "must be one of: 'pkcs1', 'spki', 'pkcs8', 'sec1'");
     }
+    // A private key cannot be read as SPKI; Node's `parseKeyFormatAndType`
+    // rejects the encoding before any parsing (nodejs/node#29904).
+    if (wantPrivate && type === "spki") {
+      throw new ERR_INVALID_ARG_VALUE("options.type", input.type, "is invalid");
+    }
   } else if (
     typeof input !== "string" &&
     !__cIsByteView(input) &&
@@ -1371,6 +1380,14 @@ function __cExportKey(key: any, options: any, name: string): any {
   }
   let cipher: string = "";
   let passphrase: string = "";
+  // A passphrase without a cipher is an error, not an unencrypted export.
+  if (
+    kind === "private" &&
+    (options.cipher === undefined || options.cipher === null) &&
+    options.passphrase !== undefined && options.passphrase !== null
+  ) {
+    throw new ERR_INVALID_ARG_VALUE(name + ".cipher", options.cipher, "is invalid");
+  }
   if (kind === "private" && options.cipher !== undefined && options.cipher !== null) {
     __cValidateString(options.cipher, name + ".cipher");
     cipher = options.cipher;
@@ -1421,10 +1438,13 @@ function __cCreatePublicKey(key: any): any {
 function __cKeyEncoding(options: any, field: string, kind: string): any {
   const encoding: any = options[field];
   if (encoding === undefined || encoding === null) return undefined;
-  __cValidateObject(encoding, "options." + field);
+  // Node reports a non-object encoding as an invalid value, not a type.
+  if (typeof encoding !== "object") {
+    throw new ERR_INVALID_ARG_VALUE("options." + field, encoding, "is invalid");
+  }
   const format: any = encoding.format;
   if (format !== "pem" && format !== "der" && format !== "jwk") {
-    throw new ERR_INVALID_ARG_VALUE("options." + field + ".format", format, "must be one of: 'pem', 'der', 'jwk'");
+    throw new ERR_INVALID_ARG_VALUE("options." + field + ".format", format, "is invalid");
   }
   if (format !== "jwk") {
     const type: any = encoding.type;
@@ -1433,6 +1453,19 @@ function __cKeyEncoding(options: any, field: string, kind: string): any {
       : type === "pkcs8" || type === "pkcs1" || type === "sec1";
     if (!allowed) {
       throw new ERR_INVALID_ARG_VALUE("options." + field + ".type", type, "is invalid");
+    }
+  }
+  // The encryption half of a private encoding is checked here too, before a
+  // (possibly 4096-bit) key is generated, as `parseKeyEncoding` does.
+  if (kind === "private" && encoding.cipher !== undefined && encoding.cipher !== null) {
+    const cipher: any = encoding.cipher;
+    if (typeof cipher !== "string") {
+      throw new ERR_INVALID_ARG_VALUE("options." + field + ".cipher", cipher, "is invalid");
+    }
+    if (__node_crypto.getCipherInfo(cipher) === undefined) throw new ERR_CRYPTO_UNKNOWN_CIPHER();
+    const passphrase: any = encoding.passphrase;
+    if (typeof passphrase !== "string" && !__cIsByteView(passphrase)) {
+      throw new ERR_INVALID_ARG_VALUE("options." + field + ".passphrase", passphrase, "is invalid");
     }
   }
   return encoding;
@@ -1470,7 +1503,7 @@ function __cGenerateKeyPair(type: any, options: any): any {
         mgf1 = opts.mgf1HashAlgorithm;
       }
       if (opts.saltLength !== undefined) {
-        const n: number = __cValidateInt32(opts.saltLength, "options.saltLength");
+        const n: number = __cValidateInteger(opts.saltLength, "options.saltLength", 0, 2147483647);
         saltLength = "" + n;
       }
       curve = hash + __C_US + mgf1 + __C_US + saltLength;
@@ -1532,7 +1565,8 @@ function __cGenerateKeyPair(type: any, options: any): any {
         const n: number = __cValidateInteger(primeLength, "options.primeLength", 0, 2147483647);
         primeBase64 = __cPayload(__cNative.cryptoGeneratePrime(n));
       } else {
-        throw new NodeError(
+        // `ERR_MISSING_OPTION` is a TypeError in Node.
+        throw new NodeTypeError(
           "ERR_MISSING_OPTION",
           "At least one of the group, prime, or primeLength options is required",
         );

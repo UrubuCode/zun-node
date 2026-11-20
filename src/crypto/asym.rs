@@ -1770,8 +1770,15 @@ native!(
         let curve = a.s(3)?;
         let private = match typ.as_str() {
             "rsa" | "rsa-pss" => {
-                if !(512..=16384).contains(&bits) || exponent < 3 || exponent % 2 == 0 {
+                if !(512..=16384).contains(&bits) {
                     return err("ERR_OSSL_BN_BITS_TOO_SMALL", "error:1C80006B:Provider routines::invalid key length");
+                }
+                // OpenSSL 3 rejects an even or too-small `e` in `RSA_generate`.
+                if exponent < 3 || exponent % 2 == 0 {
+                    return err(
+                        "ERR_OSSL_RSA_PUB_EXPONENT_OUT_OF_RANGE",
+                        "error:020000B2:rsa routines::pub exponent out of range",
+                    );
                 }
                 let key = RsaPrivateKey::new_with_exp(
                     &mut OsRng,
@@ -1790,6 +1797,7 @@ native!(
                             "" => Ok(None),
                             name => match Alg::resolve(name) {
                                 Some(alg) if hash_oid_der(alg).is_some() => Ok(Some(alg)),
+                                _ if i == 0 => err("ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid digest: {name}")),
                                 _ => err("ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid MGF1 digest: {name}")),
                             },
                         }
@@ -1912,6 +1920,20 @@ fn pss_key_opts(o: &SigOpts, params: &PssParams, alg: Option<Alg>) -> Res<(SigOp
             "ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE",
             "error:1C8000A5:Provider routines::illegal or unsupported padding mode",
         );
+    }
+    // A key whose RSASSA-PSS-params name a digest allows only that digest,
+    // and its salt length is a minimum (RFC 4055 §3.1, OpenSSL's
+    // `rsa_pss_params_30`).
+    // OpenSSL applies the salt bound before the digest restriction.
+    if let Some(min) = params.salt {
+        if o.explicit_salt && o.salt >= 0 && o.salt < min as i64 {
+            return err("ERR_OSSL_PSS_SALTLEN_TOO_SMALL", "error:1C800097:Provider routines::pss saltlen too small");
+        }
+    }
+    if let (Some(restricted), Some(requested)) = (params.hash, alg) {
+        if restricted != requested {
+            return err("ERR_OSSL_DIGEST_NOT_ALLOWED", "error:1C8000B0:Provider routines::digest not allowed");
+        }
     }
     let salt = if o.explicit_salt {
         o.salt
