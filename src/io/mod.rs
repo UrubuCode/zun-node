@@ -415,6 +415,11 @@ unsafe extern "C" fn listen(args: *const ZunValue, n: usize, out: *mut ZunValue)
         let dual = SocketAddr::new(std::net::Ipv6Addr::UNSPECIFIED.into(), port);
         match listen_on(&dual, backlog, false, exclusive) {
             Ok(text) => text,
+            // The fallback is for a machine without IPv6 only. Where an IPv6
+            // socket can be opened, the failure is the port's (taken or
+            // forbidden), and binding `0.0.0.0` beside a dual-stack listener
+            // would hide the `EADDRINUSE` (test-net-server-try-ports.js).
+            Err(text) if ipv6_available() => text,
             Err(_) => {
                 let v4 = SocketAddr::new(std::net::Ipv4Addr::UNSPECIFIED.into(), port);
                 match listen_on(&v4, backlog, false, exclusive) {
@@ -438,6 +443,18 @@ unsafe extern "C" fn listen(args: *const ZunValue, n: usize, out: *mut ZunValue)
     };
     // SAFETY: `out` is a writable Str return.
     unsafe { ret_str(out, &payload) }
+}
+
+/// Whether this machine can open an IPv6 socket at all. Probing does not
+/// touch the recorded error of the call that failed before it.
+fn ipv6_available() -> bool {
+    match sys::socket(true) {
+        Ok(raw) => {
+            sys::close(raw);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// The address `ioListen` binds: an IP literal, or the family's wildcard when

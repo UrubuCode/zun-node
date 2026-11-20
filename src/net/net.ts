@@ -841,6 +841,12 @@ class Socket extends Duplex {
     self.on("finish", function (): void {
       __netAfterFinish(self);
     });
+    // test-net-socket-no-halfopen-enforcer.js counts exactly this listener.
+    if (self.allowHalfOpen !== true) {
+      self.on("end", function (): void {
+        __netOnReadableEnd(self);
+      });
+    }
 
     if (__netIsObj(options)) {
       const given: any = options.handle;
@@ -1029,7 +1035,14 @@ class Socket extends Duplex {
     // Node counts the bytes *queued*, not the bytes flushed, so a write that
     // has not reached the kernel is already included.
     const state: any = this._sockState;
-    return Number(state.bytesWritten);
+    // Plus what the Writable side still buffers (a corked or not yet
+    // dispatched write), as Node's getter walks `writableBuffer`.
+    let bytes: number = Number(state.bytesWritten);
+    const pending: any = this.writableBuffer;
+    if (pending !== null && pending !== undefined) {
+      for (const entry of pending) bytes = bytes + __netByteLen(entry.chunk, entry.encoding);
+    }
+    return bytes;
   }
 
   get bufferSize(): any {
@@ -1086,6 +1099,9 @@ class Socket extends Duplex {
   }
 
   get autoSelectFamilyAttemptedAddresses(): any {
+    // Node only sets it in `internalConnectMultiple`, i.e. when the family
+    // was auto-selected among more than one address.
+    if (this._sockState.multiConnect !== true) return undefined;
     return this._sockState.attempted;
   }
 
@@ -1096,18 +1112,18 @@ class Socket extends Duplex {
   }
 }
 
-// `new Socket(options)`' option translation.
-//
-// Two of Node's defaults differ from `Duplex`'s: `allowHalfOpen` is false (a
-// socket whose peer ends also ends), and the readable side must not be
-// auto-destroyed, because a half-open socket is still writable after its
-// readable side ended.
 // Whether a getter's receiver is a constructed socket rather than a prototype
 // in its chain: only an instance carries the `_sockState` field.
 function __netIsInstance(self: any): boolean {
   return Object.prototype.hasOwnProperty.call(self, "_sockState");
 }
 
+// `new Socket(options)`' option translation.
+//
+// Two of Node's defaults differ from `Duplex`'s: `allowHalfOpen` is false (a
+// socket whose peer ends also ends), and the readable side must not be
+// auto-destroyed, because a half-open socket is still writable after its
+// readable side ended.
 function __netSocketOptions(options: any): any {
   if (__netIsObj(options)) {
     // Node refuses the three object-mode knobs outright: a socket is a byte
@@ -1257,17 +1273,25 @@ function __netOnEnd(self: any): void {
   // `'end'` once its buffer is empty, or a client that only listens for
   // `'end'` waits forever.
   self.read(0);
-  if (self.allowHalfOpen !== true) {
-    // Node ends the writable side as well, which is what makes a plain
-    // `socket.pipe(socket)` echo server shut down cleanly.
-    if (self.writable === true) {
+  // Without `allowHalfOpen` the writable side is ended by the `'end'`
+  // listener the constructor installed (`__netOnReadableEnd`), after
+  // `'end'` itself, as Duplex's `onend` does in Node.
+  if (self.allowHalfOpen === true) __netMaybeDestroy(self);
+}
+
+// Node's `onReadableStreamEnd` / Duplex `onend` for a socket that is not
+// half-open: once `'end'` has been emitted, end the writable side on the next
+// tick (so an `'end'` listener still sees `writable === true`), which is what
+// makes a plain `socket.pipe(socket)` echo server shut down cleanly.
+function __netOnReadableEnd(self: any): void {
+  if (self.allowHalfOpen === true) return;
+  __netTick(function (): void {
+    if (self.writable === true && self.writableEnded !== true) {
       self.end();
     } else {
       __netMaybeDestroy(self);
     }
-  } else {
-    __netMaybeDestroy(self);
-  }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1649,6 +1673,7 @@ function __netSocketConnectOptions(self: any, options: any): any {
       ? __netState.autoSelectFamily === true
       : options.autoSelectFamily === true;
   const all: boolean = family === 0 && autoSelect;
+  self._sockState.autoSelect = all;
   if (resolver === undefined) {
     __netDefaultLookup(host, { family: family, hints: hints, all: all }, onLookup);
   } else if (all) {
@@ -1703,11 +1728,32 @@ function __netAfterLookup(request: any, err: any, address: any, family: any): vo
 
 // Start working through the candidate addresses, in the order the resolver
 // gave them.
+function __netInterleave(candidates: any[]): any[] {
+  const firstFamily: number = Number(candidates[0].family);
+  const same: any[] = [];
+  const other: any[] = [];
+  for (const entry of candidates) {
+    if (Number(entry.family) === firstFamily) same.push(entry);
+    else other.push(entry);
+  }
+  const out: any[] = [];
+  const count: number = Math.max(Number(same.length), Number(other.length));
+  for (let i = 0; i < count; i++) {
+    if (i < Number(same.length)) out.push(same[i]);
+    if (i < Number(other.length)) out.push(other[i]);
+  }
+  return out;
+}
+
 function __netBeginConnect(self: any, candidates: any): void {
   if (self.destroyed === true) return;
   const state: any = self._sockState;
-  state.candidates = candidates;
+  state.multiConnect = state.autoSelect === true && Number(candidates.length) > 1;
+  // `lookupAndConnectMultiple`: the family of the first answer goes first,
+  // and the two families then alternate.
+  state.candidates = state.multiConnect === true ? __netInterleave(candidates) : candidates;
   state.candidateIndex = 0;
+  state.connectErrors = [];
   __netTryCandidate(self);
 }
 
@@ -1718,21 +1764,75 @@ function __netConnectFailed(self: any, error: any): void {
   const state: any = self._sockState;
   const candidates: any = state.candidates;
   const next: number = Number(state.candidateIndex) + 1;
+  if (state.multiConnect === true) {
+    if (state.connectErrors === null || state.connectErrors === undefined) state.connectErrors = [];
+    state.connectErrors.push(error);
+  }
   if (candidates !== null && candidates !== undefined && next < Number(candidates.length)) {
     // The row stays: `ioConnect` closes the failed socket and opens a fresh
     // one in it, which is what keeps `socket._handle` stable across the
     // attempts.
     state.candidateIndex = next;
+    // The failed attempt's settle cleared these; the socket is connecting
+    // again, or the next readiness would be taken for data (ENOTCONN).
+    self.connecting = true;
+    state.connectPending = true;
     __ioUnwant(Number(state.handle), 3);
     __netTryCandidate(self);
     return;
   }
   self.connecting = false;
   state.connectPending = false;
+  if (state.multiConnect === true && Number(state.connectErrors.length) > 1) {
+    // `internalConnectMultiple` gives up with every attempt's error, as
+    // `NodeAggregateError`: an `AggregateError` carrying the first code.
+    const errors: any[] = state.connectErrors;
+    state.connectErrors = [];
+    const aggregate: any = new AggregateError(errors);
+    aggregate.code = errors[0].code;
+    __netDestroyWith(self, aggregate);
+    return;
+  }
   __netDestroyWith(self, error);
 }
 
 // Open the socket and start the connection to the current candidate.
+// `internalConnectMultiple`'s per-attempt timer: an attempt that has not
+// settled within `autoSelectFamilyAttemptTimeout` is abandoned for the next
+// address (the last one is given all the time it needs).
+function __netArmAttemptTimeout(self: any, connected: boolean): void {
+  const state: any = self._sockState;
+  __netClearAttemptTimeout(self);
+  if (connected || state.multiConnect !== true) return;
+  const index: number = Number(state.candidateIndex);
+  if (index + 1 >= Number(state.candidates.length)) return;
+  const options: any = state.connectOptions === null ? {} : state.connectOptions;
+  const wanted: any = options.autoSelectFamilyAttemptTimeout;
+  const msecs: number =
+    wanted === undefined || wanted === null
+      ? __netGetDefaultAutoSelectFamilyAttemptTimeout()
+      : __netCheckAttemptTimeout(wanted);
+  state.attemptTimer = setTimeout(function (): void {
+    state.attemptTimer = null;
+    if (self.connecting !== true || Number(state.candidateIndex) !== index) return;
+    self.emit(
+      "connectionAttemptTimeout",
+      String(state.candidates[index].address),
+      Number(state.requestedPort),
+      Number(state.candidates[index].family),
+    );
+    __netConnectFailed(self, new ERR_SOCKET_CONNECTION_TIMEOUT());
+  }, msecs);
+}
+
+function __netClearAttemptTimeout(self: any): void {
+  const state: any = self._sockState;
+  if (state.attemptTimer !== null && state.attemptTimer !== undefined) {
+    clearTimeout(state.attemptTimer);
+    state.attemptTimer = null;
+  }
+}
+
 function __netTryCandidate(self: any): void {
   if (self.destroyed === true) return;
   const state: any = self._sockState;
@@ -1787,6 +1887,7 @@ function __netTryCandidate(self: any): void {
     return;
   }
   const connected: boolean = Number(__ioFields(payload)[1]) === 1;
+  __netArmAttemptTimeout(self, connected);
   if (connected) {
     // The loopback case: the kernel completed the connect inside the call.
     // The `'connect'` event still has to be asynchronous.
@@ -1824,6 +1925,7 @@ function __netTryPipe(self: any): void {
     return;
   }
   const connected: boolean = Number(__ioFields(payload)[1]) === 1;
+  __netArmAttemptTimeout(self, connected);
   if (connected) {
     __netTick(__netSettleConnect, self);
   } else {
@@ -1853,6 +1955,7 @@ function __netSettleConnect(self: any): void {
     __netConnectFailed(self, __netSystemError(info, "connect", where));
     return;
   }
+  __netClearAttemptTimeout(self);
   self.connecting = false;
   state.connectPending = false;
   if (state.pipe !== null && state.pipe !== undefined) {
@@ -1909,13 +2012,20 @@ function __netAfterConnect(self: any): void {
 
 function __netSetTimeout(self: any, msecs: any, callback: any): void {
   const state: any = self._sockState;
+  // `setStreamTimeout`: a destroyed socket ignores the call, `msecs` must be
+  // a number (`getTimerDuration`), finite and non-negative, and a callback
+  // that is given at all -- `null` included -- must be a function.
+  if (self.destroyed === true) return;
+  if (typeof msecs !== "number") {
+    throw new ERR_INVALID_ARG_TYPE("msecs", "number", msecs);
+  }
   const value: number = Number(msecs);
-  if (Number.isNaN(value) || value < 0) {
+  if (Number.isNaN(value) || value < 0 || value === Infinity) {
     throw new ERR_OUT_OF_RANGE("msecs", "a non-negative finite number", msecs);
   }
   __netClearTimeout(self);
   state.timeout = value;
-  if (callback !== undefined && callback !== null) {
+  if (callback !== undefined) {
     if (!__netIsFn(callback)) {
       throw new ERR_INVALID_ARG_TYPE("callback", "Function", callback);
     }
@@ -2210,6 +2320,7 @@ class Server extends EventEmitter {
   pauseOnConnect: any = false;
   noDelay: any = false;
   blockList: any = null;
+  _connectionKey: any = undefined;
   keepAlive: any = false;
   keepAliveInitialDelay: any = 0;
   highWaterMark: any = undefined;
@@ -2275,6 +2386,18 @@ class Server extends EventEmitter {
       }
       this.on("connection", listener);
     }
+    // `Server.prototype[EventEmitter.captureRejectionSymbol]`: a rejected
+    // async `'connection'` listener destroys that socket with the error;
+    // any other event's rejection is the server's `'error'`. An own
+    // property, because the handler closes over the server.
+    const server: any = this;
+    (this as any)[captureRejectionSymbol] = function (err: any, event: any, sock: any): void {
+      if (event === "connection" && sock !== null && sock !== undefined) {
+        sock.destroy(err);
+        return;
+      }
+      server.emit("error", err);
+    };
   }
 
   // Four explicit optional parameters rather than `...args`; see
@@ -2344,8 +2467,10 @@ function __netValidateListenArgument(first: any): void {
     throw new ERR_INVALID_ARG_VALUE("options", first, "is invalid");
   }
   if (!__netIsOptionsObj(first)) return;
-  const hasPort: boolean = "port" in first && first.port !== undefined;
-  const hasPath: boolean = "path" in first && first.path !== undefined;
+  // Node tests presence (`'port' in options`), so `{ port: undefined }` is
+  // `listen(0)` (test-net-server-listen-options.js).
+  const hasPort: boolean = "port" in first;
+  const hasPath: boolean = "path" in first;
   if (!hasPort && !hasPath) {
     throw new ERR_INVALID_ARG_VALUE(
       "options",
@@ -2510,7 +2635,10 @@ function __netListenSignal(self: any, signal: any): void {
 // Bind, listen and register the handle.
 function __netBindNow(self: any, request: any): void {
   const state: any = self._srvState;
-  if (state.closing === true) return;
+  // A bind deferred past a `close()` is dropped; a synchronous one is a new
+  // `listen()` after `close()`, which Node allows (the pending `'close'` is
+  // still emitted).
+  if (state.closing === true && request.deferEvents !== true) return;
   const ops: any = __netOps();
   if (ops === null || ops === undefined) {
     self.emit(
@@ -2560,6 +2688,12 @@ function __netBindNow(self: any, request: any): void {
         port: Number(parts[2]),
       };
   state.listening = true;
+  // Node's `_connectionKey`: address type, address and the *requested* port
+  // (test-net-listen-invalid-port.js reads it back).
+  if (!isPipe) {
+    self._connectionKey =
+      String(state.address.family).slice(-1) + ":" + String(state.address.address) + ":" + String(request.port);
+  }
   __ioRegister(handle, {
     readable(): void {
       __netOnConnection(self);
@@ -2737,7 +2871,7 @@ function __netServerEmitClose(self: any): void {
   const state: any = self._srvState;
   if (state.closing !== true) return;
   state.closing = false;
-  state.listening = false;
+  if (Number(state.handle) === 0) state.listening = false;
   const callbacks: any[] = state.closeCallbacks;
   state.closeCallbacks = [];
   self.emit("close");

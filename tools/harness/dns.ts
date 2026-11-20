@@ -309,11 +309,11 @@ function __harnessDnsErrorLookupMock(code?: any, syscall?: any): any {
 
 // `createMockedLookup(...addresses)`: a `lookup` that answers the given
 // addresses without asking any resolver -- all of them for `all: true`, the
-// first otherwise -- on a later tick. The rest parameter is spelled as four
-// optional ones (no `test-net-*` file passes more than two).
-function __harnessDnsCreateMockedLookup(a?: any, b?: any, c?: any, d?: any): any {
+// first otherwise -- on a later tick. The rest parameter is spelled as eight
+// optional ones (test-net-autoselectfamily.js passes six).
+function __harnessDnsCreateMockedLookup(a?: any, b?: any, c?: any, d?: any, e?: any, f?: any, g?: any, h?: any): any {
   const addresses: any[] = [];
-  for (const address of [a, b, c, d]) {
+  for (const address of [a, b, c, d, e, f, g, h]) {
     if (address === undefined) continue;
     const text: string = String(address);
     addresses.push({ address: text, family: text.indexOf(":") !== -1 ? 6 : 4 });
