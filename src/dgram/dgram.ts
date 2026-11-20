@@ -380,6 +380,8 @@ class __DgramSocket extends EventEmitter {
     if (options !== null && options.signal !== undefined) {
       __dgramListenSignal(this, options.signal);
     }
+    // Node's `udpSocketChannel` (lib/dgram.js), published once the socket exists.
+    __dcBuiltinPublish("udp.socket", { socket: this });
   }
 
   bind(a?: any, b?: any, c?: any): any {
