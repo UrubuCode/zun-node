@@ -1536,23 +1536,37 @@ function spawn(file?: any, args?: any, options?: any): any {
   }
 
   if (opts.signal !== undefined && opts.signal !== null) {
-    const signal: any = opts.signal;
-    const onAbort: any = function (): void {
-      if (child._handle === null) return;
-      if (child.kill(killSignal)) {
-        child.emit("error", new AbortError(undefined, { cause: signal.reason }));
-      }
-    };
-    if (signal.aborted === true) {
-      process.nextTick(onAbort);
-    } else {
-      signal.addEventListener("abort", onAbort, { once: true });
-      child.once("exit", function (): void {
-        signal.removeEventListener("abort", onAbort);
-      });
-    }
+    __cpWireAbortSignal(child, opts.signal, killSignal);
   }
   return child;
+}
+
+// `spawn`'s `signal` option: abort kills the child with `killSignal` and
+// raises an `AbortError`; the listener goes away when the child exits.
+function __cpWireAbortSignal(child: any, signal: any, killSignal: string): void {
+  // The listener reaches itself through a holder: a `const` named in its own
+  // initializer's closure is not visible there (UrubuCode/zun#103).
+  const holder: any = { fn: null };
+  const onAbort: any = function (): void {
+    __eventsTrackTargetListener(signal, "abort", holder.fn, false);
+    if (child._handle === null) return;
+    if (child.kill(killSignal)) {
+      child.emit("error", new AbortError(undefined, { cause: signal.reason }));
+    }
+  };
+  holder.fn = onAbort;
+  if (signal.aborted === true) {
+    process.nextTick(onAbort);
+    return;
+  }
+  signal.addEventListener("abort", onAbort, { once: true });
+  // The host EventTarget has no listener reader; tracked so
+  // `events.getEventListeners(signal, 'abort')` sees this one.
+  __eventsTrackTargetListener(signal, "abort", onAbort, true);
+  child.once("exit", function (): void {
+    signal.removeEventListener("abort", onAbort);
+    __eventsTrackTargetListener(signal, "abort", onAbort, false);
+  });
 }
 
 // ---------------------------------------------------------------------------
