@@ -1739,10 +1739,15 @@ function __sUnshiftByteMode(stream: any, state: any, chunk: any, encoding: any):
   let value: any = chunk;
   if (typeof value === "string") {
     const enc: any = encoding === undefined || encoding === null || encoding === "" ? state.defaultEncoding : encoding;
-    // See the Buffer note: the string stays a string, so an encoding
-    // round-trip is a no-op rather than `Buffer.from(chunk, enc).toString(...)`.
-    if (state.encoding !== enc && state.encoding !== null && state.encoding !== undefined) {
-      value = String(value);
+    // `readableAddChunkUnshiftByteMode`: a string in another encoding is
+    // re-encoded into the stored one, or becomes a Buffer when none is set,
+    // exactly as `push` converts it.
+    if (state.encoding !== enc) {
+      if (state.encoding !== null && state.encoding !== undefined && state.encoding !== "") {
+        value = __sChunkToString(__sStrToBuf(value, enc), state.encoding);
+      } else {
+        value = __sStrToBuf(value, enc);
+      }
     }
   } else if (__sIsAbv(value)) {
     value = __sAbvToBuf(value);
@@ -4979,6 +4984,14 @@ function __sDuplexPair(options?: any): any[] {
 // ---------------------------------------------------------------------------
 
 function __sStaticCompose(...streams: any[]): any {
+  return __sComposeList(streams);
+}
+
+// The array form. A direct call of a rest-parameter function with a function
+// value among its arguments dies in the engine ("call did not resolve to a
+// method", zun#194), so internal callers (`readable.compose(fn)`) build the
+// array themselves.
+function __sComposeList(streams: any[]): any {
   // `lib/internal/streams/compose.js`, transcribed: the head's writable side and
   // the tail's readable side become the composed duplex's two sides, and the
   // stages in between are wired with `pipeline`.
@@ -5114,7 +5127,7 @@ function __sComposeMethod(stream: any, other: any, options?: any): any {
   if (__sIsNodeStream(other) && __sIsWritable(other) !== true) {
     throw new ERR_INVALID_ARG_VALUE("stream", other, "must be writable");
   }
-  const composed: any = __sStaticCompose(stream, other);
+  const composed: any = __sComposeList([stream, other]);
   if (__sIsObj(options) && options.signal !== undefined && options.signal !== null) {
     __sAddAbortSignalNoValidate(options.signal, composed);
   }

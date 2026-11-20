@@ -798,6 +798,12 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
       gsub(/^[[:space:]]+/, "", entry); gsub(/[[:space:]]+$/, "", entry);
       if (entry == "") continue;
       if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*$/) {
+        # A canonical class binding of this module object (`Readable` of
+        # `__node_stream`) is already the bundle-level class: redeclaring it
+        # as a property read would shadow the class with an `any` value. The
+        # one-line spelling is dropped by the require rewrite; this is the
+        # same rule for a pattern that spans lines.
+        if (index("," canon_of(obj) ",", "," entry ",") > 0) { out = out ";"; continue; }
         out = out kw " " entry " = " obj "." entry "; ";
       } else if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*[A-Za-z_$][A-Za-z0-9_$]*$/) {
         key = entry; sub(/[[:space:]]*:.*$/, "", key);
@@ -806,6 +812,14 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
       } else { ok = 0; break; }
     }
     if (ok == 1 && out != "") return out;
+  }
+  return "";
+}
+function canon_of(obj,   n, pairs, i, eq) {
+  n = split(CANONS, pairs, ";");
+  for (i = 1; i <= n; i++) {
+    eq = index(pairs[i], "=");
+    if (eq > 0 && substr(pairs[i], 1, eq - 1) == obj) return substr(pairs[i], eq + 1);
   }
   return "";
 }
@@ -1618,7 +1632,7 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # such a local is declared `: any`. Emitted only for a bundle that requires
   # `stream`, so every other corpus' bundle stays byte-identical.
   if requires_module "stream"; then
-    printf '%s\n' "s#\b\(const\|let\|var\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*new[[:space:]]\{1,\}\(\(stream\.\)\{0,1\}\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\|EventEmitter\)\)\b#\1 \2: any = new \3#g"
+    printf '%s\n' "s#\b\(const\|let\|var\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*new[[:space:]]\{1,\}\(\(stream\.\)\{0,1\}\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\|EventEmitter\|EventTarget\)\)\b#\1 \2: any = new \3#g"
     # `Function()` with no arguments is an empty function; through an `any`
     # receiver the engine compiles it as `new Function('')` and answers
     # `EvalError: code generation from strings disallowed`.
@@ -1681,7 +1695,7 @@ for my $i (0 .. $#lines) {
   my $l = $lines[$i];
   if (!defined $cur && $l =~ /^\{\s*$/) { $cur = { from => $i, names => {} }; next; }
   if (defined $cur && $l =~ /^\}\s*$/) { $cur->{to} = $i; push @blocks, $cur; $count{$_}++ for keys %{$cur->{names}}; undef $cur; next; }
-  if (defined $cur && $l =~ /^  (?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]/) { $cur->{names}{$1} = 1; }
+  if (defined $cur && $l =~ /^  (?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\()/) { $cur->{names}{defined $1 ? $1 : $2} = 1; }
 }
 # Pass 2: inside each block, a name another block declares too gets a
 # block-unique spelling. Quoted text, member reads and object keys are left alone.
@@ -1692,7 +1706,7 @@ for my $b (@blocks) {
   next unless @names;
   my $alt = join '|', map { quotemeta } @names;
   for my $i ($b->{from} + 1 .. $b->{to} - 1) {
-    $lines[$i] =~ s{\b((?:const|let|var)\s+)($alt)\b}{$1$2__zb$n}g;
+    $lines[$i] =~ s{\b((?:const|let|var|function)\s+\*?\s*|function\s*\*\s*)($alt)\b}{$1$2__zb$n}g;
     # (Template literals are not skipped: their `${...}` holes are code.)
     $lines[$i] =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($alt)\b(?!\s*:(?!:))}{defined $1 ? $1 : "$2__zb$n"}ge;
   }
@@ -1768,7 +1782,7 @@ $obj
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
   perl -pe "$CALL_STREAM_CLASSES" "$SRC" | sed -f "$REWRITE" \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
-    | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
+    | awk -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$RENAME_BLOCK_LOCALS"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
