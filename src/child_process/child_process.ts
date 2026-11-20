@@ -421,6 +421,8 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
     const key: string = String(keys[i]);
     const value: any = sourceEnv[key];
     if (value === undefined) continue;
+    __cpValidateNullBytes(key, "options.env['" + key + "']");
+    __cpValidateNullBytes(String(value), "options.env['" + key + "']");
     // Set afresh below for a re-execution, never inherited (see there).
     if (key === "ZUN_NODE_PPID" || key === "ZUN_NODE_ARGV0") continue;
     const folded: string = __cpIsWindows ? key.toUpperCase() : key;
@@ -546,10 +548,15 @@ function __cpRunSync(normalized: any, settings: any): any {
     settings.gid === undefined ? "" : String(settings.gid),
     settings.windowsVerbatimArguments ? "1" : "0",
   ];
+  // The native executes `argv[0]`, so it must be the file even when
+  // `options.argv0` renamed it (a re-executed child learns its argv0 from
+  // `ZUN_NODE_ARGV0`), as the asynchronous half already does.
+  const runArgv: string[] = [String(normalized.file)];
+  for (let i = 1; i < Number(normalized.argv.length); i++) runArgv.push(String(normalized.argv[i]));
   const request: string =
     __cpJoin(header, __CP_US) +
     __CP_RS +
-    __cpJoin(normalized.argv, __CP_US) +
+    __cpJoin(runArgv, __CP_US) +
     __CP_RS +
     __cpJoin(normalized.envPairs, __CP_US) +
     __CP_RS +
@@ -1581,6 +1588,9 @@ function execFile(file?: any, args?: any, options?: any, callback?: any): any {
     throw new ERR_OUT_OF_RANGE("options.maxBuffer", ">= 0", opts.maxBuffer);
   }
   opts.killSignal = __cpSanitizeKillSignal(opts.killSignal);
+  // `argv0` is not forwarded to `spawn`, but a null byte in it is still
+  // refused (test-child-process-reject-null-bytes.js).
+  if (typeof opts.argv0 === "string") __cpValidateNullBytes(opts.argv0, "options.argv0");
 
   const childOptions: any = {
     cwd: opts.cwd,
@@ -2076,7 +2086,14 @@ function __cpIpcSendApi(target: any, link: any, message: any, handle: any, optio
   if (kind !== "string" && kind !== "object" && kind !== "number" && kind !== "boolean") {
     throw new ERR_INVALID_ARG_TYPE("message", ["string", "object", "number", "boolean"], message);
   }
-  const text: string = JSON.stringify(message) + "\n";
+  // `process.env` is built of accessors defined inside a function, which the
+  // engine's JSON.stringify skips (it serializes as `{}`); a spread copy is
+  // plain data. Messages such as `{ env: process.env }` are common in tests.
+  const envObject: any = process.env;
+  const text: string = JSON.stringify(message, function (_key: any, value: any): any {
+    if (value === envObject) return { ...value };
+    return value;
+  }) + "\n";
   link.out.push(Buffer.from(text, "utf8"));
   link.callbacks.push(cb);
   __cpIpcFlush(link);
