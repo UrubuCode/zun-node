@@ -967,7 +967,7 @@ fi
 # declared later in the block sees nothing (zun#147), so those bundles also
 # get HOIST_FORWARD_CONSTS.
 HOIST_CONSTS=0
-if [ "$WRAP_BODY" = 0 ] && [ "${SRC%.mjs}" = "$SRC" ] \
+if [ "$WRAP_BODY" = 0 ] && [ -z "${ESM_SRC:-}" ] \
    && grep -Eq "require\('(node:)?readline(/promises)?'\)" "$SRC"; then
   WRAP_BODY=1
   HOIST_CONSTS=1
@@ -1708,7 +1708,7 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # replaces a method on it (`signal.removeEventListener = common.mustCall(...)`),
   # which is `no field or setter` at compile time. Through `any` the write
   # works. Emitted only for a bundle that requires `readline`.
-  if requires_module "readline"; then
+  if requires_module "readline" || requires_module "readline/promises"; then
     printf '%s\n' "s#\b\(const\|let\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*\([A-Za-z_\$][A-Za-z0-9_\$]*\.signal\);#\1 \2: any = \3;#g"
     # Node's `Interface` is callable without `new` (it constructs itself); a
     # class here is not, and `readline.Interface({ input })` (already renamed

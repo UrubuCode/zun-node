@@ -1423,6 +1423,8 @@ class __RlInterface extends EventEmitter {
   _sawReturnAt: number = 0;
   _sawKeyPress: boolean = false;
   _previousKey: any = null;
+  // Set by `readline/promises`' `Interface`: see `_tabComplete`.
+  _awaitCompleter: boolean = false;
   _questionCallback: any = null;
   _questionReject: any = null;
   _lineBuffer: any = null;
@@ -1953,6 +1955,16 @@ class __RlInterface extends EventEmitter {
       return;
     }
     if (settled || returned === undefined) return;
+    // A synchronous completer's value is applied synchronously, as Node's
+    // `(v, cb) => cb(null, realCompleter(v))` wrapper does: the tab-complete
+    // tests read the output right after emitting the tab. Only a thenable
+    // waits.
+    // `readline/promises` always `await`s the completer, so there even a
+    // synchronous value lands a microtask later (`_awaitCompleter`).
+    if (!this._awaitCompleter && (returned === null || !__rlIsFn(returned.then))) {
+      finish(null, returned);
+      return;
+    }
     Promise.resolve(returned).then(
       function (value: any): void {
         finish(null, value);
