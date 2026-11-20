@@ -809,6 +809,33 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
     }
     if (ok == 1 && out != "") return out;
   }
+  # Any other right-hand side, at the top level only (column 0, which is where
+  # a bundled test body puts its top-level statements): the value is
+  # evaluated once into a plain top-level binding, which functions *can* see,
+  # and the names are read off it. `const { port1, port2 } = new
+  # MessageChannel();` is the corpus-wide case: worker_threads tests read the
+  # ports inside function declarations.
+  if (line ~ /^(const|let|var)[[:space:]]*\{[^{}]*\}[[:space:]]*=[^{}]*;[[:space:]]*$/) {
+    kw = line; sub(/[[:space:]].*$/, "", kw); sub(/\{.*$/, "", kw);
+    obj = line; sub(/^[^}]*\}[[:space:]]*=[[:space:]]*/, "", obj); sub(/[[:space:]]*;[[:space:]]*$/, "", obj);
+    inner = line; sub(/^[^{]*\{/, "", inner); sub(/\}.*$/, "", inner);
+    count = split(inner, parts, ",");
+    tmp = "__zunUnpack" NR;
+    out = "const " tmp " = " obj "; "; ok = 1; names = 0;
+    for (i = 1; i <= count; i++) {
+      entry = parts[i];
+      gsub(/^[[:space:]]+/, "", entry); gsub(/[[:space:]]+$/, "", entry);
+      if (entry == "") continue;
+      if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*$/) {
+        out = out kw " " entry " = " tmp "." entry "; "; names++;
+      } else if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*[A-Za-z_$][A-Za-z0-9_$]*$/) {
+        key = entry; sub(/[[:space:]]*:.*$/, "", key);
+        name = entry; sub(/^[^:]*:[[:space:]]*/, "", name);
+        out = out kw " " name " = " tmp "." key "; "; names++;
+      } else { ok = 0; break; }
+    }
+    if (ok == 1 && names > 0) return out;
+  }
   return "";
 }
 '
@@ -1291,6 +1318,9 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   case "$SRC_TEXT" in *URL*)
     printf '%s\n' "s#\bnew URLSearchParams\b#new NodeURLSearchParams#g"
     printf '%s\n' "s#\bnew URL\b#new NodeURL#g"
+    # Not inside backquoted prose: `test-worker-unsupported-path.js` matches the
+    # error hint "Wrap file:// URLs with `new URL`" with a regex literal.
+    printf '%s\n' 's#`new NodeURL`#`new URL`#g'
     printf '%s\n' "s#\binstanceof URLSearchParams\b#instanceof NodeURLSearchParams#g"
     printf '%s\n' "s#\binstanceof URL\b#instanceof NodeURL#g"
     printf '%s\n' "s#\bextends URLSearchParams\b#extends NodeURLSearchParams#g"

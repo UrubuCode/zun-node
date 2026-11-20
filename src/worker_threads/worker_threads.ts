@@ -73,7 +73,7 @@
 //     `tools/bundle_node_test.sh` rewrites the spelling Node programs use,
 //     exactly as it does for `console`, `performance` and `crypto`. The two
 //     names denote the same class. `MessagePort`, `MessageEvent`,
-//     `BroadcastChannel` and `__WtDOMException` are *not* in the prelude, so they
+//     `BroadcastChannel` are *not* in the prelude, so they
 //     keep their own names.
 //   * **No `[util.inspect.custom]` on a port or a channel.** A symbol-keyed own
 //     property written onto a *class instance* reads back `undefined`, through
@@ -130,7 +130,7 @@
 //     prototype, which a side table gives for free.
 
 // ---------------------------------------------------------------------------
-// __WtDOMException
+// DOMException
 // ---------------------------------------------------------------------------
 
 // The legacy error-code table from the DOM spec, reduced to the names this
@@ -180,17 +180,16 @@ function __wtDomCode(name: string): number {
   return index + 1;
 }
 
-class __WtDOMException extends Error {
-  code: number = 0;
-  constructor(message: string = "", name: string = "Error") {
-    super(message);
-    this.name = name;
-    this.code = __wtDomCode(name);
-  }
+// The engine's own `DOMException` (name, legacy `code`, `instanceof Error`) is
+// the one raised, so `err.constructor === DOMException` and
+// `DOMException.name === 'DOMException'` hold as they do in Node.
+function __wtDomError(message: string, name: string): any {
+  const Ctor: any = DOMException;
+  return new Ctor(message, name);
 }
 
 function __wtDataCloneError(message: string): any {
-  return new __WtDOMException(message, "DataCloneError");
+  return __wtDomError(message, "DataCloneError");
 }
 
 // ---------------------------------------------------------------------------
@@ -557,6 +556,29 @@ const __wtUncloneable: any = new Map();
 // transfer of one is caught by remembering the first — which is the observable
 // half of the rule that `test-worker-message-port-arraybuffer.js` checks.
 const __wtDetachedBuffers: any = new Map();
+
+// A byte copy of an `ArrayBuffer`.
+function __wtCopyBuffer(value: any): any {
+  const source: any = new Uint8Array(value);
+  const span = Number(source.length);
+  const copy: any = new ArrayBuffer(span);
+  const target: any = new Uint8Array(copy);
+  for (let i = 0; i < span; i++) target[i] = source[i];
+  return copy;
+}
+
+// Detach a transferred `ArrayBuffer` the way Node does (`byteLength` 0
+// afterwards). The engine's `ArrayBuffer.prototype.transfer()` detaches; it is
+// called rather than tested, because a method read as a value through `any`
+// answers `undefined` here.
+function __wtDetachBuffer(value: any): void {
+  try {
+    value.transfer();
+  } catch (ignored) {
+    // An engine without `transfer()` keeps the bytes; the side table above
+    // still makes a second transfer a `DataCloneError`.
+  }
+}
 
 function __wtMarkAsUntransferable(value: any): void {
   if (!__wtIsObjectLike(value)) return;
@@ -1165,6 +1187,9 @@ function __wtReceiveMessage(port: any): any {
   const queue: any[] = port.__wtQueue;
   if (Number(queue.length) === 0) return undefined;
   const entry: any = queue.shift();
+  // A `BroadcastChannel` queues the cloned value itself; a port queues an
+  // entry carrying it (and the ports that travelled with it).
+  if (port instanceof BroadcastChannel) return { message: entry };
   return { message: entry.data };
 }
 
@@ -1244,7 +1269,7 @@ function __wtPrepareTransfer(port: any, list: any[]): any[] {
 function __wtResolveTransferList(options: any): any[] {
   if (options === null || options === undefined) return [];
   if (!__wtIsObjectLike(options)) {
-    throw new ERR_INVALID_ARG_TYPE_MESSAGE("Optional transferList argument must be an iterable");
+    throw ERR_INVALID_ARG_TYPE_MESSAGE("Optional transferList argument must be an iterable");
   }
   const direct: any[] | null = __wtReadIterable(options);
   if (direct !== null) return direct;
@@ -1252,7 +1277,7 @@ function __wtResolveTransferList(options: any): any[] {
   if (transfer === undefined) return [];
   const listed: any[] | null = __wtReadIterable(transfer);
   if (listed === null) {
-    throw new ERR_INVALID_ARG_TYPE_MESSAGE(
+    throw ERR_INVALID_ARG_TYPE_MESSAGE(
       "Optional options.transfer argument must be an iterable",
     );
   }
@@ -1262,10 +1287,13 @@ function __wtResolveTransferList(options: any): any[] {
 // `ERR_INVALID_ARG_TYPE` with a message that is not built from an argument
 // name: the two `postMessage` transfer-list errors are raised in C++ with a
 // literal string, and `test-worker-message-port.js` matches it verbatim.
-class ERR_INVALID_ARG_TYPE_MESSAGE extends NodeTypeError {
-  constructor(message: string) {
-    super("ERR_INVALID_ARG_TYPE", message);
-  }
+// The C++ `THROW_ERR_INVALID_ARG_TYPE` of `src/node_messaging.cc`: a plain
+// `TypeError` (`err.constructor === TypeError`) carrying the code, not a
+// JavaScript `NodeError` subclass.
+function ERR_INVALID_ARG_TYPE_MESSAGE(message: string): any {
+  const error: any = new TypeError(message);
+  error.code = "ERR_INVALID_ARG_TYPE";
+  return error;
 }
 
 function __wtPortPostMessage(port: any, value: any, options: any): void {
@@ -1288,7 +1316,7 @@ function __wtPortPostMessage(port: any, value: any, options: any): void {
   for (const item of buffers) {
     __wtDetachedBuffers.set(item, true);
     moved.push(item);
-    replacements.push(item);
+    replacements.push(__wtCopyBuffer(item));
   }
 
   let data: any = undefined;
@@ -1297,8 +1325,12 @@ function __wtPortPostMessage(port: any, value: any, options: any): void {
   } catch (error: any) {
     // The clone failed after the list was moved, which is the order Node has
     // too: the transfer is not undone, and the message is simply not sent.
+    for (const item of buffers) __wtDetachBuffer(item);
     throw error;
   }
+  // Detached only now: a view in the message over a transferred buffer was
+  // cloned from the live bytes.
+  for (const item of buffers) __wtDetachBuffer(item);
 
   // A worker's `parentPort` has no in-process sibling: its other end is the
   // `Worker` object in the parent process, reached over the link.
@@ -1557,7 +1589,7 @@ class BroadcastChannel extends EventTarget {
   // A rest parameter for the reason `MessagePort.prototype.postMessage` gives.
   postMessage(...rest: any[]): void {
     if (this.__wtOpen !== true) {
-      throw new __WtDOMException("BroadcastChannel is closed.", "InvalidStateError");
+      throw __wtDomError("BroadcastChannel is closed.", "InvalidStateError");
     }
     const message: any = rest[0];
     if (Number(rest.length) === 0) {
@@ -1886,7 +1918,7 @@ class Worker extends EventEmitter {
   stderr: any = null;
   resourceLimits: any = {};
   performance: any = null;
-  threadName: string = "WorkerThread";
+  threadName: any = "WorkerThread";
   // The parent's end of the link to the worker process (see "The Worker
   // process" below).
   __wtLinkRef: any = null;
@@ -2472,9 +2504,11 @@ function __wtCloneTransfer(value: any, list: any[]): any {
   for (const item of prepared[1]) {
     __wtDetachedBuffers.set(item, true);
     moved.push(item);
-    replacements.push(item);
+    replacements.push(__wtCopyBuffer(item));
   }
-  return __wtClone(value, moved, replacements);
+  const cloned: any = __wtClone(value, moved, replacements);
+  for (const item of prepared[1]) __wtDetachBuffer(item);
+  return cloned;
 }
 
 // ---- the link: framing over a loopback socket -------------------------------
@@ -2895,6 +2929,10 @@ function __wtOnClose(link: any, exitCode: any, signal: any): void {
     port.__wtActive = false;
     __wtAsyncDestroy(port.__wtAsyncId);
   }
+  // Node drops the handle before `'exit'`: `threadId` reads -1 and
+  // `threadName` null from then on.
+  worker.threadId = -1;
+  worker.threadName = null;
   worker.emit("exit", code);
   if (handle !== null && handle !== undefined) {
     setImmediate((): void => {
@@ -3048,7 +3086,7 @@ const __node_worker_threads: any = {
   getEnvironmentData: __wtGetEnvironmentData,
   receiveMessageOnPort(port: any): any {
     if (!(port instanceof MessagePort) && !(port instanceof BroadcastChannel)) {
-      throw new ERR_INVALID_ARG_TYPE_MESSAGE(
+      throw ERR_INVALID_ARG_TYPE_MESSAGE(
         'The "port" argument must be a MessagePort instance',
       );
     }
