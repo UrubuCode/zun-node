@@ -1438,7 +1438,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-https:start -->
 ### Node.js v25 `https` compatibility
 
-`██████████░░░░░░░░░░░░░░` **43.5%** — 27 / 62 Node `test-https-*` tests passing
+`███████████████░░░░░░░░░` **62.9%** — 39 / 62 Node `test-https-*` tests passing
 <!-- node-https:end -->
 
 > `https` is `http` over `tls` ([`src/https/https.ts`](src/https/https.ts)),
