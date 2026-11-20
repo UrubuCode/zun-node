@@ -1543,7 +1543,7 @@ function __sPrependListener(emitter: any, event: string, fn: any): void {
 function __sLegacyPipe(source: any, dest: any, options?: any): any {
   // `cleanup` and `onerror` reference each other, so both live on one holder
   // object rather than being two mutually recursive `const` closures.
-  const shared: any = { didOnEnd: false, cleanup: null, onerror: null };
+  const shared: any = { didOnEnd: false, cleanup: null, onerrorSource: null, onerrorDest: null };
 
   const ondata: any = function (chunk: any): void {
     if (dest.writable === true && dest.write(chunk) === false && __sDuck(source, "pause")) {
@@ -1578,24 +1578,30 @@ function __sLegacyPipe(source: any, dest: any, options?: any): any {
     dest.removeListener("drain", ondrain);
     source.removeListener("end", onend);
     source.removeListener("close", onclose);
-    source.removeListener("error", shared.onerror);
-    dest.removeListener("error", shared.onerror);
+    source.removeListener("error", shared.onerrorSource);
+    dest.removeListener("error", shared.onerrorDest);
     source.removeListener("end", shared.cleanup);
     source.removeListener("close", shared.cleanup);
     dest.removeListener("close", shared.cleanup);
   };
   shared.cleanup = cleanup;
 
-  const onerror: any = function (er: any): void {
-    __sInvoke(shared.cleanup, []);
-    if (Number(__eventsListenerCount(dest, "error")) === 0) {
-      __evEmit(dest, "error", [er]);
-    }
+  // Node's `onerror` re-emits on `this`, the emitter the error arrived on,
+  // when nothing else listens there (so an unhandled error still throws).
+  // One closure per emitter stands in for the receiver.
+  const makeOnerror: any = function (emitter: any): any {
+    return function (er: any): void {
+      __sInvoke(shared.cleanup, []);
+      if (Number(__eventsListenerCount(emitter, "error")) === 0) {
+        __evEmit(emitter, "error", [er]);
+      }
+    };
   };
-  shared.onerror = onerror;
+  shared.onerrorSource = __sInvoke(makeOnerror, [source]);
+  shared.onerrorDest = __sInvoke(makeOnerror, [dest]);
 
-  __sPrependListener(source, "error", onerror);
-  __sPrependListener(dest, "error", onerror);
+  __sPrependListener(source, "error", shared.onerrorSource);
+  __sPrependListener(dest, "error", shared.onerrorDest);
 
   source.on("end", cleanup);
   source.on("close", cleanup);
