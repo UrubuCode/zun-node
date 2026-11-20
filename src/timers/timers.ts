@@ -257,10 +257,15 @@ class Timeout {
     return this;
   }
 
+  // `t.unref.bind({})` (test-timers-unref.js) calls this with a receiver that
+  // is not a Timeout; Node's `if (this[kRefed])` is then a no-op. A typed
+  // `this._refed` read on a foreign receiver throws "Cannot read private
+  // member" in this engine, so the receiver is read through `any`.
   unref(): any {
-    if (this._refed) {
-      this._refed = false;
-      if (this._enrolled) __timerState.refs = Number(__timerState.refs) - 1;
+    const self: any = this;
+    if (self._refed === true) {
+      self._refed = false;
+      if (self._enrolled) __timerState.refs = Number(__timerState.refs) - 1;
     }
     return this;
   }
