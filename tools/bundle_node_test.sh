@@ -268,6 +268,7 @@ test/reporters __node_test_reporters -
 internal/test_runner/utils __node_internal_test_runner_utils -
 internal/timers __node_internal_timers -
 internal/linkedlist __node_internal_linkedlist -
+internal/event_target __node_internal_event_target NodeEventTarget
 v8 __node_v8 Serializer,Deserializer,DefaultSerializer,DefaultDeserializer,GCProfiler
 tty __node_tty ReadStream,WriteStream
 internal/tty __node_internal_tty -
@@ -525,6 +526,7 @@ internal/util/inspect src/readline/readline.ts
 [.][.]/common/arraystream tools/harness/arraystream.ts
 [.][.]/common/countdown tools/harness/countdown.ts
 internal/linkedlist tools/harness/linkedlist.ts
+internal/event_target tools/harness/event_target.ts
 tty src/buffer/buffer.ts
 tty src/string_decoder/string_decoder.ts
 tty src/stream/stream.ts
@@ -1862,8 +1864,13 @@ if grep -q "timers\.enable" "$OUT" && grep -q "^// ==== test body ====" "$OUT"; 
 fi
 # Any `require` left over means the test needs a module the bundler does not
 # know; fail loudly rather than letting the engine report a mystery.
-if grep -n "require(" "$OUT" | grep -v "^[0-9]*: *[*/]" >/dev/null 2>&1; then
+# A `require(` inside a one-line string literal (the source text of a `-pe`
+# child, as in test-timers-timeout-promisified.js) is text, not a call.
+unresolved_requires() {
+  perl -ne 'my $t = $_; $t =~ s{\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*"}{""}g; print "$.:$_" if $t =~ /require\(/ && $t !~ m{^\s*[*/]};' "$OUT"
+}
+if [ -n "$(unresolved_requires)" ]; then
   echo "bundle_node_test.sh: unresolved require() in $(basename "$SRC"):" >&2
-  grep -n "require(" "$OUT" | grep -v "^[0-9]*: *[*/]" >&2 || true
+  unresolved_requires >&2 || true
   exit 1
 fi

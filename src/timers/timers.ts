@@ -896,6 +896,7 @@ function __timerDetachAbort(record: any): void {
   if (signal === undefined || signal === null) return;
   if (handler === undefined || handler === null) return;
   signal.removeEventListener("abort", handler);
+  __eventsTrackTargetListener(signal, "abort", handler, false);
   record.handler = undefined;
 }
 
@@ -1018,6 +1019,7 @@ function __timerAttachAbort(record: any): void {
   record.handler = handler;
   const signal: any = record.signal;
   signal.addEventListener("abort", handler);
+  __eventsTrackTargetListener(signal, "abort", handler, true);
   __timerAbortHandlers.byKey[key] = handler;
 }
 
@@ -1086,6 +1088,7 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
       }
     };
     signal.addEventListener("abort", abortHandler);
+    __eventsTrackTargetListener(signal, "abort", abortHandler, true);
   }
 
   try {
@@ -1108,6 +1111,7 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
     delete records[key];
     if (signal !== undefined && signal !== null && abortHandler !== undefined) {
       signal.removeEventListener("abort", abortHandler);
+      __eventsTrackTargetListener(signal, "abort", abortHandler, false);
     }
   }
 }
@@ -1202,6 +1206,17 @@ const __node_timers: any = {
     __timerArm(timeout);
   },
 };
+
+// `lib/timers.js` defines `setTimeout[promisify.custom]` and
+// `setImmediate[promisify.custom]` as the `timers/promises` functions, so
+// `util.promisify(timers.setTimeout) === timersPromises.setTimeout`.
+{
+  const custom: any = Symbol.for("nodejs.util.promisify.custom");
+  const timeoutFn: any = __node_timers.setTimeout;
+  timeoutFn[custom] = __node_timers_promises.setTimeout;
+  const immediateFn: any = __node_timers.setImmediate;
+  immediateFn[custom] = __node_timers_promises.setImmediate;
+}
 
 // `internal/timers`, reduced to the one constant Node's own tests read from it.
 // `lib/internal/timers.js`' `setUnrefTimeout`: a Timeout that never holds the
