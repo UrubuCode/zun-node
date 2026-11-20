@@ -1735,11 +1735,25 @@ function __wtFlagName(flag: string): string {
   return flag.slice(0, at);
 }
 
+// A worker's `execArgv` without the `--` end-of-options marker, which Node's
+// option parser accepts and drops (`test-process-exec-argv.js` passes
+// `['--pending-deprecation', '--']` and expects the worker to report only the
+// flag).
+function __wtExecArgvFlags(flags: any): string[] {
+  const kept: string[] = [];
+  for (const flag of flags) {
+    const text = String(flag);
+    if (text === "--") continue;
+    kept.push(text);
+  }
+  return kept;
+}
+
 function __wtInvalidFlags(flags: string[]): string[] {
   const bad: string[] = [];
   for (const flag of flags) {
     const text = String(flag);
-    if (text === "") continue;
+    if (text === "" || text === "--") continue;
     const name = __wtFlagName(text);
     if (Number(__WT_PER_ISOLATE_OPTIONS.indexOf(name)) !== -1) continue;
     bad.push(text);
@@ -2618,7 +2632,7 @@ function __wtSpawnWorker(link: any, host: any, opts: any, code: any, script: str
     workerData: __wtEncode(data, link),
     environmentData: __wtEncode(envData),
     resourceLimits: link.owner.resourceLimits,
-    execArgv: __wtStrings(opts.execArgv === undefined || opts.execArgv === null ? process.execArgv : opts.execArgv),
+    execArgv: __wtStrings(opts.execArgv === undefined || opts.execArgv === null ? process.execArgv : __wtExecArgvFlags(opts.execArgv)),
   };
   let env: any = null;
   if (opts.env !== undefined && opts.env !== null && opts.env !== __wtShareEnv && typeof opts.env === "object") {
@@ -2630,7 +2644,7 @@ function __wtSpawnWorker(link: any, host: any, opts: any, code: any, script: str
 
   const args: any[] = [];
   if (opts.execArgv !== undefined && opts.execArgv !== null) {
-    for (const flag of opts.execArgv) args.push(String(flag));
+    for (const flag of __wtExecArgvFlags(opts.execArgv)) args.push(flag);
   }
   if (code !== null) {
     args.push("-e");
