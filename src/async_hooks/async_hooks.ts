@@ -159,10 +159,100 @@ function __alsSpread(args: any[]): any[] {
   return passed;
 }
 
+// ---------------------------------------------------------------------------
+// createHook — resource lifecycle hooks for the resources this library owns
+// ---------------------------------------------------------------------------
+//
+// The VM has no async-resource bookkeeping of its own, so `init`/`destroy`
+// fire only for resources a zun-node module announces through
+// `__zunAsyncInit` / `__zunAsyncDestroy`: today that is `worker_threads`
+// (`MESSAGEPORT`, `WORKER`). Timers, promises and I/O handles announce
+// nothing, so a hook sees exactly those types and no others. The enabled
+// list lives on `globalThis` so a module bundled without this file can still
+// announce (the announcement is then a no-op).
+
+let __ahNextId: number = 1;
+
+class AsyncHook {
+  ahCallbacks: any = null;
+  ahEnabled: boolean = false;
+
+  constructor(callbacks: any) {
+    this.ahCallbacks = callbacks;
+  }
+
+  enable(): any {
+    if (!this.ahEnabled) {
+      this.ahEnabled = true;
+      __ahList().push(this);
+    }
+    return this;
+  }
+
+  disable(): any {
+    if (this.ahEnabled) {
+      this.ahEnabled = false;
+      const list: any[] = __ahList();
+      const index = Number(list.indexOf(this));
+      if (index !== -1) list.splice(index, 1);
+    }
+    return this;
+  }
+}
+
+function __ahList(): any[] {
+  const g: any = globalThis;
+  let list: any = g.__zunAsyncHookList;
+  if (list === undefined || list === null) {
+    list = [];
+    g.__zunAsyncHookList = list;
+  }
+  return list;
+}
+
+function createHook(callbacks: any): any {
+  if (callbacks === null || callbacks === undefined || typeof callbacks !== "object") {
+    throw new ERR_INVALID_ARG_TYPE("callbacks", "Object", callbacks);
+  }
+  const names: string[] = ["init", "before", "after", "destroy", "promiseResolve"];
+  for (const name of names) {
+    const fn: any = callbacks[name];
+    if (fn !== undefined && !__evIsFn(fn)) {
+      throw new NodeTypeError("ERR_ASYNC_CALLBACK", "hook." + name + " must be a function");
+    }
+  }
+  return new AsyncHook(callbacks);
+}
+
+// Announce a new resource; returns its async id (0 when no hook is enabled is
+// not distinguished: an id is always allocated so `destroy` can name it).
+function __zunAsyncInit(type: string, resource: any): number {
+  const id: number = __ahNextId;
+  __ahNextId = __ahNextId + 1;
+  const snapshot: any[] = __ahList().slice();
+  for (const hook of snapshot) {
+    const fn: any = hook.ahCallbacks.init;
+    if (__evIsFn(fn)) fn.call(hook, id, type, 1, resource);
+  }
+  return id;
+}
+
+function __zunAsyncDestroy(id: number): void {
+  const snapshot: any[] = __ahList().slice();
+  for (const hook of snapshot) {
+    const fn: any = hook.ahCallbacks.destroy;
+    if (__evIsFn(fn)) fn.call(hook, id);
+  }
+}
+
+const __zunAsyncGlobal: any = globalThis;
+__zunAsyncGlobal.__zunAsyncInit = __zunAsyncInit;
+__zunAsyncGlobal.__zunAsyncDestroy = __zunAsyncDestroy;
+
 // `node:async_hooks` module object for the bundler's `require` rewriting. Only
-// the implemented surface is published: a test that reaches for `createHook`
-// gets `undefined` and fails on it, rather than being handed a stub that
-// silently never fires.
+// the implemented surface is published.
 const __node_async_hooks: any = {
   AsyncLocalStorage: AsyncLocalStorage,
+  AsyncHook: AsyncHook,
+  createHook: createHook,
 };

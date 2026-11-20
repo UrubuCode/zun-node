@@ -854,6 +854,8 @@ class MessagePort extends EventTarget {
   // drain was armed can `ref()` it -- see `__wtArmDrain`.
   __wtDrainHandle: any = null;
   __wtClosing: boolean = false;
+  // The id `async_hooks` knows this port by (0: no hook module present).
+  __wtAsyncId: any = 0;
 
   constructor(guard: any = undefined) {
     super();
@@ -1020,7 +1022,25 @@ class MessagePort extends EventTarget {
 const __WT_PORT_GUARD: any = { token: "zun-node:MessagePort" };
 
 function __wtNewPort(): any {
-  return new MessagePort(__WT_PORT_GUARD);
+  const port: any = new MessagePort(__WT_PORT_GUARD);
+  port.__wtAsyncId = __wtAsyncInit("MESSAGEPORT", port);
+  return port;
+}
+
+// Announce a resource to `async_hooks.createHook` (../async_hooks), when that
+// module is in the program; otherwise there is nobody to tell.
+function __wtAsyncInit(type: string, resource: any): number {
+  const g: any = globalThis;
+  const announce: any = g.__zunAsyncInit;
+  if (typeof announce !== "function") return 0;
+  return Number(announce(type, resource));
+}
+
+function __wtAsyncDestroy(id: any): void {
+  const g: any = globalThis;
+  const announce: any = g.__zunAsyncDestroy;
+  if (typeof announce !== "function" || Number(id) === 0) return;
+  announce(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -1358,6 +1378,8 @@ function __wtFinishClose(port: any): void {
   if (sibling !== null && sibling !== undefined) {
     __wtHybridDispatch(sibling, undefined, "close", new Event("close"));
   }
+  __wtAsyncDestroy(port.__wtAsyncId);
+  if (sibling !== null && sibling !== undefined) __wtAsyncDestroy(sibling.__wtAsyncId);
 }
 
 function __wtDrainOnClose(port: any): void {
@@ -1566,6 +1588,56 @@ class BroadcastChannel extends EventTarget {
     return this;
   }
 }
+
+// ---------------------------------------------------------------------------
+// The custom inspectors `lib/internal/worker/io.js` installs
+// ---------------------------------------------------------------------------
+//
+// Symbol-keyed properties on a class prototype now read back, so both are
+// installed the way Node installs them: on the prototype, under
+// `util.inspect.custom` (`Symbol.for`, so no import of `util` is needed).
+
+const __WT_INSPECT_CUSTOM: any = Symbol.for("nodejs.util.inspect.custom");
+
+// `MessagePort.prototype[inspect.custom]`: Node returns a fresh object with
+// `MessagePort.prototype` and the handle state (`active`, `refed`) in front of
+// the port's own enumerable fields, which on a Node port are all symbol-keyed
+// internals. The `__wt*` fields here are not Node's, so the state object is
+// formatted directly, under the prefix Node's `util.inspect` gives it
+// (`MessagePort [EventTarget]`, from `EventTarget.prototype[Symbol.toStringTag]`).
+function __wtPortInspect(this: any, depth: any, options: any, inspectFn: any): any {
+  const self: any = this;
+  if (!(self instanceof MessagePort)) return self;
+  const body: any = {};
+  if (self.__wtActive !== true) {
+    body.active = false;
+  } else {
+    body.active = true;
+    body.refed = self.hasRef();
+  }
+  if (typeof inspectFn !== "function") return body;
+  const inspector: any = inspectFn;
+  return "MessagePort [EventTarget] " + inspector(body, options);
+}
+
+// `BroadcastChannel.prototype[kInspect]`.
+function __wtBroadcastInspect(this: any, depth: any, options: any, inspectFn: any): any {
+  const self: any = this;
+  if (!(self instanceof BroadcastChannel)) {
+    throw new NodeTypeError("ERR_INVALID_THIS", 'Value of "this" must be of type BroadcastChannel');
+  }
+  if (depth !== null && depth !== undefined && Number(depth) < 0) return "BroadcastChannel";
+  const opts: any = Object.assign({}, options);
+  opts.depth = options === undefined || options === null || options.depth === null || options.depth === undefined
+    ? null
+    : Number(options.depth) - 1;
+  const body: any = { name: self.__wtName, active: self.__wtOpen === true };
+  const inspector: any = inspectFn;
+  return "BroadcastChannel " + inspector(body, opts);
+}
+
+(MessagePort as any).prototype[__WT_INSPECT_CUSTOM] = __wtPortInspect;
+(BroadcastChannel as any).prototype[__WT_INSPECT_CUSTOM] = __wtBroadcastInspect;
 
 function __wtBroadcastPost(channel: any, message: any): void {
   const data: any = __wtClone(message, [], []);
@@ -1818,6 +1890,8 @@ class Worker extends EventEmitter {
   // The parent's end of the link to the worker process (see "The Worker
   // process" below).
   __wtLinkRef: any = null;
+  // The native-handle stand-in `async_hooks` sees as the `WORKER` resource.
+  __wtHandle: any = null;
 
   constructor(filename: any, options: any = undefined) {
     super();
@@ -1912,6 +1986,14 @@ class Worker extends EventEmitter {
     if (typeof opts.name === "string" && opts.name !== "") this.threadName = opts.name;
     this.threadId = Number(__wtLinkState.nextThreadId);
     __wtLinkState.nextThreadId = Number(__wtLinkState.nextThreadId) + 1;
+    const handle: any = new __WtWorkerHandle();
+    this.__wtHandle = handle;
+    handle.asyncId = __wtAsyncInit("WORKER", handle);
+    // The worker's public port. Its messages travel over the link, so this
+    // in-process port only carries the ref state Node gives `kPublicPort`.
+    const publicPort: any = __wtNewPort();
+    publicPort.__wtRefed = false;
+    handle.port = publicPort;
     const link: any = __wtLinkNew(this);
     this.__wtLinkRef = link;
     __wtSpawnWorker(link, host, opts, code, script, data);
@@ -1975,11 +2057,22 @@ class Worker extends EventEmitter {
   ref(): void {
     const link: any = this.__wtLinkRef;
     if (link !== null && link !== undefined && link.child !== null) link.child.ref();
+    const handle: any = this.__wtHandle;
+    if (handle !== null) {
+      handle.refed = true;
+      // Node's `ref()` also refs the public port (`kPublicPort`).
+      if (handle.port !== null) handle.port.__wtRefed = true;
+    }
   }
 
   unref(): void {
     const link: any = this.__wtLinkRef;
     if (link !== null && link !== undefined && link.child !== null) link.child.unref();
+    const handle: any = this.__wtHandle;
+    if (handle !== null) {
+      handle.refed = false;
+      if (handle.port !== null) handle.port.__wtRefed = false;
+    }
   }
 
   // JavaScript ignores an extra argument, and test code passes one
@@ -2793,7 +2886,36 @@ function __wtOnClose(link: any, exitCode: any, signal: any): void {
     // did run.
     __wtLinkOnline(link);
   }
+  const handle: any = worker.__wtHandle;
+  if (handle !== null && handle !== undefined && handle.port !== null) {
+    // The public port is gone before `'exit'` is emitted; the worker handle
+    // itself is released one turn later, as Node's is.
+    const port: any = handle.port;
+    handle.port = null;
+    port.__wtActive = false;
+    __wtAsyncDestroy(port.__wtAsyncId);
+  }
   worker.emit("exit", code);
+  if (handle !== null && handle !== undefined) {
+    setImmediate((): void => {
+      handle.closed = true;
+      __wtAsyncDestroy(handle.asyncId);
+    });
+  }
+}
+
+// The `WORKER` async resource: Node hands hooks the C++ `Worker` handle, whose
+// `hasRef()` is `undefined` once the handle is closed.
+class __WtWorkerHandle {
+  refed: boolean = true;
+  closed: boolean = false;
+  port: any = null;
+  asyncId: any = 0;
+
+  hasRef(): any {
+    if (this.closed) return undefined;
+    return this.refed;
+  }
 }
 
 // ---- the worker side -------------------------------------------------------
