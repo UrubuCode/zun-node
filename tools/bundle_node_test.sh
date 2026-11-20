@@ -282,6 +282,7 @@ _http_common __node_http -
 _http_incoming __node_http -
 _http_outgoing __node_http -
 _http_server __node_http -
+internal/http __node_internal_http -
 tls __node_tls TLSSocket,SecureContext
 _tls_common __node_tls -
 _tls_wrap __node_tls -
@@ -583,6 +584,11 @@ _http_server src/string_decoder/string_decoder.ts
 _http_server src/stream/stream.ts
 _http_server src/net/net.ts
 _http_server src/http/http.ts
+internal/http src/buffer/buffer.ts
+internal/http src/string_decoder/string_decoder.ts
+internal/http src/stream/stream.ts
+internal/http src/net/net.ts
+internal/http src/http/http.ts
 tls src/buffer/buffer.ts
 tls src/string_decoder/string_decoder.ts
 tls src/stream/stream.ts

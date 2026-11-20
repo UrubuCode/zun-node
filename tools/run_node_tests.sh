@@ -424,9 +424,10 @@ run_one() {
   # Node options, so the few this library honours from `NODE_OPTIONS` are
   # forwarded that way (each job is its own subshell, so the export stays in
   # this test). `--dns-result-order` seeds `dns`' default order;
-  # `--test-udp-no-try-send` makes `dgram` queue every send.
+  # `--test-udp-no-try-send` makes `dgram` queue every send;
+  # `--insecure-http-parser` makes `http`'s parser lenient by default.
   local forwarded
-  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send' | tr '\n' ' ')"
+  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--insecure-http-parser' | tr '\n' ' ')"
   if [ -n "$forwarded" ]; then export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$forwarded"; fi
 
   case "$KIND" in
