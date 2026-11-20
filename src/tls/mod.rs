@@ -730,10 +730,20 @@ fn error_pair(error: &rustls::Error) -> (String, String) {
         }
         rustls::Error::NoApplicationProtocol => alert("no application protocol", 0x0EB),
         rustls::Error::PeerIncompatible(_) => alert("no shared cipher", 0x0C1),
-        // A record header that is not TLS (an HTTP reply, junk): OpenSSL 3.2+
-        // -- the version the corpus is told it runs against -- reports
-        // "packet length too long" where 3.0 said "wrong version number".
-        rustls::Error::InvalidMessage(_) => alert("packet length too long", 0x0C6),
+        // A record header that is not TLS (an HTTP reply, junk). OpenSSL 3.2+
+        // -- the version the corpus is told it runs against -- checks the
+        // length field first: over the maximum record size it is "packet
+        // length too long" (`I was ...`), otherwise the bad version field is
+        // "wrong version number" (a run of 0x2a bytes).
+        rustls::Error::InvalidMessage(_) => {
+            let header = FED_HEADER.with(|slot| *slot.borrow());
+            let length = u16::from_be_bytes([header[3], header[4]]) as usize;
+            if length > 16384 + 2048 {
+                alert("packet length too long", 0x0C6)
+            } else {
+                alert("wrong version number", 0x10B)
+            }
+        }
         rustls::Error::General(m) if m.contains("no server certificate") => alert("no shared cipher", 0x0C1),
         other => {
             let text = other.to_string();
@@ -814,6 +824,9 @@ fn fail_after(session: &mut Session, error: &rustls::Error) -> String {
 
 thread_local! {
     static ALERT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The first record header of the latest `tlsFeed` chunk, so a
+    /// malformed-record error can be named the way OpenSSL names it.
+    static FED_HEADER: std::cell::RefCell<[u8; 5]> = const { std::cell::RefCell::new([0; 5]) };
 }
 
 // ---------------------------------------------------------------------------
@@ -873,6 +886,9 @@ unsafe extern "C" fn feed(args: *const ZunValue, n: usize, out: *mut ZunValue) -
 }
 
 fn feed_bytes(session: &mut Session, bytes: &[u8]) -> String {
+    if bytes.len() >= 5 {
+        FED_HEADER.with(|slot| slot.borrow_mut().copy_from_slice(&bytes[..5]));
+    }
     if session.accepted.is_some() {
         session.pending.extend_from_slice(bytes);
         return poll(session);
