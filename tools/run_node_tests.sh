@@ -359,7 +359,7 @@ if [ -f "$FIXTURES" ]; then
     mkdir -p "$(dirname "$WORK/$fixture")"
     # Fetched concurrently: `crypto` lists over a hundred key files.
     ( curl -fsSL --max-time "$TIMEOUT" \
-        "https://raw.githubusercontent.com/nodejs/node/$TAG/$fixture" -o "$WORK/$fixture" \
+        "https://raw.githubusercontent.com/nodejs/node/$TAG/$(printf '%s' "$fixture" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("%%%02X", ord($1))/ge')" -o "$WORK/$fixture" \
         || echo "warning: could not download fixture $fixture" >&2 ) &
   done < "$FIXTURES"
   wait
@@ -424,9 +424,10 @@ run_one() {
   # Node options, so the few this library honours from `NODE_OPTIONS` are
   # forwarded that way (each job is its own subshell, so the export stays in
   # this test). `--dns-result-order` seeds `dns`' default order;
-  # `--test-udp-no-try-send` makes `dgram` queue every send.
+  # `--test-udp-no-try-send` makes `dgram` queue every send;
+  # `--pending-deprecation` arms `module.parent`'s DEP0144.
   local forwarded
-  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send' | tr '\n' ' ')"
+  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--pending-deprecation' | tr '\n' ' ')"
   if [ -n "$forwarded" ]; then export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$forwarded"; fi
 
   case "$KIND" in

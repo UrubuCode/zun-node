@@ -35,3 +35,13 @@ test/fixtures/require-empty-main/index.js
 test/fixtures/require-empty-main/package.json
 test/fixtures/resolve-paths/default/verify-paths.js
 test/fixtures/resolve-paths/default/node_modules/dep/index.js
+test/fixtures/experimental.json
+test/fixtures/copy/utf/新建文件夹/experimental.json
+test/fixtures/packages/missing-main/index.js
+test/fixtures/node_modules/bar.js
+test/fixtures/nested-index/three.js
+test/fixtures/printA.js
+test/fixtures/node_modules/no_index/lib/index.js
+test/fixtures/node_modules/no_index/package.json
+test/fixtures/resolve-paths/defined/node_modules/dep/index.js
+test/fixtures/node_modules/node_modules/bar.js

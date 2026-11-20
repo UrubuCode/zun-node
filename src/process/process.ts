@@ -1443,7 +1443,9 @@ function __processBuildConfig(): any {
     target_arch: process.arch,
     node_shared: false,
     node_use_openssl: false,
-    node_module_version: 0,
+    // Node 25's NODE_MODULE_VERSION: the API this library mirrors. No addon
+    // is loadable at any ABI (`Module._extensions[".node"]` throws).
+    node_module_version: 141,
     napi_build_version: "0",
     v8_enable_i18n_support: 0,
     asan: 0,
