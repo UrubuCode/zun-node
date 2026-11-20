@@ -482,6 +482,9 @@ function __timerInvoke(callback: any, args: any, domain: any, receiver?: any): v
   __timerInvokeInner(callback, args, domain, receiver);
 }
 
+// Set when a domain-routed callback threw; read by `__timerFireImmediate`.
+const __timerDomainThrow: any = { threw: false };
+
 function __timerInvokeInner(callback: any, args: any, domain: any, receiver?: any): void {
   const passed: any[] = [];
   if (args !== undefined && args !== null) {
@@ -490,7 +493,8 @@ function __timerInvokeInner(callback: any, args: any, domain: any, receiver?: an
   }
   const hook: any = __domainHooks.callback;
   if (domain !== null && domain !== undefined && hook !== null && hook !== undefined) {
-    __evCall(hook, [domain, callback, passed]);
+    // The hook answers whether the callback threw into the domain.
+    if (__evCall(hook, [domain, callback, passed]) === true) __timerDomainThrow.threw = true;
     return;
   }
   __evCallOn(callback, receiver, passed);
@@ -581,11 +585,42 @@ function __timerFireImmediate(idArg: any): void {
   const callback: any = immediate._onImmediate;
   __timerClearImmediate(immediate);
   if (callback === undefined || callback === null) return;
+  let threw: boolean = false;
+  __timerDomainThrow.threw = false;
   try {
     __timerInvoke(callback, immediate._argv, immediate._domain, immediate);
   } catch (error) {
+    threw = true;
     __timerReportUncaught(error);
   }
+  if (__timerDomainThrow.threw === true) threw = true;
+  __timerDomainThrow.threw = false;
+  // `processImmediate` in lib/internal/timers.js runs the `nextTick` queue
+  // between two immediates, but not before the *first* one of a pass, and an
+  // uncaught throw starts a new pass over the rest of the queue. So after a
+  // throw the next immediate runs before any tick the failed one queued
+  // (test-timers-immediate-queue-throw.js). Each immediate is its own engine
+  // macrotask here, so that next one is fired synchronously.
+  if (threw) {
+    const next: any = __timerNextImmediateAfter(Number(immediate._id));
+    if (next !== null) __timerFireImmediate(next._id);
+  }
+}
+
+// The pending `Immediate` armed soonest after id `after`, or `null`.
+function __timerNextImmediateAfter(after: number): any {
+  const live: any = __timerState.live;
+  let best: any = null;
+  for (const key of Object.keys(live)) {
+    const entry: any = live[key];
+    if (entry === undefined || entry === null) continue;
+    if (!(entry instanceof Immediate)) continue;
+    if (entry._destroyed) continue;
+    const id: number = Number(entry._id);
+    if (id <= after) continue;
+    if (best === null || id < Number(best._id)) best = entry;
+  }
+  return best;
 }
 
 // Is anything other than `self` keeping the loop open? `__timerState.refs`
