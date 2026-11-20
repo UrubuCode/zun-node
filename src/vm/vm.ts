@@ -846,6 +846,21 @@ function __vmCompileWith(
   return __vmCompleteSplit(code, params, hoistedVars, hoistedFns, bridged, undefined);
 }
 
+function __vmStartsWithWord(text: string, word: string): boolean {
+  if (!text.startsWith(word)) return false;
+  if (Number(text.length) === Number(word.length)) return true;
+  return !__vmIsIdentChar(text.charAt(Number(word.length)));
+}
+
+function __vmIsDeclarationStatement(tail: string): boolean {
+  if (__vmStartsWithWord(tail, "function") || __vmStartsWithWord(tail, "class")) return true;
+  if (__vmStartsWithWord(tail, "async")) {
+    const rest: string = tail.slice(5).trimStart();
+    return __vmStartsWithWord(rest, "function");
+  }
+  return false;
+}
+
 // The completion-value search: walk the top-level statement boundaries from the
 // last one backwards and keep the first split the compiler accepts as
 // `<statements> __zunVmR = (<expression>);`. `fallback` is the already-compiled
@@ -865,6 +880,11 @@ function __vmCompleteSplit(
     const at: number = bounds[i];
     const tail: string = __vmTrimCompletion(code.slice(at));
     if (tail === "") continue;
+    // A statement that opens with `function`/`class`/`async function` is a
+    // declaration, not an expression statement, so its completion value is
+    // `undefined`; wrapping it in parentheses would turn it into a function
+    // *expression* and its name would no longer be bound for the copy-back.
+    if (__vmIsDeclarationStatement(tail)) continue;
     tried++;
     const attempt: any = __vmTryCompile(
       __vmBuildBody(params, bridged, hoistedVars, hoistedFns, code.slice(0, at), tail, true),
@@ -1184,7 +1204,10 @@ function __vmRunCompiled(fn: any, context: any, isThisContext: boolean): any {
   try {
     // A script's `this` is its context global: `this.x = 1` and
     // `Object.defineProperty(this, ...)` must land on the sandbox.
-    return fn.call(isThisContext ? globalThis : context);
+    // `Reflect.apply`, not `fn.call`: `Function.prototype.call` drops a
+    // function-typed return value in this engine (it answers `undefined`), so
+    // a script whose completion value is a function would lose it.
+    return Reflect.apply(fn, isThisContext ? globalThis : context, []);
   } finally {
     if (!isThisContext) __vmUninstall(context, saved);
     if (hadContext) {
@@ -1325,7 +1348,7 @@ function __vmRunInContext(code?: any, contextifiedObject?: any, options?: any): 
   __vmValidateContext(contextifiedObject);
   let opts: any = options;
   if (typeof opts === "string") opts = { filename: opts };
-  const script: any = new Script(code, opts);
+  const script: Script = new Script(code, opts);
   return script.runInContext(contextifiedObject, opts);
 }
 
@@ -1333,14 +1356,14 @@ function __vmRunInNewContext(code?: any, contextObject?: any, options?: any): an
   let opts: any = options;
   if (typeof opts === "string") opts = { filename: opts };
   const context: any = __vmCreateContext(contextObject, __vmGetContextOptions(opts));
-  const script: any = new Script(code, opts);
+  const script: Script = new Script(code, opts);
   return script.runInContext(context, opts);
 }
 
 function __vmRunInThisContext(code?: any, options?: any): any {
   let opts: any = options;
   if (typeof opts === "string") opts = { filename: opts };
-  const script: any = new Script(code, opts);
+  const script: Script = new Script(code, opts);
   return script.runInThisContext(opts);
 }
 
