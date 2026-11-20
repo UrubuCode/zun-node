@@ -2039,10 +2039,14 @@ const process: any = {
     return __processUncaught.callback !== undefined;
   },
   // `process.getActiveResourcesInfo()` — the provider names of everything
-  // keeping the loop alive. Timers are the only kind of handle this runtime
-  // has, and `src/timers/timers.ts` reports them.
+  // keeping the loop alive: the I/O handles in `__processHandleTable` (by the
+  // provider each owner registered with), then the live timers, which
+  // `src/timers/timers.ts` reports.
   getActiveResourcesInfo(): string[] {
-    return __timerActiveResources();
+    const out: string[] = [];
+    for (const provider of __processHandleTable.providers) out.push(String(provider));
+    for (const name of __timerActiveResources()) out.push(name);
+    return out;
   },
   // `process._getActiveHandles()` — the objects that own an open I/O handle;
   // `node:net` sockets and servers register theirs (`__processHandleOpened`).
@@ -2087,21 +2091,32 @@ Object.setPrototypeOf(process, __processProto);
 // A module whose objects hold a loop handle calls `__processHandleOpened` when
 // the handle is adopted and `__processHandleClosed` when it is released; both
 // are idempotent.
-const __processHandleTable: any = { owners: [] };
+// `providers` runs parallel to `owners`: the libuv provider name Node's
+// `getActiveResourcesInfo()` reports for each (`TCPSocketWrap`,
+// `TCPServerWrap`, `PipeWrap`, ...). A caller that names none is a TCP socket,
+// which is what every `node:net` stream handle is unless it says otherwise.
+const __processHandleTable: any = { owners: [], providers: [] };
 
-function __processHandleOpened(owner: any): void {
+function __processHandleOpened(owner: any, provider?: any): void {
   for (const existing of __processHandleTable.owners) {
     if (existing === owner) return;
   }
   __processHandleTable.owners.push(owner);
+  __processHandleTable.providers.push(provider === undefined ? "TCPSocketWrap" : String(provider));
 }
 
 function __processHandleClosed(owner: any): void {
   const kept: any[] = [];
-  for (const existing of __processHandleTable.owners) {
-    if (existing !== owner) kept.push(existing);
+  const keptProviders: any[] = [];
+  const owners: any[] = __processHandleTable.owners;
+  const count: number = Number(owners.length);
+  for (let i = 0; i < count; i++) {
+    if (owners[i] === owner) continue;
+    kept.push(owners[i]);
+    keptProviders.push(__processHandleTable.providers[i]);
   }
   __processHandleTable.owners = kept;
+  __processHandleTable.providers = keptProviders;
 }
 
 // `process.ref(x)` / `process.unref(x)`.

@@ -2420,7 +2420,7 @@ function __netBindNow(self: any, request: any): void {
   const handle: number = Number(parts[0]);
   state.handle = handle;
   self._handle = handle;
-  __processHandleOpened(self);
+  __processHandleOpened(self, isPipe ? "PipeServerWrap" : "TCPServerWrap");
   state.pipe = isPipe;
   state.address = isPipe
     ? String(request.path)
