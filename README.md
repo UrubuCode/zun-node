@@ -1080,7 +1080,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-domain:start -->
 ### Node.js v25 `domain` compatibility
 
-`████████████████░░░░░░░░` **68.0%** — 34 / 50 Node `test-domain-*` tests passing
+`████████████████░░░░░░░░` **70.0%** — 35 / 50 Node `test-domain-*` tests passing
 <!-- node-domain:end -->
 
 > `node:domain` is deprecated but fully specified, and it is the one module in
