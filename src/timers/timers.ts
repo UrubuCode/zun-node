@@ -1198,6 +1198,20 @@ const __node_timers: any = {
   },
 };
 
+// In Node `globalThis.setTimeout === require('timers').setTimeout`. Here the
+// global would otherwise be the engine prelude's, which rejects a callback
+// such as `common.mustCall(fn)` ("Received an instance of Object") and is not
+// the function `mock.timers` replaces and restores.
+{
+  const g: any = globalThis;
+  g.setTimeout = setTimeout;
+  g.setInterval = setInterval;
+  g.setImmediate = setImmediate;
+  g.clearTimeout = clearTimeout;
+  g.clearInterval = clearInterval;
+  g.clearImmediate = clearImmediate;
+}
+
 // `internal/timers`, reduced to the one constant Node's own tests read from it.
 // `lib/internal/timers.js`' `setUnrefTimeout`: a Timeout that never holds the
 // loop open, created already unref'd. Node's signature is the fixed

@@ -533,12 +533,25 @@ class MockTimers {
           return;
         }
       }
-      const timer: any = self._createTimer(false, (...a: any[]) => resolve(result), isImmediate ? -1 : ms, []);
-      if (signal !== undefined && signal !== null) {
-        signal.addEventListener("abort", () => {
+      const hasSignal = signal !== undefined && signal !== null;
+      const listener: any = { fn: null };
+      const timer: any = self._createTimer(false, (...a: any[]) => {
+        // lib/internal/test_runner/mock/mock_timers.js: the abort listener
+        // goes away once the timer has resolved.
+        // `getEventListeners` reads the tracking table in src/events/events.ts.
+        if (hasSignal && listener.fn !== null) {
+          signal.removeEventListener("abort", listener.fn);
+          __eventsTrackTargetListener(signal, "abort", listener.fn, false);
+        }
+        resolve(result);
+      }, isImmediate ? -1 : ms, []);
+      if (hasSignal) {
+        listener.fn = (...a: any[]): void => {
           self._clearTimer(timer);
           reject(new AbortError(undefined, { cause: signal.reason }));
-        });
+        };
+        signal.addEventListener("abort", listener.fn, { once: true });
+        __eventsTrackTargetListener(signal, "abort", listener.fn, true);
       }
     });
   }
@@ -654,35 +667,56 @@ class MockTimers {
         state.pending = Number(state.pending) + 1;
       }
     }, ms, []);
+    const listener: any = { fn: null };
+    const detach = (): void => {
+      if (listener.fn !== null) {
+        signal.removeEventListener("abort", listener.fn);
+        __eventsTrackTargetListener(signal, "abort", listener.fn, false);
+        listener.fn = null;
+      }
+    };
     const fail = (err: any): void => {
       state.error = err;
       state.done = true;
       self._clearTimer(timer);
+      detach();
       while (Number(state.waiters.length) > 0) state.waiters.shift().reject(err);
     };
     if (signal !== undefined && signal !== null) {
-      if (signal.aborted) fail(new AbortError(undefined, { cause: signal.reason }));
-      else signal.addEventListener("abort", () => fail(new AbortError(undefined, { cause: signal.reason })));
+      if (signal.aborted) {
+        fail(new AbortError(undefined, { cause: signal.reason }));
+      } else {
+        // A block body: an expression-bodied `: void` arrow fails
+        // verification (zun#137).
+        listener.fn = (...a: any[]): void => {
+          fail(new AbortError(undefined, { cause: signal.reason }));
+        };
+        signal.addEventListener("abort", listener.fn, { once: true });
+        __eventsTrackTargetListener(signal, "abort", listener.fn, true);
+      }
     }
     const iterator: any = {
       next(): any {
+        // Ticks that fired before the abort are still delivered first.
+        if (Number(state.pending) > 0) {
+          state.pending = Number(state.pending) - 1;
+          return Promise.resolve({ value: result, done: false });
+        }
         if (state.error !== undefined) {
           const err: any = state.error;
           state.error = undefined;
           return Promise.reject(err);
         }
         if (state.done) return Promise.resolve({ value: undefined, done: true });
-        if (Number(state.pending) > 0) {
-          state.pending = Number(state.pending) - 1;
-          return Promise.resolve({ value: result, done: false });
-        }
         return new Promise((resolve: any, reject: any) => {
           state.waiters.push({ resolve: resolve, reject: reject });
         });
       },
       return(): any {
         state.done = true;
+        state.pending = 0;
         self._clearTimer(timer);
+        detach();
         return Promise.resolve({ value: undefined, done: true });
       },
     };
