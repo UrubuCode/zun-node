@@ -955,6 +955,60 @@ function __deliverWarning(warning: any): void {
   host.stderrWrite("(zun-node) " + line);
 }
 
+// The printf subset of `util.format` that `_rawDebug` needs, without pulling
+// `node:util` into every bundle: `%s`, `%d`, `%i`, `%f`, `%j` and `%%`, with
+// the remaining arguments appended space-separated. `%o`/`%O`/`%c` consume an
+// argument as `String(value)` (or nothing, for `%c`).
+function __processRawFormat(args: any[]): string {
+  const count: number = Number(args.length);
+  if (count === 0) return "";
+  let next: number = 0;
+  let out: string = "";
+  if (typeof args[0] === "string") {
+    const text: string = args[0];
+    next = 1;
+    let i: number = 0;
+    const length: number = Number(text.length);
+    while (i < length) {
+      const ch: string = text.charAt(i);
+      if (ch !== "%" || i + 1 >= length) {
+        out = out + ch;
+        i = i + 1;
+        continue;
+      }
+      const spec: string = text.charAt(i + 1);
+      if (spec === "%") {
+        out = out + "%";
+        i = i + 2;
+        continue;
+      }
+      if ("sdifjoOc".indexOf(spec) === -1 || next >= count) {
+        out = out + ch;
+        i = i + 1;
+        continue;
+      }
+      const value: any = args[next];
+      next = next + 1;
+      if (spec === "d" || spec === "i") {
+        const n: number = Number(value);
+        out = out + String(spec === "i" ? Math.trunc(n) : n);
+      } else if (spec === "f") {
+        out = out + String(parseFloat(String(value)));
+      } else if (spec === "j") {
+        out = out + JSON.stringify(value);
+      } else if (spec !== "c") {
+        out = out + String(value);
+      }
+      i = i + 2;
+    }
+  }
+  for (let k = next; k < count; k++) {
+    if (out !== "" || k > 0) out = out + " ";
+    out = out + String(args[k]);
+  }
+  return out;
+}
+
 // The `--redirect-warnings=<file>` target, read by `__processApplyNodeOptions`.
 const __processWarningState: any = { redirect: undefined };
 
@@ -1999,11 +2053,13 @@ const process: any = {
   _kill(pid: any, signal: any): any {
     return __processRawKill(pid, signal);
   },
+  // `process._rawDebug(...args)`: `util.format(...args)` written straight to
+  // fd 2 with a newline, bypassing `process.stderr`. Node's `fprintf` goes
+  // through the CRT's text mode on Windows, so the newline is `\r\n` there
+  // (`test-process-raw-debug.js` compares against `os.EOL`).
   _rawDebug(...args: any[]): void {
-    const parts: string[] = [];
-    const count: number = Number(args.length);
-    for (let i = 0; i < count; i++) parts.push(String(args[i]));
-    host.stderrWrite(parts.join(" ") + "\n");
+    const eol: string = process.platform === "win32" ? "\r\n" : "\n";
+    host.stderrWrite(__processRawFormat(args) + eol);
   },
   binding(name?: any): any {
     return __processBinding(name);
