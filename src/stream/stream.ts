@@ -927,6 +927,11 @@ function __sHookFlush(stream: any, cb: any): any {
 
 function __sDuck(value: any, name: string): boolean {
   if (!__sIsObj(value) && typeof value !== "function") return false;
+  // A built-in Promise's methods read back as `undefined` through `any` as
+  // well (zun#19), so `then`-sniffing a real Promise needs the same help.
+  if (value instanceof Promise) {
+    if (name === "then" || name === "catch" || name === "finally") return true;
+  }
   // This module's own classes first: a class method reads back as `undefined`
   // through an `any` receiver (zun#19), so a real `Readable` would answer
   // `false` for `pipe`. The hierarchy is the authority for those names.
@@ -2533,23 +2538,31 @@ class Readable extends Stream {
   // ---- the async operators (`lib/stream.js` installs these on the
   // prototype from `internal/streams/operators.js`) -------------------------
 
+  // The stream-returning operators validate synchronously, as Node's do: the
+  // generator bodies below only run on the first pull, so a bad argument would
+  // otherwise surface as a later 'error' instead of a throw at the call.
   map(fn: any, options?: any): any {
+    __sOpValidateMap(fn, options);
     return Readable.from(__sOpMap(this, fn, options));
   }
 
   filter(fn: any, options?: any): any {
+    __sOpValidateMap(fn, options);
     return Readable.from(__sOpFilter(this, fn, options));
   }
 
   flatMap(fn: any, options?: any): any {
+    __sOpValidateMap(fn, options);
     return Readable.from(__sOpFlatMap(this, fn, options));
   }
 
   drop(number: any, options?: any): any {
+    __sOpValidateCount(number, options);
     return Readable.from(__sOpDrop(this, number, options));
   }
 
   take(number: any, options?: any): any {
+    __sOpValidateCount(number, options);
     return Readable.from(__sOpTake(this, number, options));
   }
 
@@ -4543,10 +4556,9 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
         }
       } else {
         const pt: any = new PassThrough({ objectMode: true });
-        const then: any = ret === null || ret === undefined ? undefined : ret.then;
-        if (__sIsFn(then)) {
+        if (__sDuck(ret, "then")) {
           h.finishCount = Number(h.finishCount) + 1;
-          __sCall(then, ret, [
+          ret.then(
             function (val: any): void {
               h.value = val;
               if (val !== undefined && val !== null) pt.write(val);
@@ -4557,7 +4569,7 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
               pt.destroy(err);
               __sTick1(finish, err);
             },
-          ]);
+          );
         } else if (__sIsIterable(ret, true)) {
           h.finishCount = Number(h.finishCount) + 1;
           __sPumpToNode(ret, pt, finish, end);
@@ -4874,6 +4886,9 @@ function __sDuplexPair(options?: any): any[] {
 // ---------------------------------------------------------------------------
 
 function __sStaticCompose(...streams: any[]): any {
+  // `lib/internal/streams/compose.js`, transcribed: the head's writable side and
+  // the tail's readable side become the composed duplex's two sides, and the
+  // stages in between are wired with `pipeline`.
   const list: any[] = [];
   const count = Number(streams.length);
   for (let i = 0; i < count; i++) list.push(streams[i]);
@@ -4882,51 +4897,120 @@ function __sStaticCompose(...streams: any[]): any {
 
   const orgStreams: any[] = [];
   for (const entry of list) orgStreams.push(entry);
+  const lastIdx = Number(list.length) - 1;
+  if (typeof list[0] === "function") list[0] = __sDuplexFrom(list[0]);
+  if (typeof list[lastIdx] === "function") list[lastIdx] = __sDuplexFrom(list[lastIdx]);
 
-  const first: any = __sDuplexFrom(list[0]);
-  const last: any = __sDuplexFrom(list[Number(list.length) - 1]);
+  for (let n = 0; n < Number(list.length); n++) {
+    const st: any = list[n];
+    if (!__sIsNodeStream(st) && !__sIsWebStream(st)) continue;
+    if (n < lastIdx && !(__sIsReadable(st) === true || __sIsReadableStream(st) || __sIsTransformStream(st))) {
+      throw new ERR_INVALID_ARG_VALUE("streams[" + String(n) + "]", orgStreams[n], "must be readable");
+    }
+    if (n > 0 && !(__sIsWritable(st) === true || __sIsWritableStream(st) || __sIsTransformStream(st))) {
+      throw new ERR_INVALID_ARG_VALUE("streams[" + String(n) + "]", orgStreams[n], "must be writable");
+    }
+  }
 
-  const d: any = new Duplex({
-    objectMode: true,
-    writableObjectMode: true,
-    readableObjectMode: true,
-    write: function (chunk: any, encoding: any, cb: any): void {
-      if (first.write(chunk, encoding) === false) {
-        first.once("drain", function (): void {
-          __sInvoke(cb, []);
-        });
+  // Node's closure variables. `onclose` starts out `undefined` and becomes
+  // `null` once the inner pipeline has settled.
+  const c: any = { ondrain: null, onfinish: null, onreadable: null, onclose: undefined, d: null, readable: false };
+  const head: any = list[0];
+  const writable = __sIsWritable(head) === true || __sIsWritableStream(head) || __sIsTransformStream(head);
+
+  const onfinished: any = function (err: any): void {
+    const cb: any = c.onclose;
+    c.onclose = null;
+    if (cb !== null && cb !== undefined) {
+      __sInvoke(cb, [err]);
+    } else if (err !== undefined && err !== null) {
+      c.d.destroy(err);
+    } else if (!c.readable && !writable) {
+      c.d.destroy();
+    }
+  };
+
+  const tail: any = __sPipelineImpl(list, onfinished, undefined);
+  const readable = __sIsReadable(tail) === true || __sIsReadableStream(tail) || __sIsTransformStream(tail);
+  c.readable = readable;
+
+  const opts: any = {
+    writableObjectMode: __sIsObj(head) && head.writableObjectMode === true,
+    readableObjectMode: __sIsObj(tail) && tail.readableObjectMode === true,
+    writable: writable,
+    readable: readable,
+    destroy: function (err: any, callback: any): void {
+      let e: any = err;
+      if ((e === undefined || e === null) && c.onclose !== null) e = new AbortError();
+      c.onreadable = null;
+      c.ondrain = null;
+      c.onfinish = null;
+      if (c.onclose === null) {
+        __sInvoke(callback, [e]);
       } else {
-        __sInvoke(cb, []);
+        c.onclose = callback;
+        if (__sIsNodeStream(tail)) __sDestroyer(tail, e);
       }
     },
-    final: function (cb: any): void {
-      first.end();
-      __sInvoke(cb, []);
-    },
-    read: function (): void {
-      const self: any = this;
-      if (self.__sDuplexPumping === true) return;
-      self.__sDuplexPumping = true;
-      __sDuplexPumpReadInto(self, last);
-      last.resume();
-    },
-    destroy: function (err: any, cb: any): void {
-      for (const entry of orgStreams) __sDestroyer(entry, err);
-      __sInvoke(cb, [err]);
-    },
-  });
+  };
 
-  // Wire the stages together. Node composes them with `pipelineImpl` and
-  // forwards the first error to the composed duplex.
-  __sPipelineImpl(
-    list,
-    function (err: any): void {
-      if (err !== undefined && err !== null) __sErrorOrDestroy(d, err);
-    },
-    undefined,
-  );
+  if (writable && __sIsNodeStream(head)) {
+    opts.write = function (chunk: any, encoding: any, callback: any): void {
+      if (head.write(chunk, encoding)) {
+        __sInvoke(callback, []);
+      } else {
+        c.ondrain = callback;
+      }
+    };
+    opts.final = function (callback: any): void {
+      head.end();
+      c.onfinish = callback;
+    };
+    head.on("drain", function (): void {
+      if (c.ondrain !== null) {
+        const cb: any = c.ondrain;
+        c.ondrain = null;
+        __sInvoke(cb, []);
+      }
+    });
+    const toRead: any = __sIsTransformStream(tail) ? tail.readable : tail;
+    __sEos(toRead, undefined, function (): void {
+      if (c.onfinish !== null) {
+        const cb: any = c.onfinish;
+        c.onfinish = null;
+        __sInvoke(cb, []);
+      }
+    });
+  }
 
-  return d;
+  if (readable && __sIsNodeStream(tail)) {
+    tail.on("readable", function (): void {
+      if (c.onreadable !== null) {
+        const cb: any = c.onreadable;
+        c.onreadable = null;
+        __sInvoke(cb, []);
+      }
+    });
+    tail.on("end", function (): void {
+      c.d.push(null);
+    });
+    const pull: any = function (): void {
+      while (true) {
+        const buf: any = tail.read();
+        if (buf === null) {
+          c.onreadable = pull;
+          return;
+        }
+        if (!c.d.push(buf)) return;
+      }
+    };
+    opts.read = function (): void {
+      __sInvoke(pull, []);
+    };
+  }
+
+  c.d = new Duplex(opts);
+  return c.d;
 }
 
 function __sComposeMethod(stream: any, other: any, options?: any): any {
@@ -4970,6 +5054,29 @@ function __sOpValidate(fn: any, options: any): void {
   if (options !== undefined && options !== null) __sValidateObject(options, "options");
   const signal: any = __sOpSignalOf(options);
   if (signal !== undefined && signal !== null) __sValidateAbortSignal(signal, "options.signal");
+}
+
+// The synchronous half of `map`/`filter`/`flatMap`'s validation.
+function __sOpValidateMap(fn: any, options: any): void {
+  __sOpValidate(fn, options);
+  let concurrency = 1;
+  if (__sIsObj(options) && options.concurrency !== undefined && options.concurrency !== null) {
+    concurrency = Math.floor(Number(options.concurrency));
+  }
+  let highWaterMark = concurrency - 1;
+  if (__sIsObj(options) && options.highWaterMark !== undefined && options.highWaterMark !== null) {
+    highWaterMark = Math.floor(Number(options.highWaterMark));
+  }
+  __sValidateInteger(concurrency, "options.concurrency", 1);
+  __sValidateInteger(highWaterMark, "options.highWaterMark", 0);
+}
+
+// The synchronous half of `drop`/`take`'s validation.
+function __sOpValidateCount(number: any, options: any): void {
+  if (options !== undefined && options !== null) __sValidateObject(options, "options");
+  const signal: any = __sOpSignalOf(options);
+  if (signal !== undefined && signal !== null) __sValidateAbortSignal(signal, "options.signal");
+  __sToIntegerOrInfinity(number);
 }
 
 async function* __sOpMap(stream: any, fn: any, options?: any): any {

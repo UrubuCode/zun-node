@@ -1664,6 +1664,51 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   fi
 } > "$REWRITE"
 
+# A bare `{ ... }` block at module top level is flattened into module scope
+# (https://github.com/UrubuCode/zun/issues/81): sibling blocks that each
+# declare `const r = new Readable({ read() { r.push(...) } })` share one `r`,
+# so the first block's callback runs against the last block's stream. Node's
+# corpus is written almost entirely in that shape. A name that more than one
+# top-level block declares therefore gets a block-unique spelling inside each
+# block (`r__zb3`); quoted text, member reads and object keys are left alone.
+RENAME_BLOCK_LOCALS="$(cat <<'EOF_BLOCKS'
+local $/; my $src = <STDIN>;
+my @lines = split /\n/, $src, -1;
+# Pass 1: top-level blocks (a line that is exactly `{` .. exactly `}`), and the
+# names each declares at its own indentation.
+my (@blocks, %count, $cur);
+for my $i (0 .. $#lines) {
+  my $l = $lines[$i];
+  if (!defined $cur && $l =~ /^\{\s*$/) { $cur = { from => $i, names => {} }; next; }
+  if (defined $cur && $l =~ /^\}\s*$/) { $cur->{to} = $i; push @blocks, $cur; $count{$_}++ for keys %{$cur->{names}}; undef $cur; next; }
+  if (defined $cur && $l =~ /^  (?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]/) { $cur->{names}{$1} = 1; }
+}
+# Pass 2: inside each block, a name another block declares too gets a
+# block-unique spelling. Quoted text, member reads and object keys are left alone.
+my $n = 0;
+for my $b (@blocks) {
+  $n++;
+  my @names = grep { $count{$_} > 1 } keys %{$b->{names}};
+  next unless @names;
+  my $alt = join '|', map { quotemeta } @names;
+  for my $i ($b->{from} + 1 .. $b->{to} - 1) {
+    $lines[$i] =~ s{\b((?:const|let|var)\s+)($alt)\b}{$1$2__zb$n}g;
+    $lines[$i] =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(?<![.\w\$])($alt)\b(?!\s*:(?!:))}{defined $1 ? $1 : "$2__zb$n"}ge;
+  }
+}
+print join "\n", @lines;
+EOF_BLOCKS
+)"
+
+# Node's stream constructors are plain functions that construct when called
+# without `new` (`Readable({ read() {} })`, `stream.Writable({...})`,
+# `assert(Duplex() instanceof Duplex)`), and about a dozen files rely on it.
+# Here they are classes, and a class called as a function throws (and the
+# engine misreports it as `Readable is not defined`). The test body's calls are
+# therefore spelled with `new`; a member access, an existing `new` and a
+# `function Readable(` declaration are left alone.
+CALL_STREAM_CLASSES='s/(?<![\w\$.])(?<!new )(?<!function )((?:stream\.)?(?:Readable|Writable|Duplex|Transform|PassThrough)\()/new $1/g'
+
 # ---------------------------------------------------------------------------
 # Emit the bundle.
 # ---------------------------------------------------------------------------
@@ -1722,7 +1767,8 @@ $obj
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
   sed -f "$REWRITE" "$SRC" \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
-    | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS"
+    | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
+    | perl -e "$RENAME_BLOCK_LOCALS" | perl -pe "$CALL_STREAM_CLASSES"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
   echo "__zunHarnessFinish();"
