@@ -271,10 +271,20 @@ function __zunHarnessStep(): void {
   try {
     __ioPumpOnce();
   } catch (error: any) {
-    const name: any = error === null || error === undefined ? "Error" : error.name;
-    const message: any = error === null || error === undefined ? "" : error.message;
-    host.stderrWrite("Uncaught " + String(name) + ": " + String(message) + "\n");
-    process.exitCode = 1;
+    // With a `process.on('uncaughtException')` listener (or a capture
+    // callback) the exception is that listener's, as in Node, and the loop
+    // carries on: an `'response'` callback that throws must reach it.
+    if (
+      Number(process.listenerCount("uncaughtException")) > 0 ||
+      (__processUncaught.callback !== undefined && __processUncaught.callback !== null)
+    ) {
+      __processReportUncaught(error);
+    } else {
+      const name: any = error === null || error === undefined ? "Error" : error.name;
+      const message: any = error === null || error === undefined ? "" : error.message;
+      host.stderrWrite("Uncaught " + String(name) + ": " + String(message) + "\n");
+      process.exitCode = 1;
+    }
   }
 
   // A turn spent waiting on a socket does not count against the round budget;
