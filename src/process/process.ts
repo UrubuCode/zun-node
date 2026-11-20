@@ -941,14 +941,22 @@ function __deliverWarning(warning: any): void {
     return;
   }
   const label: any = warning.name;
-  host.stderrWrite(
-    "(zun-node) " +
-      (typeof label === "string" && label !== "" ? label : "Warning") +
-      ": " +
-      String(warning.message) +
-      "\n",
-  );
+  const line: string =
+    (typeof label === "string" && label !== "" ? label : "Warning") + ": " + String(warning.message) + "\n";
+  // `--redirect-warnings=<file>`: Node appends `(node:<pid>) <line>` to the
+  // file instead of writing to stderr, and falls back to stderr when the file
+  // cannot be written.
+  const target: any = __processWarningState.redirect;
+  const ops: any = __procOps();
+  if (typeof target === "string" && target !== "" && ops !== undefined) {
+    const result: any = ops.appendFile(target, "(node:" + String(process.pid) + ") " + line);
+    if (!__procFailed(result)) return;
+  }
+  host.stderrWrite("(zun-node) " + line);
 }
+
+// The `--redirect-warnings=<file>` target, read by `__processApplyNodeOptions`.
+const __processWarningState: any = { redirect: undefined };
 
 // ---------------------------------------------------------------------------
 // Exit
@@ -1555,6 +1563,7 @@ const __PROC_ALLOWED_FLAGS: string[] = [
   "--no-deprecation",
   "--no-warnings",
   "--pending-deprecation",
+  "--redirect-warnings",
   "--throw-deprecation",
   // Read by `src/dgram/dgram.ts` (`__dgramReadNoTrySend`).
   "--test-udp-no-try-send",
@@ -1576,6 +1585,10 @@ function __processApplyNodeOptions(): void {
     }
   }
   for (const word of __processArgvSplit.execArgv) words.push(String(word));
+  // `NODE_REDIRECT_WARNINGS=<file>` is the environment form of
+  // `--redirect-warnings`; a flag below overrides it.
+  const redirect: any = __processEnvGet("NODE_REDIRECT_WARNINGS");
+  if (typeof redirect === "string" && redirect !== "") __processWarningState.redirect = redirect;
   for (const word of words) {
     if (word === "--no-deprecation") {
       process.noDeprecation = true;
@@ -1585,6 +1598,8 @@ function __processApplyNodeOptions(): void {
       process.traceDeprecation = true;
     } else if (word.slice(0, 8) === "--title=") {
       __processTitleSet(word.slice(8));
+    } else if (word.slice(0, 20) === "--redirect-warnings=") {
+      __processWarningState.redirect = word.slice(20);
     }
   }
 }

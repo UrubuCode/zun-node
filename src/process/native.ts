@@ -31,6 +31,9 @@ __processInstallNative({
   setTitle(value: string): string {
     return __procNative.procSetTitle(value);
   },
+  appendFile(path: string, text: string): string {
+    return __procNative.procAppendFile(path, text);
+  },
   credentials(): string {
     return __procNative.procCredentials();
   },

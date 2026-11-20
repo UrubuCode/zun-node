@@ -153,6 +153,7 @@ fn registers_the_process_surface_under_node_process() {
         "procEnviron",
         "procSetEnv",
         "procIsTty",
+        "procAppendFile",
         "procErrorCode",
         "procErrorMessage",
         "procErrorSyscall",

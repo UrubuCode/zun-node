@@ -548,6 +548,37 @@ pub(crate) unsafe extern "C" fn proc_set_title(
     unsafe { ret_str(out, &payload) }
 }
 
+/// `procAppendFile(path, text)` — append `text` to the file at `path`,
+/// creating it. This is the sink of `--redirect-warnings=<file>`, which Node
+/// writes from its own warning handler with no `node:fs` involved, so the
+/// process module carries the one write it needs.
+pub(crate) unsafe extern "C" fn proc_append_file(
+    args: *const ZunValue,
+    n: usize,
+    out: *mut ZunValue,
+) -> i32 {
+    // SAFETY: the host marshalled `n` arguments per this function's descriptor.
+    let path = unsafe { arg_str(args, n, 0) };
+    // SAFETY: as above.
+    let text = unsafe { arg_str(args, n, 1) };
+    let payload = match (path, text) {
+        (Ok(path), Ok(text)) => {
+            use std::io::Write;
+            let written = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .and_then(|mut file| file.write_all(text.as_bytes()));
+            match written {
+                Ok(()) => ok(),
+                Err(err) => fail_io_paths("open", &err, path, ""),
+            }
+        }
+        _ => fail_code("open", "EINVAL", "", ""),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
 /// `procIsTty(fd)` — whether a standard descriptor is a character device, which
 /// is what `process.stdout.isTTY` reports.
 pub(crate) unsafe extern "C" fn proc_is_tty(
@@ -626,6 +657,12 @@ pub(crate) const DESCRIPTORS: &[Descriptor] = &[
     },
     // standard descriptors
     Descriptor { key: b"procIsTty\0", params: &[I64], ret: Bool, invoke: proc_is_tty },
+    Descriptor {
+        key: b"procAppendFile\0",
+        params: &[Str, Str],
+        ret: Str,
+        invoke: proc_append_file,
+    },
     // Error retrieval (the ABI v1 error-slot convention, see ../lib.rs). The
     // names are `proc`-prefixed for the same reason as every key above.
     Descriptor { key: b"procErrorCode\0", params: &[], ret: Str, invoke: crate::last_error_code },
