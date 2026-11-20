@@ -1136,7 +1136,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-net:start -->
 ### Node.js v25 `net` compatibility
 
-`████████████░░░░░░░░░░░░` **53.0%** — 79 / 149 Node `test-net-*` tests passing
+`███████████████████░░░░░` **83.2%** — 124 / 149 Node `test-net-*` tests passing
 <!-- node-net:end -->
 
 > `net` is **TS over natives, and the first module here whose natives are not
