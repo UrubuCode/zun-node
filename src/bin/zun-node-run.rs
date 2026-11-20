@@ -267,6 +267,47 @@ fn newest_modification(directory: &Path) -> u128 {
     newest
 }
 
+/// `-p` prints the completion value of the script, which is the value of its
+/// last statement. Wrapping the whole text in `console.log(...)` only works for
+/// a single expression, so the text is split at its last top-level `;` (one
+/// outside strings, template literals and brackets) that is followed by more
+/// code: `const a = require('assert'); a.ok(1)` prints `a.ok(1)`.
+fn split_last_statement(text: &str) -> (String, String) {
+    let bytes = text.as_bytes();
+    let mut depth: i32 = 0;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    let mut split: Option<usize> = None;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == q {
+                quote = None;
+            }
+            continue;
+        }
+        match byte {
+            b'\'' | b'"' | b'`' => quote = Some(byte),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b';' if depth == 0 => {
+                if !text[index + 1..].trim().is_empty() {
+                    split = Some(index);
+                }
+            }
+            _ => {}
+        }
+    }
+    let (head, last) = match split {
+        Some(index) => (&text[..=index], &text[index + 1..]),
+        None => ("", text),
+    };
+    (head.to_string(), last.trim_end().trim_end_matches(';').to_string())
+}
+
 fn cache_dir() -> PathBuf {
     std::env::temp_dir().join("zun-node-run-cache")
 }
@@ -479,7 +520,12 @@ fn main() -> ExitCode {
                 return fail("cannot create the cache directory");
             }
             let file = directory.join(format!("eval-{:016x}.js", hasher.finish()));
-            let body = if print { format!("console.log(\n{text}\n);\n") } else { format!("{text}\n") };
+            let body = if print {
+                let (head, last) = split_last_statement(&text);
+                format!("{head}\nconsole.log(\n{last}\n);\n")
+            } else {
+                format!("{text}\n")
+            };
             if std::fs::write(&file, body).is_err() {
                 return fail("cannot write the eval script");
             }
