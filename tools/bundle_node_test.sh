@@ -776,6 +776,63 @@ DECLARE_DERIVED_FIELDS='
   print $src;
 '
 
+# A closure that reads a block-scoped `const` declared *after* it, or inside
+# that `const`'s own initializer, sees `undefined` in this engine
+# (https://github.com/UrubuCode/zun/issues/147,
+# https://github.com/UrubuCode/zun/issues/103):
+#
+#     const fn = () => clearImmediate(immediate);
+#     const immediate = setImmediate(fn);   // fn sees undefined
+#
+# while a `let` declared *before* the closure and assigned afterwards is seen.
+# So each indented `const NAME =` whose name is read earlier in its own block,
+# or in its own multi-line initializer, becomes `NAME =`, and `let NAME: any;`
+# is prepended to the first statement of that block that mentions it. Line
+# numbers do not move. Top-level bindings are module globals and already work,
+# so only indented declarations are touched.
+HOIST_FORWARD_CONSTS='
+  my @l = <STDIN>;
+  for (my $i = 0; $i < @l; $i++) {
+    next unless $l[$i] =~ /^(\s+)const\s+([A-Za-z_\$][\w\$]*)\s*(?::\s*any\s*)?=(?!=)/;
+    my ($ind, $name, $head) = ($1, $2, length($&));
+    my $first = -1;
+    for (my $j = $i - 1; $j >= 0; $j--) {
+      my $t = $l[$j];
+      next if $t =~ m{^\s*(?://.*)?$};
+      $t =~ s{\s//.*}{};
+      $t =~ /^(\s*)/;
+      last if length($1) < length($ind);
+      $first = $j if $t =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+    }
+    if ($first < 0) {
+      # The own initializer, which may span the deeper-indented lines below.
+      my $self = substr($l[$i], $head) =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+      for (my $j = $i + 1; !$self && $j < @l; $j++) {
+        next if $l[$j] =~ /^\s*$/;
+        $l[$j] =~ /^(\s*)/;
+        last if length($1) <= length($ind);
+        $self = 1 if $l[$j] =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+      }
+      # A hoisted `function` declaration later in the block that reads it.
+      my $infn = 0;
+      for (my $j = $i + 1; !$self && $j < @l; $j++) {
+        next if $l[$j] =~ /^\s*$/;
+        $l[$j] =~ /^(\s*)/;
+        last if length($1) < length($ind);
+        if (length($1) == length($ind)) { $infn = $l[$j] =~ /^\s*(?:async\s+)?function\b/; }
+        $self = 1 if $infn && $l[$j] =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+      }
+      next unless $self;
+      $first = $i;
+    }
+    my $cut = $first;
+    while ($cut > 0) { $l[$cut] =~ /^(\s*)/; last if $l[$cut] !~ /^\s*$/ && length($1) <= length($ind); $cut--; }
+    $l[$i] =~ s/^(\s+)const\s+([A-Za-z_\$][\w\$]*)\s*(?::\s*any\s*)?=/$1$2 =/;
+    $l[$cut] =~ s/^(\s*)/$1let $name: any; /;
+  }
+  print @l;
+'
+
 UNPACK_MODULE_DESTRUCTURING='
 # A pattern that spans lines (`const {` ... `} = os.constants.priority;`) is
 # buffered and joined; the rewrite is printed on its first line and every
@@ -899,13 +956,21 @@ fi
 # Engine workaround (zun#94): a top-level `let` that a function declaration
 # reassigns splits into two bindings, one for function declarations and one
 # for module code and arrows (test-readline-keys.js: `let keys = []`, reset in
-# `addTest`, pushed by a `keypress` arrow). Function locals do not split, so
-# such a body is wrapped too. Only for the readline corpus, so every other
-# bundle stays byte-identical.
-if [ "$WRAP_BODY" = 0 ] && grep -Eq "require\('(node:)?readline'\)" "$SRC"; then
-  for _v in $(sed -n 's/^let[[:space:]]\{1,\}\([A-Za-z_$][A-Za-z0-9_$]*\)[[:space:]]*=.*/\1/p' "$SRC"); do
-    if grep -Eq "^[[:space:]]+$_v[[:space:]]*=[^=]" "$SRC"; then WRAP_BODY=1; break; fi
-  done
+# `addTest`, pushed by a `keypress` arrow). And zun#81: a bare top-level
+# `{ ... }` block is flattened into module scope, so a closure in a later
+# block that reads `rl` resolves to an earlier block's `rl`
+# (test-readline-interface.js' `_wordLeft` block). Inside a function neither
+# happens, so every CommonJS readline body is wrapped. Only for the readline
+# corpus, so every other bundle stays byte-identical; not for `.mjs`, whose
+# top-level `await` cannot move into a plain function. Wrapped, the former
+# top-level blocks become function blocks, where a closure reading a `const`
+# declared later in the block sees nothing (zun#147), so those bundles also
+# get HOIST_FORWARD_CONSTS.
+HOIST_CONSTS=0
+if [ "$WRAP_BODY" = 0 ] && [ "${SRC%.mjs}" = "$SRC" ] \
+   && grep -Eq "require\('(node:)?readline(/promises)?'\)" "$SRC"; then
+  WRAP_BODY=1
+  HOIST_CONSTS=1
 fi
 
 # The final file list: the always-inlined modules, then the extension-backed
@@ -1780,7 +1845,8 @@ $obj
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
   sed -f "$REWRITE" "$SRC" \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
-    | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS"
+    | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
+    | if [ "$HOIST_CONSTS" = 1 ]; then perl -e "$HOIST_FORWARD_CONSTS"; else cat; fi
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
   echo "__zunHarnessFinish();"
