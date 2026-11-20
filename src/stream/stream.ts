@@ -1335,7 +1335,7 @@ function __sEmitErrorNT(self: any, err: any): void {
   }
   if (__sIsObj(w)) w.errorEmitted = true;
   if (__sIsObj(r)) r.errorEmitted = true;
-  __evEmit(self, "error", [err]);
+  __evEmitRouted(self, "error", [err]);
 }
 
 function __sUndestroy(stream: any): void {
@@ -1483,7 +1483,7 @@ function __sEmitCloseLegacy(stream: any): void {
 }
 
 function __sEmitErrorCloseLegacy(stream: any, err: any): void {
-  __evEmit(stream, "error", [err]);
+  __evEmitRouted(stream, "error", [err]);
   __sTick(__sEmitCloseLegacy, stream);
 }
 
@@ -1578,7 +1578,7 @@ function __sLegacyPipe(source: any, dest: any, options?: any): any {
   const onerror: any = function (er: any): void {
     __sInvoke(shared.cleanup, []);
     if (Number(__eventsListenerCount(dest, "error")) === 0) {
-      __evEmit(dest, "error", [er]);
+      __evEmitRouted(dest, "error", [er]);
     }
   };
   shared.onerror = onerror;
@@ -2234,7 +2234,7 @@ function __sPipe(src: any, dest: any, pipeOpts: any): any {
       if (__sIsObj(s) && s.errorEmitted !== true) {
         __sErrorOrDestroy(dest, er);
       } else {
-        __evEmit(dest, "error", [er]);
+        __evEmitRouted(dest, "error", [er]);
       }
     }
   };
