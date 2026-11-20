@@ -302,6 +302,27 @@ function __tlsCreateSecureContext(options?: any): any {
   if (opts.passphrase !== undefined && opts.passphrase !== null && typeof opts.passphrase !== "string") {
     throw new ERR_INVALID_ARG_TYPE("options.passphrase", "string", opts.passphrase);
   }
+  // OpenSSL engines are not supported, but their option types are still
+  // checked first, as in `lib/internal/tls/secure-context.js`.
+  if (opts.clientCertEngine !== undefined && opts.clientCertEngine !== null && typeof opts.clientCertEngine !== "string") {
+    throw new ERR_INVALID_ARG_TYPE("options.clientCertEngine", ["string", "null", "undefined"], opts.clientCertEngine);
+  }
+  // No engine can be loaded, so a named one fails the way OpenSSL fails for
+  // an engine whose shared library is missing.
+  if (typeof opts.clientCertEngine === "string") {
+    const err: any = new Error("error:12800067:DSO support routines::could not load the shared library");
+    err.opensslErrorStack = ["error:12800067:DSO support routines::could not load the shared library"];
+    err.code = "ERR_OSSL_DSO_COULD_NOT_LOAD_THE_SHARED_LIBRARY";
+    throw err;
+  }
+  if (opts.privateKeyIdentifier !== undefined && opts.privateKeyIdentifier !== null) {
+    if (opts.privateKeyEngine !== undefined && opts.privateKeyEngine !== null && typeof opts.privateKeyEngine !== "string") {
+      throw new ERR_INVALID_ARG_TYPE("options.privateKeyEngine", ["string", "null", "undefined"], opts.privateKeyEngine);
+    }
+    if (typeof opts.privateKeyIdentifier !== "string") {
+      throw new ERR_INVALID_ARG_TYPE("options.privateKeyIdentifier", ["string", "null", "undefined"], opts.privateKeyIdentifier);
+    }
+  }
   const ctx: any = new SecureContext(opts.secureProtocol, opts.secureOptions, opts.minVersion, opts.maxVersion);
   const state: any = ctx._tls;
   const pass: any = { value: opts.passphrase === undefined || opts.passphrase === null ? undefined : String(opts.passphrase) };
@@ -326,8 +347,8 @@ function __tlsCreateSecureContext(options?: any): any {
     } else if (proto.indexOf("TLSv1_") === 0 || proto === "TLSv1_method") {
       state.minVersion = "TLSv1";
       state.maxVersion = "TLSv1";
-    } else if (proto.indexOf("SSLv") === 0) {
-      throw new __TlsOpenSSLError("ERR_TLS_INVALID_PROTOCOL_METHOD", proto + " methods disabled");
+    } else if (proto.indexOf("SSLv2_") === 0 || proto.indexOf("SSLv3_") === 0) {
+      throw new __TlsOpenSSLError("ERR_TLS_INVALID_PROTOCOL_METHOD", proto.slice(0, 5) + " methods disabled");
     } else if (proto !== "TLS_method" && proto !== "SSLv23_method" && proto !== "TLS_client_method" && proto !== "TLS_server_method" && proto !== "SSLv23_client_method" && proto !== "SSLv23_server_method") {
       throw new NodeTypeError("ERR_TLS_INVALID_PROTOCOL_METHOD", "Unknown method: " + proto);
     }
@@ -352,17 +373,59 @@ function __tlsCreateSecureContext(options?: any): any {
 }
 
 // OpenSSL's "no cipher match": a list none of whose entries names a cipher
-// or a cipher-string keyword. Keywords (`HIGH`, `DEFAULT`, `!aNULL`, `AES128`)
-// are recognised by shape -- upper-case words -- so a list that only uses
-// suites rustls lacks is still accepted, as Node accepts it.
+// or a cipher-string keyword. Names are case-sensitive, as in OpenSSL
+// (`aes256-sha` matches nothing). A keyword (`HIGH`, `DEFAULT`, `aNULL`,
+// `AESGCM`) or a combination of keywords (`ECDHE+AESGCM`) matches; so does a
+// suite name assembled from OpenSSL's name components (`ECDHE-RSA-AES128-SHA`)
+// even when rustls lacks the suite, as Node accepts any suite OpenSSL knows.
+const __TLS_CIPHER_KEYWORDS: string[] = [
+  "ALL", "DEFAULT", "COMPLEMENTOFDEFAULT", "COMPLEMENTOFALL", "HIGH", "MEDIUM", "LOW", "EXPORT", "EXP",
+  "eNULL", "NULL", "aNULL", "kRSA", "aRSA", "RSA", "kDHE", "kEDH", "DH", "DHE", "EDH", "ADH", "kDHr", "kDHd",
+  "kEECDH", "kECDHE", "ECDH", "ECDHE", "EECDH", "AECDH", "aECDH", "aDSS", "DSS", "aDH", "aECDSA", "ECDSA",
+  "TLSv1.2", "TLSv1.0", "TLSv1", "SSLv3", "AES128", "AES256", "AES", "AESGCM", "AESCCM", "AESCCM8", "ARIA128",
+  "ARIA256", "ARIA", "ARIAGCM", "CAMELLIA128", "CAMELLIA256", "CAMELLIA", "CHACHA20", "3DES", "DES", "RC4", "RC2",
+  "IDEA", "SEED", "MD5", "SHA1", "SHA", "SHA256", "SHA384", "aGOST", "aGOST01", "kGOST", "GOST94", "GOST89MAC",
+  "PSK", "kPSK", "kECDHEPSK", "kDHEPSK", "kRSAPSK", "aPSK", "SRP", "kSRP", "aSRP", "SUITEB128", "SUITEB128ONLY",
+  "SUITEB192", "CBC", "kECDH", "STRENGTH",
+];
+const __TLS_CIPHER_PARTS: string[] = [
+  "ECDHE", "ECDH", "DHE", "DH", "EDH", "ADH", "AECDH", "RSA", "ECDSA", "DSS", "PSK", "SRP", "EXP", "EXP1024",
+  "AES128", "AES256", "AES", "GCM", "CCM", "CCM8", "SHA", "SHA256", "SHA384", "MD5", "CHACHA20", "POLY1305",
+  "CBC3", "CBC", "DES", "CAMELLIA128", "CAMELLIA256", "ARIA128", "ARIA256", "SEED", "IDEA", "RC4", "RC2", "NULL",
+  "anon", "GOST2001", "GOST94", "GOST89", "3DES", "EDE", "KRB5",
+];
+const __TLS13_SUITES: string[] = [
+  "TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256",
+  "TLS_AES_128_CCM_SHA256", "TLS_AES_128_CCM_8_SHA256",
+];
+
+function __tlsCipherNameKnown(name: string): boolean {
+  if (__TLS13_SUITES.indexOf(name) !== -1) return true;
+  if (__TLS_CIPHER_KEYWORDS.indexOf(name) !== -1) return true;
+  const parts: string[] = name.split("-");
+  if (Number(parts.length) < 2) return false;
+  for (const part of parts) if (__TLS_CIPHER_PARTS.indexOf(part) === -1) return false;
+  return true;
+}
+
 function __tlsCipherListMatches(list: string): boolean {
   for (const raw of list.split(":")) {
     let token: string = raw.trim();
-    while (token !== "" && "!-+@".indexOf(token.charAt(0)) !== -1) token = token.slice(1);
+    // A removal (`!x`, `-x`) never adds a cipher to the list.
+    if (token.charAt(0) === "!" || token.charAt(0) === "-") continue;
+    if (token.charAt(0) === "+") token = token.slice(1);
+    // `@SECLEVEL=n` / `@STRENGTH` are directives, not ciphers.
+    const at: number = token.indexOf("@");
+    if (at !== -1) token = token.slice(0, at);
     if (token === "") continue;
-    if (token.charAt(0) === "!" || raw.trim().charAt(0) === "!") continue;
-    if (__tlsGetCiphers().indexOf(token.toLowerCase()) !== -1) return true;
-    if (token.toUpperCase() === token || /^[A-Za-z0-9+=._-]+$/.test(token) && token.charAt(0) === token.charAt(0).toUpperCase() && /[A-Z]/.test(token)) return true;
+    let all: boolean = true;
+    for (const piece of token.split("+")) {
+      if (!__tlsCipherNameKnown(piece)) {
+        all = false;
+        break;
+      }
+    }
+    if (all) return true;
   }
   return false;
 }
@@ -636,6 +699,14 @@ class TLSSocket extends Socket {
   constructor(socket?: any, options?: any) {
     const opts: any = options === undefined || options === null ? {} : options;
     super({ allowHalfOpen: opts.allowHalfOpen === true || (socket !== undefined && socket !== null && socket.allowHalfOpen === true) });
+    // Only a stream can carry the records: an `EventEmitter` (or any other
+    // non-stream) is refused, as Node's `tls_wrap.wrap` refuses it.
+    if (socket !== undefined && socket !== null && (typeof socket.write !== "function" || typeof socket.on !== "function")) {
+      throw new ERR_INVALID_ARG_TYPE("socket", ["net.Socket", "stream.Duplex"], socket);
+    }
+    if (opts.isServer === true && opts.SNICallback !== undefined && opts.SNICallback !== null && typeof opts.SNICallback !== "function") {
+      throw new ERR_INVALID_ARG_TYPE("options.SNICallback", "function", opts.SNICallback);
+    }
     const self: any = this;
     this._tlsOptions = opts;
     // A bare `new TLSSocket()` does not reject; `tls.connect` passes the
@@ -821,9 +892,14 @@ class TLSSocket extends Socket {
   }
 
   setMaxSendFragment(size: any): boolean {
+    // `validateInt32(size, 'size')`, then OpenSSL's answer: a size outside
+    // 512..16384 is refused (`false`), not thrown.
     if (typeof size !== "number") throw new ERR_INVALID_ARG_TYPE("size", "number", size);
-    if (!(size >= 512 && size <= 16384)) throw new ERR_OUT_OF_RANGE("size", ">= 512 && <= 16384", size);
-    return true;
+    if (!Number.isInteger(size)) throw new ERR_OUT_OF_RANGE("size", "an integer", size);
+    if (!(size >= -2147483648 && size <= 2147483647)) {
+      throw new ERR_OUT_OF_RANGE("size", ">= -2147483648 && <= 2147483647", size);
+    }
+    return size >= 512 && size <= 16384;
   }
 
   setServername(name: any): void {
@@ -1370,6 +1446,7 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
       localPort: options.localPort,
       family: options.family,
       lookup: options.lookup,
+      hints: options.hints,
       autoSelectFamily: options.autoSelectFamily,
     };
     if (options.path !== undefined && options.path !== null) connectOpts.path = options.path;
@@ -1407,6 +1484,13 @@ function __tlsServerInit(server: any, options: any): void {
     if (typeof opts.ALPNCallback !== "function") throw new ERR_INVALID_ARG_TYPE("options.ALPNCallback", "function", opts.ALPNCallback);
     if (opts.ALPNProtocols !== undefined && opts.ALPNProtocols !== null) {
       throw new NodeTypeError("ERR_TLS_ALPN_CALLBACK_WITH_PROTOCOLS", "The ALPNCallback and ALPNProtocols TLS options are mutually exclusive");
+    }
+  }
+  if (opts.sessionTimeout !== undefined && opts.sessionTimeout !== null) {
+    const timeout: any = opts.sessionTimeout;
+    if (typeof timeout !== "number") throw new ERR_INVALID_ARG_TYPE("options.sessionTimeout", "number", timeout);
+    if (!(timeout >= 0 && timeout <= 2147483647)) {
+      throw new ERR_OUT_OF_RANGE("options.sessionTimeout", ">= 0 && <= 2147483647", timeout);
     }
   }
   server._tlsServerState = {
@@ -1596,6 +1680,7 @@ const __node_tls: any = {
     return __tlsGetCiphers();
   },
   getCACertificates(type?: any): any {
+    if (type !== undefined && typeof type !== "string") throw new ERR_INVALID_ARG_TYPE("type", "string", type);
     if (type !== undefined && type !== "default" && type !== "system" && type !== "bundled" && type !== "extra") {
       throw new ERR_INVALID_ARG_VALUE("type", type, "must be one of 'default', 'system', 'bundled', 'extra'");
     }
