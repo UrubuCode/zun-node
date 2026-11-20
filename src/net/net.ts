@@ -364,6 +364,11 @@ class __NetSystemError extends NodeError {
   constructor(code: string, message: string) {
     super(code, message);
   }
+  // A libuv error (`exceptionWithHostPort`) is a plain `Error` with a
+  // `code`, so it prints without NodeError's `[CODE]`.
+  toString(): string {
+    return this.name + ": " + this.message;
+  }
 }
 
 class ERR_SOCKET_CLOSED extends NodeError {
@@ -1553,6 +1558,9 @@ function __netSocketConnectOptions(self: any, options: any): any {
     const state: any = self._sockState;
     state.eof = false;
     state.destroySoon = false;
+    // The cached `_sockname`/`_peername` belong to the old connection.
+    state.local = null;
+    state.peer = null;
   }
 
   // `connect()` / `connect({})` with nothing to connect *to*. Node's own
@@ -1560,8 +1568,13 @@ function __netSocketConnectOptions(self: any, options: any): any {
   // `ERR_MISSING_ARGS(…names)` spelling cannot produce (it joins with "and",
   // and `lib/net.js` passes an *array*, which `internal/errors.js` joins with
   // "or"), so the one message is written out here.
-  const hasPort: boolean = options.port !== undefined && options.port !== null;
   const hasPath: boolean = options.path !== undefined && options.path !== null;
+  // `lookupAndConnect`: a port that is given at all (`null` included) must be
+  // a number or a string before its range is looked at.
+  if (!hasPath && options.port !== undefined && typeof options.port !== "number" && typeof options.port !== "string") {
+    throw new ERR_INVALID_ARG_TYPE("options.port", ["number", "string"], options.port);
+  }
+  const hasPort: boolean = options.port !== undefined && options.port !== null;
   if (!hasPort && !hasPath) {
     throw new NodeTypeError(
       "ERR_MISSING_ARGS",
@@ -1654,6 +1667,14 @@ function __netSocketConnectOptions(self: any, options: any): any {
     throw new ERR_INVALID_ARG_TYPE("options.lookup", "Function", lookup);
   }
   const hints: any = options.hints;
+  // `dns.lookup` validates `hints` synchronously, inside `connect()`: only
+  // the system's ADDRCONFIG / ALL / V4MAPPED bits are allowed.
+  if (hints !== undefined && hints !== null && hints !== 0) {
+    const known: number = process.platform === "linux" ? 0x38 : 0x0d00;
+    if (typeof hints !== "number" || (Number(hints) & ~known) !== 0) {
+      throw new ERR_INVALID_ARG_VALUE("hints", hints, "is invalid");
+    }
+  }
   const resolver: any = lookup === undefined ? undefined : lookup;
   const request: any = { socket: self, host: host };
   const onLookup: any = function (err: any, address: any, addressFamily: any): void {
@@ -1695,6 +1716,14 @@ function __netAfterLookup(request: any, err: any, address: any, family: any): vo
   const self: any = request.socket;
   if (self.destroyed === true) return;
   const candidates: any[] = [];
+  if (Array.isArray(address) && self._sockState.autoSelect !== true && (err === null || err === undefined)) {
+    // A lookup asked for one address answered a list: Node's `isIP(ip)`
+    // check refuses it (test-net-connect-custom-lookup-non-string-address).
+    self.emit("lookup", null, address, family, request.host);
+    self.connecting = false;
+    __netDestroyWith(self, new __NetInvalidIpAddress(address));
+    return;
+  }
   if (Array.isArray(address)) {
     for (const entry of address) {
       candidates.push({ address: String(entry.address), family: Number(entry.family) });
@@ -2397,6 +2426,20 @@ class Server extends EventEmitter {
         return;
       }
       server.emit("error", err);
+    };
+    // `Server.prototype[SymbolAsyncDispose]`: close, resolving once closed;
+    // an already-closed server resolves at once.
+    (this as any)[(Symbol as any).asyncDispose] = function (): any {
+      return new Promise(function (resolve: any, reject: any): void {
+        if (Number(server._srvState.handle) === 0) {
+          resolve(undefined);
+          return;
+        }
+        server.close(function (err: any): void {
+          if (err !== null && err !== undefined) reject(err);
+          else resolve(undefined);
+        });
+      });
     };
   }
 

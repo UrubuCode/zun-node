@@ -616,6 +616,17 @@ unsafe extern "C" fn connect(args: *const ZunValue, n: usize, out: *mut ZunValue
         // SAFETY: `out` is a writable Str return.
         return unsafe { ret_str(out, &fail_code("connect", "EINVAL", address)) };
     };
+    // libuv on Windows dials the loopback for an unspecified address
+    // (`uv__convert_to_localhost_if_unspecified`); Winsock itself refuses it
+    // with `EADDRNOTAVAIL`. test-net-listen-ipv6only.js connects to `0.0.0.0`.
+    let ip = if cfg!(windows) && ip.is_unspecified() {
+        match ip {
+            std::net::IpAddr::V4(_) => std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            std::net::IpAddr::V6(_) => std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+        }
+    } else {
+        ip
+    };
     let target = SocketAddr::new(ip, port);
     let payload = match connect_to(id, &target, local_address, local_port) {
         Ok(text) => text,
@@ -1155,8 +1166,12 @@ fn connect_pipe_to(id: i64, path: &str) -> String {
     }
     let (raw, connected) = match pipe::connect(path) {
         Ok(pair) => pair,
+        // Something exists at the path but it cannot be a socket we can
+        // dial (too long for `sun_path`, which is how a regular file deep in
+        // a fixtures tree arrives): libuv reports a refused connect for a
+        // path that is not a listening pipe (test-net-pipe-connect-errors.js).
         Err(err) if err.kind() == io::ErrorKind::InvalidInput => {
-            return fail_code("connect", "EINVAL", path)
+            return fail_code("connect", "ECONNREFUSED", path)
         }
         Err(err) => return fail_io("connect", &err, path),
     };
