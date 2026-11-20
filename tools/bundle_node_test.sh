@@ -1707,8 +1707,14 @@ for my $b (@blocks) {
   my $alt = join '|', map { quotemeta } @names;
   for my $i ($b->{from} + 1 .. $b->{to} - 1) {
     $lines[$i] =~ s{\b((?:const|let|var|function)\s+\*?\s*|function\s*\*\s*)($alt)\b}{$1$2__zb$n}g;
+    # A method shorthand (`write(chunk, enc, cb) {` inside
+    # `const write = new Writable({ ... })`) is a property name, not a
+    # reference: its leading name is shielded from the rename below.
+    my $shield = '';
+    if ($lines[$i] =~ s{^(\s*(?:(?:async|get|set|static)\s+)*\*?\s*)($alt)(\s*\([^;()]*\)\s*\{\s*)$}{$1\x00$3}) { $shield = $2; }
     # (Template literals are not skipped: their `${...}` holes are code.)
     $lines[$i] =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($alt)\b(?!\s*:(?!:))}{defined $1 ? $1 : "$2__zb$n"}ge;
+    $lines[$i] =~ s{\x00}{$shield} if $shield ne '';
   }
 }
 print join "\n", @lines;
