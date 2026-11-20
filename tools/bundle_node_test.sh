@@ -1785,8 +1785,12 @@ $obj
   # quoted string (`'Assertion failed: console.assert ...'` in
   # test-console.js). The perl pass puts the name back inside single- and
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
-  sed -f "$REWRITE" "$SRC" \
-    | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
+  # Likewise a `require('...')` inside a double-quoted literal is the source of
+  # a `-e`/`-pe` child (test-timers-immediate-promisified.js), which bundles it
+  # itself: it is masked before the rewrite and put back after it.
+  perl -pe 's/("(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#\brequire\(#__zunStrRequire(#g; $t/ge' "$SRC" \
+    | sed -f "$REWRITE" \
+    | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t/ge' \
     | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$HOIST_FORWARD_CONSTS"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi

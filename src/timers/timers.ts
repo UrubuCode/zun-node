@@ -1081,6 +1081,9 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
       const current: any = __timerIntervalState.records[key];
       if (current === undefined || current === null) return;
       current.aborted = true;
+      // Node's onCancel: `clearInterval(interval)`. Ticks already counted are
+      // still yielded, but no new ones accumulate while the consumer is busy.
+      __timerClearTimeout(interval);
       const waiter: any = current.waiter;
       if (waiter !== undefined && waiter !== null) {
         current.waiter = undefined;
