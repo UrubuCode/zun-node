@@ -794,17 +794,45 @@ const __processUncaught: any = { callback: undefined };
 // `'error'` event instead of being printed, and the worker exits 1.
 const __processWorkerHook: any = { target: null };
 
+function __processDieInHandler(error: any): void {
+  let text = "";
+  try {
+    const stack: any = error !== null && error !== undefined ? error.stack : undefined;
+    text = typeof stack === "string" && stack !== "" ? stack : String(error);
+  } catch (ignored) {
+    text = "Uncaught exception";
+  }
+  host.stderrWrite(text + "\n");
+  if (__processArgvSplit.execArgv.indexOf("--abort-on-uncaught-exception") >= 0) {
+    host.exitProcess(134);
+    return;
+  }
+  process.exit(7);
+}
+
 function __processReportUncaught(error: any): void {
   if (Number(__processEmitter.listenerCount("uncaughtExceptionMonitor")) > 0) {
     __evEmit(__processEmitter, "uncaughtExceptionMonitor", [error, "uncaughtException"]);
   }
+  // A throw out of the handler itself -- the capture callback (a domain's
+  // `'error'` listener reaches here) or an `'uncaughtException'` listener --
+  // is Node's `kExceptionInFatalExceptionHandler`: the new error is printed
+  // and the process exits with status 7.
   const callback: any = __processUncaught.callback;
   if (callback !== undefined && callback !== null) {
-    __evCall(callback, [error]);
+    try {
+      __evCall(callback, [error]);
+    } catch (inner) {
+      __processDieInHandler(inner);
+    }
     return;
   }
   if (Number(__processEmitter.listenerCount("uncaughtException")) > 0) {
-    __evEmit(__processEmitter, "uncaughtException", [error, "uncaughtException"]);
+    try {
+      __evEmit(__processEmitter, "uncaughtException", [error, "uncaughtException"]);
+    } catch (inner) {
+      __processDieInHandler(inner);
+    }
     return;
   }
   const worker: any = __processWorkerHook.target;

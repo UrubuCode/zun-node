@@ -1499,9 +1499,15 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
       done
 
       # `const <canon> = require('<name>');`  -> the binding already exists.
-      printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat"
+      # Indented too: a test that requires inside its parent branch
+      # (`} else { const assert = require('assert'); ... }`) would otherwise
+      # bind the module through an `any` local, and a call through it panics
+      # the interpreter on `assert`'s rest parameter
+      # (https://github.com/UrubuCode/zun/issues/11). The deleted local named
+      # the very value the outer binding holds.
+      printf "s#^[[:space:]]*\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat"
       # `const <canon> = require('<name>').<canon>;`  (events' two spellings).
-      printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s\.%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat" "$canon"
+      printf "s#^[[:space:]]*\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s\.%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat" "$canon"
       # A destructuring that names the canonical binding keeps that name bound
       # to the existing one; drop it from the brace list -- wherever it sits in
       # the list -- and let the rest come from the module object.
