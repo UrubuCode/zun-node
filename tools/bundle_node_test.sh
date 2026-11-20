@@ -1368,6 +1368,12 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   #
   # `printf '%s\n'`, not a format string: a bare `\1` backreference in a printf
   # *format* is an octal escape and would emit a U+0001 instead.
+  # `globalThis.f(a, b, ...xs)` -> `__zunSpreadCall(globalThis.f, [a, b].concat(xs))`
+  # (zun#92: a spread into a method call does not lower in a function body;
+  # tools/harness/common.ts). Only for a `globalThis.<name>` callee, whose
+  # `this` does not matter, and leading arguments without parentheses.
+  printf '%s\n' "s#globalThis\.\([A-Za-z_\$][A-Za-z0-9_\$]*\)(\([^()]*\), *\.\.\.\([A-Za-z_\$][A-Za-z0-9_\$]*\))#__zunSpreadCall(globalThis.\1, [\2].concat(\3))#g"
+
   if requires_module "readline"; then
     printf '%s\n' "s#\([A-Za-z_\$][A-Za-z0-9_\$]*\)\.\([A-Za-z_\$][A-Za-z0-9_\$]*\)\.apply(\1,[[:space:]]*\([^()]*\))#__rlApply(\1, \"\2\", \3)#g"
   fi
