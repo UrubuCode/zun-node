@@ -2169,6 +2169,9 @@ async function __fsWriteIterable(file: any, data: any, options: any): Promise<an
     await new Promise(function (resolve: any): void {
       setImmediate(resolve);
     });
+    if (signal !== undefined && signal.aborted === true) {
+      throw new AbortError(undefined, { cause: signal.reason });
+    }
     for await (const chunk of data) {
       if (signal !== undefined && signal.aborted === true) {
         throw new AbortError(undefined, { cause: signal.reason });
