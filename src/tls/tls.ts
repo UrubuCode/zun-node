@@ -704,10 +704,15 @@ class TLSSocket extends Socket {
 
   constructor(socket?: any, options?: any) {
     const opts: any = options === undefined || options === null ? {} : options;
-    super({ allowHalfOpen: opts.allowHalfOpen === true || (socket !== undefined && socket !== null && socket.allowHalfOpen === true) });
+    super({
+      allowHalfOpen: opts.allowHalfOpen === true || (socket !== undefined && socket !== null && socket.allowHalfOpen === true),
+      highWaterMark: opts.highWaterMark,
+    });
     // Only a stream can carry the records: an `EventEmitter` (or any other
     // non-stream) is refused, as Node's `tls_wrap.wrap` refuses it.
-    if (socket !== undefined && socket !== null && (typeof socket.write !== "function" || typeof socket.on !== "function")) {
+    // Keyed on `writable` (a stream data property): a stream method read
+    // through `any` is not always a function value on this engine.
+    if (socket !== undefined && socket !== null && typeof socket.on === "function" && typeof socket.writable !== "boolean" && typeof socket.write !== "function") {
       throw new ERR_INVALID_ARG_TYPE("socket", ["net.Socket", "stream.Duplex"], socket);
     }
     if (opts.isServer === true && opts.SNICallback !== undefined && opts.SNICallback !== null && typeof opts.SNICallback !== "function") {
