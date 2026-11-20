@@ -563,6 +563,11 @@ impl Cipher {
                 }
             }
             Mode::Ccm(ccm) => {
+                // An empty write (a stream's zero-length chunk) is not the
+                // message; `final()` handles a message that never came.
+                if data.is_empty() {
+                    return Vec::new();
+                }
                 if ccm.done {
                     ccm.failed = true;
                     return Vec::new();

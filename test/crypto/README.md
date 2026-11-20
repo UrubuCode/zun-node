@@ -187,8 +187,11 @@ ML-DSA, sign/verify) are `src/crypto/pqc.rs` over RustCrypto's `ml-dsa` /
 `ml-kem`; `encapsulate`/`decapsulate` cover ML-KEM, RSASVE and DHKEM
 (P-256/384/521, X25519, X448).
 
-**The symmetric gaps**: the CCM, OCB and XTS modes, 3DES key wrap, and the legacy
-block ciphers (DES/3DES, Camellia, ARIA, SM4, RC4, Blowfish). `getCiphers()`
+**The symmetric gaps**: the OCB and XTS modes and the legacy block ciphers
+(single DES, Camellia, ARIA, SM4, RC4, Blowfish). Triple DES (`des-ede`,
+`des-ede3`, ECB and CBC, plus the RFC 3217 `des3-wrap`) is over the `des`
+crate's block function, and AES-CCM (RFC 3610, one `update` per message as in
+OpenSSL) is written over `aes`; see `docs/reports/crypto.md`. `getCiphers()`
 and `getCipherInfo()` still *list* them, with OpenSSL's real NIDs and sizes,
 because those two functions describe algorithms rather than capability — which
 is also what lets `test-crypto-getcipherinfo.js` pass. `createCipheriv` of one
@@ -200,9 +203,10 @@ dictionary validation. A call through `any` with seven or more arguments
 ([zun#10](https://github.com/UrubuCode/zun/issues/10)). **FIPS**: this build is not FIPS-capable, which is the shape
 Node reports for a non-FIPS OpenSSL (`getFips()` is 0, `setFips(true)` throws).
 **The secure heap** is an OpenSSL allocator feature with nothing behind it
-here, so `secureHeapUsed()` reports a zero-sized one. **argon2**, which Node 25
-added, is absent, and `test-crypto-argon2-unsupported.js` — the file that
-asserts the absence — passes.
+here, so `secureHeapUsed()` reports a zero-sized one. **argon2** /
+`argon2Sync` (Node 25, OpenSSL 3.2's Argon2d/i/id) are over RustCrypto's
+`argon2`; `test-crypto-argon2-unsupported.js` skips, as it does on Node with
+OpenSSL >= 3.2.
 
 ## Blockers
 
@@ -296,7 +300,8 @@ this module:
 * `randomUUID` validates `disableEntropyCache`.
 
 Rows below that were written before this remeasure may name blockers that no
-longer apply.
+longer apply. The current per-test classification, with causes and issue
+links, is `docs/reports/crypto.md`.
 
 | Test | Blocker |
 |---|---|
