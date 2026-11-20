@@ -863,7 +863,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`████████░░░░░░░░░░░░░░░░` **36.7%** — 18 / 49 Node `test-diagnostics-channel*` tests passing
+`████████████░░░░░░░░░░░░` **53.0%** — 26 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 <!-- node-console:start -->

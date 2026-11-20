@@ -6,19 +6,19 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-diagnostics-channel*.js`. Gene
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`████████░░░░░░░░░░░░░░░░` **36.7%** — 18 / 49 Node `test-diagnostics-channel*` tests passing
+`████████████░░░░░░░░░░░░` **53.0%** — 26 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-diagnostics-channel-bind-store.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-diagnostics-channel-bind-store.js` | ✅ pass | |
 | `test-diagnostics-channel-gc-maintains-subcriptions.js` | ❌ runtime | TypeError: gc is not a function |
 | `test-diagnostics-channel-gc-race-condition.js` | ❌ runtime | TypeError: gc is not a function |
 | `test-diagnostics-channel-has-subscribers.js` | ✅ pass | |
-| `test-diagnostics-channel-http-server-start.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-diagnostics-channel-http.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 2 |
+| `test-diagnostics-channel-http-server-start.js` | ✅ pass | |
+| `test-diagnostics-channel-http.js` | ✅ pass | |
 | `test-diagnostics-channel-http2-client-stream-close-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-close-error.js: |
 | `test-diagnostics-channel-http2-client-stream-close.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-close.js: |
 | `test-diagnostics-channel-http2-client-stream-created.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-created.js: |
@@ -34,10 +34,10 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-http2-server-stream-start.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-start.js: |
 | `test-diagnostics-channel-memory-leak.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-memory-leak.js: |
 | `test-diagnostics-channel-module-import-error.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-diagnostics-channel-module-import.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-diagnostics-channel-module-import.js` | ❌ parse | Mismatched function call: function should not have been called |
 | `test-diagnostics-channel-module-require-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-module-require-error.js: |
 | `test-diagnostics-channel-module-require.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: module is not defined |
-| `test-diagnostics-channel-net-client-socket-tls.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: ENOENT: no such file or directory, open 'C:\Users\<user>\AppDa |
+| `test-diagnostics-channel-net-client-socket-tls.js` | ✅ pass | |
 | `test-diagnostics-channel-net.js` | ❌ parse | Uncaught ReferenceError: server is not defined |
 | `test-diagnostics-channel-object-channel-pub-sub.js` | ✅ pass | |
 | `test-diagnostics-channel-process.js` | ✅ pass | |
@@ -49,16 +49,16 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-tracing-channel-callback-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-callback-error.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-callback-run-stores.js` | ✅ pass | |
-| `test-diagnostics-channel-tracing-channel-callback.js` | ❌ type error | bundles/test-diagnostics-channel-tracing-channel-callback.ts:23884:1: error: [SEM0001] type Any has no methods |
+| `test-diagnostics-channel-tracing-channel-callback.js` | ❌ type error | bundles/test-diagnostics-channel-tracing-channel-callback.ts:23934:1: error: [SEM0001] type Any has no methods |
 | `test-diagnostics-channel-tracing-channel-has-subscribers.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-early-exit.js` | ✅ pass | |
-| `test-diagnostics-channel-tracing-channel-promise-error.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-diagnostics-channel-tracing-channel-promise-error.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-run-stores.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-unhandled.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-diagnostics-channel-tracing-channel-promise.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-diagnostics-channel-tracing-channel-promise.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync-error.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync-run-stores.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync.js` | ✅ pass | |
-| `test-diagnostics-channel-udp.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-diagnostics-channel-worker-threads.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-diagnostics-channel-udp.js` | ✅ pass | |
+| `test-diagnostics-channel-worker-threads.js` | ✅ pass | |
