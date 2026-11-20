@@ -213,6 +213,9 @@ class Timeout {
   // `unref()` then throws), so it is a declared field under this
   // implementation's `_`-prefix instead. It stays `null` whenever `node:domain`
   // is not in the bundle.
+  // The `AsyncLocalStorage` stores current when the timer was created, restored
+  // around its callback; see `__timerContextHooks`.
+  _asyncContext: any;
   _domain: any;
 
   constructor(callback: any, after: any, args: any, isRepeat: boolean, isRefed: boolean) {
@@ -238,6 +241,7 @@ class Timeout {
     this._handle = -1;
     this._enrolled = false;
     this._domain = __domainHooks.active;
+    this._asyncContext = __timerCaptureContext();
   }
 
   // `refresh()` restarts the countdown from now. Node routes it through
@@ -320,6 +324,7 @@ class Immediate {
   _handle: number;
   _enrolled: boolean;
   // The domain this immediate was created in; see `Timeout._domain`.
+  _asyncContext: any;
   _domain: any;
 
   constructor(callback: any, args: any) {
@@ -334,6 +339,7 @@ class Immediate {
     this._handle = -1;
     this._enrolled = false;
     this._domain = __domainHooks.active;
+    this._asyncContext = __timerCaptureContext();
   }
 
   ref(): any {
@@ -452,7 +458,31 @@ function __timerUnenrol(timer: any): void {
 // `__domainHooks` in ../events/events.ts).
 // `receiver` is the Timeout/Immediate itself: Node calls the callback with the
 // timer as `this` (test-timers-this.js).
+// `AsyncLocalStorage` propagation. Node's timers are async resources: the
+// context frame current when a timer is created is the one its callback runs
+// in (test-timers-clearImmediate-als.js). `src/async_hooks/async_hooks.ts`
+// fills these two hooks when it is in the bundle: `capture()` snapshots every
+// live store, `run(snapshot, fn)` runs `fn` inside it and restores afterwards.
+// Both stay `null` otherwise, and a timer then carries `null`.
+const __timerContextHooks: any = { capture: null, run: null };
+
+function __timerCaptureContext(): any {
+  const capture: any = __timerContextHooks.capture;
+  if (capture === null || capture === undefined) return null;
+  return __evCall(capture, []);
+}
+
 function __timerInvoke(callback: any, args: any, domain: any, receiver?: any): void {
+  const context: any = receiver === undefined || receiver === null ? null : receiver._asyncContext;
+  const run: any = __timerContextHooks.run;
+  if (context !== null && context !== undefined && run !== null && run !== undefined) {
+    __evCall(run, [context, () => { __timerInvokeInner(callback, args, domain, receiver); }]);
+    return;
+  }
+  __timerInvokeInner(callback, args, domain, receiver);
+}
+
+function __timerInvokeInner(callback: any, args: any, domain: any, receiver?: any): void {
   const passed: any[] = [];
   if (args !== undefined && args !== null) {
     const count: number = Number(args.length);
