@@ -639,7 +639,7 @@ function __vmBuildBody(
   for (let i = 0; i < nr; i++) {
     const r: string = __vmReadBridged[i];
     if (__vmHas(bridged, r) || __vmHas(params, r)) continue;
-    out = out + "const " + r + " = " + __VM_CTX + '["' + r + '"] !== undefined ? ' +
+    out = out + (__vmRefreshReads ? "let " : "const ") + r + " = " + __VM_CTX + '["' + r + '"] !== undefined ? ' +
       __VM_CTX + '["' + r + '"] : ' + __VM_HOST + '["' + r + '"];\n';
   }
   const nb: number = Number(bridged.length);
@@ -846,6 +846,34 @@ function __vmCompileWith(
   return __vmCompleteSplit(code, params, hoistedVars, hoistedFns, bridged, undefined);
 }
 
+// Read-bridged names are snapshots taken when the body starts, but a script
+// can create the property it later reads -- `Object.defineProperty(this, "f",
+// { get })` followed by `g = f` -- so, when this flag is set, the bridge is a
+// `let` and is refreshed from the context after every top-level statement of
+// the prefix while it is still `undefined`. A boundary that is not really one
+// (`}` before `else`) makes the compile fail and the plain form is used.
+let __vmRefreshReads: any = false;
+
+function __vmRefreshPrefix(code: string, at: number, bounds: number[]): string {
+  let refresh = "";
+  const nr: number = Number(__vmReadBridged.length);
+  for (let i = 0; i < nr; i++) {
+    const r: string = __vmReadBridged[i];
+    refresh = refresh + "if (" + r + " === undefined && " + JSON.stringify(r) + " in " + __VM_CTX +
+      ") " + r + " = " + __VM_CTX + '["' + r + '"];\n';
+  }
+  let out = "";
+  let last = 0;
+  const n: number = Number(bounds.length);
+  for (let i = 0; i < n; i++) {
+    const b: number = bounds[i];
+    if (b <= 0 || b > at) continue;
+    out = out + code.slice(last, b) + "\n" + refresh;
+    last = b;
+  }
+  return out + code.slice(last, at);
+}
+
 function __vmStartsWithWord(text: string, word: string): boolean {
   if (!text.startsWith(word)) return false;
   if (Number(text.length) === Number(word.length)) return true;
@@ -886,12 +914,43 @@ function __vmCompleteSplit(
     // *expression* and its name would no longer be bound for the copy-back.
     if (__vmIsDeclarationStatement(tail)) continue;
     tried++;
+    if (Number(__vmReadBridged.length) > 0 && at > 0) {
+      __vmRefreshReads = true;
+      let refreshed: any;
+      try {
+        refreshed = __vmTryCompile(
+          __vmBuildBody(
+            params, bridged, hoistedVars, hoistedFns, __vmRefreshPrefix(code, at, bounds), tail, true,
+          ),
+        );
+      } finally {
+        __vmRefreshReads = false;
+      }
+      if (refreshed.error === "") {
+        return { fn: refreshed.fn, bridged: bridged, error: "" };
+      }
+    }
     const attempt: any = __vmTryCompile(
       __vmBuildBody(params, bridged, hoistedVars, hoistedFns, code.slice(0, at), tail, true),
     );
     if (attempt.error === "") {
       return { fn: attempt.fn, bridged: bridged, error: "" };
     }
+  }
+  if (Number(__vmReadBridged.length) > 0) {
+    __vmRefreshReads = true;
+    let refreshed: any;
+    try {
+      refreshed = __vmTryCompile(
+        __vmBuildBody(
+          params, bridged, hoistedVars, hoistedFns,
+          __vmRefreshPrefix(code, Number(code.length), bounds), "", false,
+        ),
+      );
+    } finally {
+      __vmRefreshReads = false;
+    }
+    if (refreshed.error === "") return { fn: refreshed.fn, bridged: bridged, error: "" };
   }
   if (fallback !== undefined) return fallback;
   // No completion value: the statement-only form, which the discovery loop in
