@@ -848,6 +848,15 @@ class TLSSocket extends Socket {
 
   disableRenegotiation(): void {}
 
+  // `lib/_tls_wrap.js`: drop the TLS session but leave the socket alone.
+  // Calling it twice, or before the session exists, is harmless.
+  _destroySSL(): void {
+    const st: any = this._tlsState;
+    if (st === undefined || st === null || Number(st.handle) === 0) return;
+    __tlsNative.tlsFree(Number(st.handle));
+    st.handle = 0;
+  }
+
   enableTrace(): void {}
 }
 

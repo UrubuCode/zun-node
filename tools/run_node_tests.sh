@@ -419,6 +419,15 @@ run_one() {
     echo "[$i/$TOTAL] $name: download failed" >&2
     return
   fi
+  # A test that runs a sibling under different defaults
+  # (`require('./test-tls-client-reject.js')` after setting TLS 1.2) needs that
+  # sibling next to it; the bundler splices it in.
+  local sibling
+  for sibling in $(grep -o "require('\./test-[A-Za-z0-9._-]*\.js')" "$src" | sed "s|require('\./||; s|')||"); do
+    [ -f "$WORK/test/parallel/$sibling" ] && continue
+    curl -fsSL --max-time "$TIMEOUT" "$RAW/$sibling" -o "$WORK/test/parallel/$sibling.part" 2>/dev/null \
+      && mv -f "$WORK/test/parallel/$sibling.part" "$WORK/test/parallel/$sibling"
+  done
 
   # A `// Flags:` line is Node's per-test command line. The `zun` CLI takes no
   # Node options, so the few this library honours from `NODE_OPTIONS` are
