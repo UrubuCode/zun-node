@@ -1375,7 +1375,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-http:start -->
 ### Node.js v25 `http` compatibility
 
-`██████████████░░░░░░░░░░` **61.7%** — 234 / 379 Node `test-http-*` tests passing
+`████████████████░░░░░░░░` **68.3%** — 259 / 379 Node `test-http-*` tests passing (see docs/reports/http.md)
 <!-- node-http:end -->
 
 > `http` is **Zun TypeScript over `net`**, with no natives of its own:
