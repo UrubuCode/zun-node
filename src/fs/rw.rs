@@ -66,6 +66,13 @@ pub(crate) unsafe extern "C" fn fs_read_file(
         Ok(path) => path,
         Err(status) => return status,
     };
+    // A directory opens fine under libuv (on Windows too) and fails on the
+    // read: Node reports `EISDIR: illegal operation on a directory, read`,
+    // with no path. Windows' plain `CreateFile` would say ENOENT/EACCES first.
+    if fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false) {
+        let payload = fail_code("read", "EISDIR", "", "");
+        return unsafe { ret_str(out, &payload) };
+    }
     let payload = match fs::read(path) {
         Ok(bytes) => ok_one(&base64::encode(&bytes)),
         Err(err) => fail_io("open", &err, path),

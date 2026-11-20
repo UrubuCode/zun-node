@@ -2124,6 +2124,12 @@ async function __fsWriteIterable(file: any, data: any, options: any): Promise<an
   const owned: boolean = typeof file !== "number";
   const fd: number = owned ? __fsOpenSync(file, resolved.flag, resolved.mode) : file;
   try {
+    // Node's `open` is a trip through the thread pool, so an abort scheduled
+    // by the caller (`process.nextTick(() => ac.abort())`) lands before the
+    // first chunk; yielding a macrotask reproduces that ordering.
+    await new Promise(function (resolve: any): void {
+      setImmediate(resolve);
+    });
     for await (const chunk of data) {
       if (signal !== undefined && signal.aborted === true) {
         throw new AbortError(undefined, { cause: signal.reason });
@@ -3226,4 +3232,10 @@ __node_fs.read[__customPromisifyArgsSymbol] = ["bytesRead", "buffer"];
 __node_fs.write[__customPromisifyArgsSymbol] = ["bytesWritten", "buffer"];
 __node_fs.readv[__customPromisifyArgsSymbol] = ["bytesRead", "buffers"];
 __node_fs.writev[__customPromisifyArgsSymbol] = ["bytesWritten", "buffers"];
+// `fs.exists`' callback takes no error, so its promisified form is custom.
+__node_fs.exists[__promisifyCustomSymbol] = function (path: any): any {
+  return new Promise(function (resolve: any): void {
+    resolve(__fsExistsSync(path));
+  });
+};
 const __node_fs_promises: any = __fsPromises;
