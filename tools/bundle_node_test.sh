@@ -796,6 +796,15 @@ HOIST_FORWARD_CONSTS='
         last if length($1) <= length($ind);
         $self = 1 if $l[$j] =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
       }
+      # A hoisted `function` declaration later in the block that reads it.
+      my $infn = 0;
+      for (my $j = $i + 1; !$self && $j < @l; $j++) {
+        next if $l[$j] =~ /^\s*$/;
+        $l[$j] =~ /^(\s*)/;
+        last if length($1) < length($ind);
+        if (length($1) == length($ind)) { $infn = $l[$j] =~ /^\s*(?:async\s+)?function\b/; }
+        $self = 1 if $infn && $l[$j] =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+      }
       next unless $self;
       $first = $i;
     }
@@ -1169,6 +1178,10 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # inlined modules are not written against it.
   printf "s/^'use strict';[[:space:]]*$//\n"
   printf 's/^"use strict";[[:space:]]*$//\n'
+  # `[].slice.call(arguments)`: a method read off an array literal is
+  # `type Array has no fields` (https://github.com/UrubuCode/zun/issues/17).
+  # `Array.from(arguments)` is the same copy (test-timers-args.js).
+  printf 's/\\[\\]\\.slice\\.call(arguments)/Array.from(arguments)/g\n'
 
   # `../common` and `../common/fixtures` are bound by the harness itself.
   printf "s#^\\(const\\|let\\|var\\)[[:space:]]\\{1,\\}common[[:space:]]*=[[:space:]]*require('\\.\\./common')[[:space:]]*;[[:space:]]*\$##\n"
