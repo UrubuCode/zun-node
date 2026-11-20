@@ -1618,7 +1618,7 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # such a local is declared `: any`. Emitted only for a bundle that requires
   # `stream`, so every other corpus' bundle stays byte-identical.
   if requires_module "stream"; then
-    printf '%s\n' "s#\b\(const\|let\|var\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*new[[:space:]]\{1,\}\(\(stream\.\)\{0,1\}\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\)\)\b#\1 \2: any = new \3#g"
+    printf '%s\n' "s#\b\(const\|let\|var\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*new[[:space:]]\{1,\}\(\(stream\.\)\{0,1\}\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\|EventEmitter\)\)\b#\1 \2: any = new \3#g"
     # `Function()` with no arguments is an empty function; through an `any`
     # receiver the engine compiles it as `new Function('')` and answers
     # `EvalError: code generation from strings disallowed`.
@@ -1693,7 +1693,8 @@ for my $b (@blocks) {
   my $alt = join '|', map { quotemeta } @names;
   for my $i ($b->{from} + 1 .. $b->{to} - 1) {
     $lines[$i] =~ s{\b((?:const|let|var)\s+)($alt)\b}{$1$2__zb$n}g;
-    $lines[$i] =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(?<![.\w\$])($alt)\b(?!\s*:(?!:))}{defined $1 ? $1 : "$2__zb$n"}ge;
+    # (Template literals are not skipped: their `${...}` holes are code.)
+    $lines[$i] =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($alt)\b(?!\s*:(?!:))}{defined $1 ? $1 : "$2__zb$n"}ge;
   }
 }
 print join "\n", @lines;
@@ -1765,10 +1766,10 @@ $obj
   # quoted string (`'Assertion failed: console.assert ...'` in
   # test-console.js). The perl pass puts the name back inside single- and
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
-  sed -f "$REWRITE" "$SRC" \
+  perl -pe "$CALL_STREAM_CLASSES" "$SRC" | sed -f "$REWRITE" \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
     | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
-    | perl -e "$RENAME_BLOCK_LOCALS" | perl -pe "$CALL_STREAM_CLASSES"
+    | perl -e "$RENAME_BLOCK_LOCALS"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
   echo "__zunHarnessFinish();"

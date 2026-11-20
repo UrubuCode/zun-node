@@ -4818,33 +4818,120 @@ function __sDuplexifyPromise(promise: any): any {
 // `Duplex.from(asyncGeneratorFunction)`: the function is called with the
 // duplex's own written data as its source.
 function __sDuplexifyFunction(fn: any): any {
-  const d: any = new Duplex({
-    objectMode: true,
-    read: function (): void {
-      const self: any = this;
-      if (self.__sDuplexPumping === true) return;
-      self.__sDuplexPumping = true;
-      const produced: any = __sInvoke(fn, [__sStreamAsyncIterator(self, undefined)]);
-      if (__sIsIterable(produced)) {
-        const inner: any = __sReadableFrom(produced);
-        __sDuplexPumpReadInto(self, inner);
-      } else if (__sIsObj(produced) && __sDuck(produced, "then")) {
-        produced.then(
-          function (value: any): void {
-            if (value !== undefined && value !== null) self.push(value);
-            self.push(null);
+  // `duplexify`'s function arm with `fromAsyncGen`, transcribed: the function
+  // is called at once with an async iterable fed by the duplex's own writes,
+  // and what it returns decides the readable side — an iterable becomes it,
+  // a promise makes the duplex write-only and settles its `final`.
+  const g: any = __sFromAsyncGen(fn);
+  const value: any = g.value;
+  if (__sIsIterable(value)) {
+    const isAsync: boolean = __sIsIterable(value, true);
+    const shared: any = {
+      reading: false,
+      readable: null,
+      iterator: __sGetIterator(value, isAsync),
+      isAsync: isAsync,
+    };
+    const d: any = new Duplex({
+      objectMode: true,
+      highWaterMark: 1,
+      write: g.write,
+      final: g.final,
+      read: function (): void {
+        if (shared.reading) return;
+        shared.reading = true;
+        __sFromPump(shared);
+      },
+      destroy: function (err: any, cb: any): void {
+        __sFromClose(shared, err).then(
+          function (): void {
+            __sInvoke(g.destroy, [err, cb]);
           },
-          function (err: any): void {
-            __sErrorOrDestroy(self, err);
+          function (e: any): void {
+            __sInvoke(g.destroy, [e === undefined || e === null ? err : e, cb]);
           },
         );
-      }
-    },
+      },
+    });
+    shared.readable = d;
+    return d;
+  }
+  if (__sIsObj(value) && __sDuck(value, "then")) {
+    const h: any = { d: null };
+    const promise: any = value.then(
+      function (val: any): void {
+        if (val !== undefined && val !== null) throw new ERR_INVALID_RETURN_VALUE("nully", "body", val);
+      },
+      function (err: any): void {
+        __sDestroyer(h.d, err);
+      },
+    );
+    h.d = new Duplex({
+      objectMode: true,
+      readable: false,
+      write: g.write,
+      final: function (cb: any): void {
+        __sInvoke(g.final, [
+          function (): void {
+            promise.then(
+              function (): void {
+                __sTick1(cb, null);
+              },
+              function (err: any): void {
+                __sTick1(cb, err);
+              },
+            );
+          },
+        ]);
+      },
+      destroy: g.destroy,
+    });
+    return h.d;
+  }
+  throw new ERR_INVALID_RETURN_VALUE("Iterable, AsyncIterable or AsyncFunction", "body", value);
+}
+
+// `fromAsyncGen` in `lib/internal/streams/duplexify.js`.
+function __sFromAsyncGen(fn: any): any {
+  const h: any = { promise: null, resolve: null };
+  const reset: any = function (): void {
+    h.promise = new Promise(function (resolve: any): void {
+      h.resolve = resolve;
+    });
+  };
+  reset();
+  const ac: any = new AbortController();
+  const signal: any = ac.signal;
+  const source: any = (async function* (): any {
+    while (true) {
+      const pending: any = h.promise;
+      h.promise = null;
+      const step: any = await pending;
+      __sTick(step.cb);
+      if (step.done === true) return;
+      if (signal.aborted === true) throw new AbortError(undefined, { cause: signal.reason });
+      __sInvoke(reset, []);
+      yield step.chunk;
+    }
+  })();
+  const value: any = __sInvoke(fn, [source, { signal: signal }]);
+  return {
+    value: value,
     write: function (chunk: any, encoding: any, cb: any): void {
-      __sInvoke(cb, []);
+      const resolve: any = h.resolve;
+      h.resolve = null;
+      __sInvoke(resolve, [{ chunk: chunk, done: false, cb: cb }]);
     },
-  });
-  return d;
+    final: function (cb: any): void {
+      const resolve: any = h.resolve;
+      h.resolve = null;
+      __sInvoke(resolve, [{ done: true, cb: cb }]);
+    },
+    destroy: function (err: any, cb: any): void {
+      ac.abort();
+      __sInvoke(cb, [err]);
+    },
+  };
 }
 
 function __sDuplexPumpReadInto(target: any, source: any): void {
