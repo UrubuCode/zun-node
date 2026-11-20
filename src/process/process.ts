@@ -1865,6 +1865,12 @@ const process: any = {
   reallyExit(code?: any): void {
     host.exitProcess(code === undefined || code === null ? 0 : Number(code));
   },
+  // The deprecated `process.openStdin()`: resume stdin and return it.
+  openStdin(): any {
+    const stdin: any = process.stdin;
+    stdin.resume();
+    return stdin;
+  },
   abort(): void {
     __processAbort();
   },
