@@ -736,6 +736,9 @@ class Socket extends Duplex {
   _hadError: any = false;
   // `allowHalfOpen` is read off the instance by `Duplex` itself.
   allowHalfOpen: any = false;
+  // A transport another socket owns (the TCP socket under a `tls.TLSSocket`)
+  // does not announce itself on `net.client.socket`: the owner does.
+  _dcSilent: any = false;
 
   constructor(options?: any) {
     super(__netSocketOptions(options));
@@ -1436,6 +1439,9 @@ function __netSocketConnect(self: any, a: any, b: any, c: any, d: any): any {
 // `connect`, once the arguments have been reduced to one options object and the
 // callback has already been registered.
 function __netSocketConnectOptions(self: any, options: any): any {
+  // Node's `net.client.socket` channel, for every spelling of a client
+  // connection (`net.connect`, `createConnection`, `new Socket().connect`).
+  if (self._dcSilent !== true) __dcBuiltinPublish("net.client.socket", { socket: self });
   if (self.destroyed === true) {
     // Node re-arms the streams rather than refusing, which is what lets a
     // socket be reconnected after `destroy()`.
@@ -2252,6 +2258,10 @@ function __netServerListen(self: any, a: any, b: any, c: any, d: any): any {
   __netAttachListener(self, "listening", a, b, c, d);
   __netValidateListenArgument(a);
   const options: any = __netNormalizeOptions(a, b);
+  // Node's `net.server.listen` tracing channel: `asyncStart` when listening
+  // begins, then `asyncEnd` once bound or `error` if the bind fails
+  // (__netBindNow).
+  __dcBuiltinPublish("tracing:net.server.listen:asyncStart", { server: self, options: options });
 
   // The port is validated **before** the path is looked at: in
   // `listen(options, cb)` Node gives the port precedence, so
@@ -2306,25 +2316,33 @@ function __netServerListen(self: any, a: any, b: any, c: any, d: any): any {
     // Node binds the IPv6 wildcard when it can and falls back to IPv4; the
     // native side's dual-stack `::` is the same reachability, and `ipv6Only`
     // is the documented opt-out.
-    __netTick(__netBindNow, self, {
-      address: ipv6Only ? "6" : "",
-      port: port,
-      backlog: backlog,
-      exclusive: exclusive,
-      ipv6Only: ipv6Only,
-    });
+    __netBindNow(
+      self,
+      {
+        address: ipv6Only ? "6" : "",
+        port: port,
+        backlog: backlog,
+        exclusive: exclusive,
+        ipv6Only: ipv6Only,
+      },
+      true,
+    );
     return self;
   }
 
   const name: string = String(host);
   if (__netIsIP(name) !== 0) {
-    __netTick(__netBindNow, self, {
-      address: name,
-      port: port,
-      backlog: backlog,
-      exclusive: exclusive,
-      ipv6Only: ipv6Only,
-    });
+    __netBindNow(
+      self,
+      {
+        address: name,
+        port: port,
+        backlog: backlog,
+        exclusive: exclusive,
+        ipv6Only: ipv6Only,
+      },
+      true,
+    );
     return self;
   }
 
@@ -2378,12 +2396,20 @@ function __netListenSignal(self: any, signal: any): void {
 }
 
 // Bind, listen and register the handle.
-function __netBindNow(self: any, request: any): void {
+//
+// `sync` is Node's order for a host that needs no lookup: the bind runs inside
+// `listen()` itself -- so `address()` answers at once, and the
+// `net.server.listen` tracing channel reports the outcome before `listen()`
+// returns, which test-diagnostics-channel-net.js relies on -- while the
+// `'error'`/`'listening'` events still arrive on a later tick.
+function __netBindNow(self: any, request: any, sync?: any): void {
   const state: any = self._srvState;
   if (state.closing === true) return;
   const ops: any = __netOps();
   if (ops === null || ops === undefined) {
-    self.emit(
+    __netBindEmit(
+      self,
+      sync,
       "error",
       new NodeError(
         "ERR_METHOD_NOT_IMPLEMENTED",
@@ -2404,7 +2430,8 @@ function __netBindNow(self: any, request: any): void {
     if (isPipe) {
       const pipeError: any = __netPipeError(info, "listen", String(request.path));
       pipeError.message = "listen " + String(info.code) + ": " + String(info.message) + " " + String(request.path);
-      self.emit("error", pipeError);
+      __dcBuiltinPublish("tracing:net.server.listen:error", { server: self, error: pipeError });
+      __netBindEmit(self, sync, "error", pipeError);
       return;
     }
     // A `listen` failure is Node's *described* shape:
@@ -2413,7 +2440,9 @@ function __netBindNow(self: any, request: any): void {
     // composes the error with that name either way --
     // `test-net-better-error-messages-listen.js` asserts
     // `e.syscall === 'listen'` for a bind that could not get the address.
-    self.emit("error", __netSystemError(info, "listen", undefined, true));
+    const listenError: any = __netSystemError(info, "listen", undefined, true);
+    __dcBuiltinPublish("tracing:net.server.listen:error", { server: self, error: listenError });
+    __netBindEmit(self, sync, "error", listenError);
     return;
   }
   const parts: any[] = __ioFields(payload);
@@ -2443,7 +2472,22 @@ function __netBindNow(self: any, request: any): void {
     state.unrefPending = false;
     __ioUnref(handle);
   }
-  self.emit("listening");
+  __dcBuiltinPublish("tracing:net.server.listen:asyncEnd", { server: self });
+  __netBindEmit(self, sync, "listening", undefined);
+}
+
+function __netBindEmit(self: any, sync: any, event: string, value: any): void {
+  if (sync !== true) {
+    if (value === undefined) self.emit(event);
+    else self.emit(event, value);
+    return;
+  }
+  __netTick(function (): void {
+    // Node's `emitListeningNT`: a server closed in the meantime stays quiet.
+    if (event === "listening" && Number(self._srvState.handle) === 0) return;
+    if (value === undefined) self.emit(event);
+    else self.emit(event, value);
+  });
 }
 
 // The listening handle is readable: accept everything pending.
@@ -2520,6 +2564,7 @@ function __netAcceptSocket(self: any, handle: number, remote: any, local: any): 
     __netSetKeepAlive(socket, true, self.keepAliveInitialDelay);
   }
   if (self.pauseOnConnect === true) socket.pause();
+  __dcBuiltinPublish("net.server.socket", { socket: socket });
   self.emit("connection", socket);
 }
 

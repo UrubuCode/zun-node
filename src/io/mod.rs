@@ -415,6 +415,12 @@ unsafe extern "C" fn listen(args: *const ZunValue, n: usize, out: *mut ZunValue)
         let dual = SocketAddr::new(std::net::Ipv6Addr::UNSPECIFIED.into(), port);
         match listen_on(&dual, backlog, false, exclusive) {
             Ok(text) => text,
+            // Only a machine with no IPv6 falls back. Any other failure --
+            // `EADDRINUSE` above all -- is the answer: retrying on `0.0.0.0`
+            // made a second `listen()` on a port in use quietly succeed on
+            // Windows, where the dual-stack socket does not reserve the IPv4
+            // wildcard against a separate bind.
+            Err(text) if ipv6_available() => text,
             Err(_) => {
                 let v4 = SocketAddr::new(std::net::Ipv4Addr::UNSPECIFIED.into(), port);
                 match listen_on(&v4, backlog, false, exclusive) {
@@ -440,6 +446,17 @@ unsafe extern "C" fn listen(args: *const ZunValue, n: usize, out: *mut ZunValue)
     unsafe { ret_str(out, &payload) }
 }
 
+/// Whether this machine can open an IPv6 socket at all.
+fn ipv6_available() -> bool {
+    match sys::socket(true) {
+        Ok(raw) => {
+            sys::close(raw);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// The address `ioListen` binds: an IP literal, or the family's wildcard when
 /// the caller gave none. A bare `"6"` asks for the IPv6 wildcard, which is how
 /// `server.listen(port)` with `ipv6Only` reaches `::`.
@@ -462,8 +479,12 @@ fn listen_on(
     let ipv6 = addr.is_ipv6();
     let raw = sys::socket(ipv6).map_err(|err| fail_io("socket", &err, ""))?;
     // Node binds with SO_REUSEADDR unless `exclusive` was asked for, which is
-    // what lets a test rebind a just-closed port.
-    if !exclusive {
+    // what lets a test rebind a just-closed port. Not on Windows: there the
+    // option lets a second socket bind a port that is still *listening*, so
+    // `listen()` on a port in use succeeded instead of failing with
+    // `EADDRINUSE` (libuv does not set it there either; a TIME_WAIT port is
+    // rebindable on Windows without it).
+    if !exclusive && !cfg!(windows) {
         let _ = sys::set_reuse_addr(raw, true);
     }
     if ipv6 {
