@@ -966,7 +966,8 @@ class IncomingMessage extends Readable {
   }
 
   get headers(): any {
-    if (this._headersObj === null) {
+    // `== null`: a null initializer reads undefined on a subclass built through `any` (zun#192).
+    if (this._headersObj === null || this._headersObj === undefined) {
       this._headersObj = __httpHeadersObject(this.rawHeaders, this.joinDuplicateHeaders === true, false);
     }
     return this._headersObj;
@@ -981,7 +982,7 @@ class IncomingMessage extends Readable {
   }
 
   get trailers(): any {
-    if (this._trailersObj === null) {
+    if (this._trailersObj === null || this._trailersObj === undefined) {
       this._trailersObj = __httpHeadersObject(this.rawTrailers, this.joinDuplicateHeaders === true, false);
     }
     return this._trailersObj;
