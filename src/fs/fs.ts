@@ -1083,6 +1083,12 @@ function __fsDataToBase64(data: any, encoding: any): string {
     const bytes: Buffer = __fsAsBuffer(data);
     return bytes.toString("base64");
   }
+  // Any other view (`Int8Array`, `Float64Array`, `DataView`, ...) is written
+  // as the bytes it views, as `__fsWriteSync` does.
+  if (ArrayBuffer.isView(data)) {
+    const viewed: Buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    return viewed.toString("base64");
+  }
   throw new ERR_INVALID_ARG_TYPE(
     "data",
     ["string", "Buffer", "TypedArray", "DataView"],
@@ -1227,11 +1233,13 @@ function __fsWriteFileSync(file: any, data: any, options?: any): void {
   const base64: string = __fsDataToBase64(data, resolved.encoding);
   const mode: number = __fsParseFileMode(resolved.mode, "mode", 0o666);
 
+  // The flush goes through the module object (`fs.fsyncSync`), as Node's
+  // does, so a test that mocks `fs.fsyncSync` observes it.
   if (typeof file === "number") {
     const fd: number = __fsGetValidatedFd(file);
     __fsOne(__fsNative.fsWrite(fd, base64, -1));
     // A descriptor the caller owns is flushed but never closed.
-    if (flush === true) __fsFsyncSync(fd);
+    if (flush === true) fs.fsyncSync(fd);
     return;
   }
   const target: string = __fsGetValidatedPath(file);
@@ -1242,13 +1250,44 @@ function __fsWriteFileSync(file: any, data: any, options?: any): void {
     __fsVoid(__fsNative.fsWriteFile(target, base64, flags, mode));
     const handle: number = __fsOpenSync(target, "r+", mode);
     try {
-      __fsFsyncSync(handle);
+      fs.fsyncSync(handle);
     } finally {
       __fsCloseSync(handle);
     }
     return;
   }
   __fsVoid(__fsNative.fsWriteFile(target, base64, flags, mode));
+}
+
+// The callback `writeFile`/`appendFile` with `flush: true`: write, then
+// `fs.fsync(fd, cb)` through the module object (Node's `writeAll` ends with
+// it, and `test-fs-write-file-flush.js` mocks `fs.fsync`), then close. Answers
+// `false` when no flush was asked for, so the caller takes its usual path.
+function __fsWriteFileFlushing(file: any, data: any, options: any, callback: any, flag: string): boolean {
+  const resolved: any = { ...__fsGetOptions(options, { encoding: "utf8", mode: 0o666, flag: flag, flush: false }) };
+  if (resolved.flag === undefined || resolved.flag === null) resolved.flag = flag;
+  if (resolved.flush !== true) return false;
+  const target: any = __fsMakeCallback(callback);
+  resolved.flush = false;
+  const owned: boolean = typeof file !== "number";
+  let fd: number = -1;
+  try {
+    __fsWriteFileSync(file, data, resolved);
+    fd = owned ? __fsOpenSync(file, "r+") : __fsGetValidatedFd(file);
+  } catch (error) {
+    __fsDeliver(target, [error]);
+    return true;
+  }
+  const flushed: number = fd;
+  fs.fsync(flushed, function (err: any): void {
+    if (owned) {
+      try {
+        __fsCloseSync(flushed);
+      } catch (closeError) {}
+    }
+    __evCall(target, [err === undefined ? null : err]);
+  });
+  return true;
 }
 
 function __fsAppendFileSync(file: any, data: any, options?: any): void {
@@ -2315,6 +2354,7 @@ const fs: any = {
   },
   appendFile(file: any, data: any, options?: any, callback?: any): void {
     const tail: any[] = __fsTail(options, callback);
+    if (__fsWriteFileFlushing(file, data, tail[0], tail[1], "a")) return;
     __fsRunAbortable(tail[1], tail[0], function (): any {
       __fsAppendFileSync(file, data, tail[0]);
       return undefined;
@@ -2683,6 +2723,7 @@ const fs: any = {
   },
   writeFile(file: any, data: any, options?: any, callback?: any): void {
     const tail: any[] = __fsTail(options, callback);
+    if (__fsWriteFileFlushing(file, data, tail[0], tail[1], "w")) return;
     __fsRunAbortable(tail[1], tail[0], function (): any {
       __fsWriteFileSync(file, data, tail[0]);
       return undefined;

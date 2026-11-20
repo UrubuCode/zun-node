@@ -376,7 +376,19 @@ mod imp {
 
     /// A path as the NUL-terminated UTF-16 the wide Win32 entry points want.
     fn wide(path: &str) -> Vec<u16> {
-        Path::new(path).as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+        let long = long_path(path);
+        Path::new(&long).as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    /// `path.toNamespacedPath`, which Node applies before every Win32 call: a
+    /// drive-absolute path at or past `MAX_PATH` gets the `\\?\` prefix (with
+    /// its separators made `\`), so a deep tree `std` created is reachable.
+    fn long_path(path: &str) -> String {
+        let bytes = path.as_bytes();
+        if bytes.len() >= 248 && bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return format!("\\\\?\\{}", path.replace('/', "\\"));
+        }
+        path.to_string()
     }
 
     fn last_error() -> io::Error {
@@ -658,7 +670,17 @@ mod imp {
     /// `uv_fs_statfs`. `f_type` has no Windows equivalent and libuv reports 0;
     /// `f_files`/`f_ffree` likewise (NTFS has no inode table to count).
     pub(in crate::fs) fn statfs(path: &str) -> io::Result<RawStatFs> {
-        let wide = wide(path);
+        // libuv's `fs__statfs` retries a file's path (ERROR_DIRECTORY) with
+        // the directory that holds it; asking for that directory up front is
+        // the same answer.
+        let target: String = match std::fs::metadata(path) {
+            Ok(m) if !m.is_dir() => std::path::absolute(path)?
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string()),
+            _ => path.to_string(),
+        };
+        let wide = wide(&target);
         let mut free_to_caller = 0u64;
         let mut total = 0u64;
         let mut free = 0u64;
