@@ -1322,6 +1322,14 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
     printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}{[[:space:]]*Channel[[:space:]]*}[[:space:]]*=[[:space:]]*[A-Za-z_\$][A-Za-z0-9_\$]*[[:space:]]*;[[:space:]]*\$##\n"
   fi
 
+  # `http.Server` is published as a factory (a class cannot be called without
+  # `new` here; see `Server` in src/http/http.ts), so `x instanceof http.Server`
+  # -- test-diagnostics-channel-http.js' `isHTTPServer` -- tests against a plain
+  # function. The class behind it is `__HttpServer`.
+  if requires_module "http"; then
+    printf "s#\\\\binstanceof http\\\\.Server\\\\b#instanceof __HttpServer#g\n"
+  fi
+
   # `internal/util/inspect`'s `stripVTControlCharacters`, dropped from a
   # destructuring list.
   #
