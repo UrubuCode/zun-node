@@ -1291,7 +1291,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-worker_threads:start -->
 ### Node.js v25 `worker_threads` compatibility
 
-`████████░░░░░░░░░░░░░░░░` **36.1%** — 51 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
+`███████████░░░░░░░░░░░░░` **49.6%** — 70 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
 <!-- node-worker_threads:end -->
 
 > `node:worker_threads` is two things wearing one name, and the split decides
@@ -1331,10 +1331,10 @@ target/debug/zun run /tmp/bundle.ts
 > Six engine bugs were found here, and three of them compound into one shape: **a
 > prelude class cannot be shadowed** (a top-level `class MessageChannel` is
 > `duplicate class`, where `src/timers/timers.ts` can shadow the timer
-> *intrinsics*), **a symbol-keyed own property on a class instance reads back
-> `undefined`** (so the `util.inspect.custom` hook `lib/internal/worker/io.js`
-> installs cannot be installed), and **a class accessor's setter is not invoked
-> through an `any` receiver** while the getter is — which, with
+> *intrinsics*), **a symbol-keyed own property on a class instance read back
+> `undefined`** (fixed since: the `util.inspect.custom` hooks are installed now),
+> and **a class accessor's setter is not invoked through an `any` receiver when
+> the assigned value is a function** while the getter is — which, with
 > [zun#78](https://github.com/UrubuCode/zun/issues/78), leaves *no* slot on a
 > class instance that plain JavaScript can write a handler function into. So
 > `MessageChannel` is bound to a second name and `port.onmessage = fn` is

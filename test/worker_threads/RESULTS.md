@@ -6,40 +6,40 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-worker*|test-messagechannel*|t
 <!-- node-worker_threads:start -->
 ### Node.js v25 `worker_threads` compatibility
 
-`████████░░░░░░░░░░░░░░░░` **36.1%** — 51 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
+`███████████░░░░░░░░░░░░░` **49.6%** — 70 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
 <!-- node-worker_threads:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-broadcastchannel-custom-inspect.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
+| `test-broadcastchannel-custom-inspect.js` | ✅ pass | |
 | `test-messagechannel.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-messageport-hasref.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: undefined is not a function |
+| `test-messageport-hasref.js` | ✅ pass | |
 | `test-worker-abort-on-uncaught-exception-terminate.js` | ❌ timeout | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-worker-abort-on-uncaught-exception.js` | ✅ pass | |
-| `test-worker-arraybuffer-zerofill.js` | ❌ runtime | not ok - ...should not affect zero-fill in other threads: Cannot read properties of undefined (reading 'fn') |
+| `test-worker-arraybuffer-zerofill.js` | ✅ pass | |
 | `test-worker-beforeexit-throw-exit.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-worker-broadcastchannel-wpt.js` | ✅ pass | |
-| `test-worker-broadcastchannel.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-worker-broadcastchannel.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-worker-cjs-workerdata.js` | ✅ pass | |
 | `test-worker-cleanexit-with-js.js` | ❌ parse | SyntaxError: EvalError: code generation from strings disallowed |
 | `test-worker-cleanexit-with-moduleload.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-cleanexit-with-moduleload.js: |
-| `test-worker-cleanup-handles.js` | ❌ parse | TypeError: Cannot read properties of null (reading 'fd') |
+| `test-worker-cleanup-handles.js` | ❌ parse | Uncaught TypeError: Cannot read properties of null (reading 'fd') |
 | `test-worker-cli-options.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-cli-options.js: |
 | `test-worker-console-listeners.js` | ✅ pass | |
-| `test-worker-cpu-profile.js` | ❌ type error | bundles/test-worker-cpu-profile.ts:34256:33: error: [SEM0001] no method 'startCpuProfile' on this type |
-| `test-worker-cpu-usage.js` | ❌ type error | bundles/test-worker-cpu-usage.ts:34292:18: error: [SEM0001] no method 'cpuUsage' on this type |
+| `test-worker-cpu-profile.js` | ❌ type error | bundles/test-worker-cpu-profile.ts:35249:33: error: [SEM0001] no method 'startCpuProfile' on this type |
+| `test-worker-cpu-usage.js` | ❌ type error | bundles/test-worker-cpu-usage.ts:35285:18: error: [SEM0001] no method 'cpuUsage' on this type |
 | `test-worker-crypto-sign-transfer-result.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-crypto-sign-transfer-result.js: |
-| `test-worker-data-url.js` | ❌ assertion | zun: runtime error: malformed bytecode: async turn went idle with the entry point still suspended at <main> [8 |
+| `test-worker-data-url.js` | ❌ assertion | zun: runtime error: malformed bytecode: async turn went idle with the entry point still suspended at <main> [9 |
 | `test-worker-debug.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-debug.js: |
-| `test-worker-dns-terminate-during-query.js` | ❌ runtime | bundles/test-worker-dns-terminate-during-query.ts: error: parse error: "A 'return' statement can only be used  |
+| `test-worker-dns-terminate-during-query.js` | ✅ pass | |
 | `test-worker-dns-terminate.js` | ✅ pass | |
 | `test-worker-environmentdata.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-environmentdata.js: |
 | `test-worker-error-stack-getter-throws.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-worker-esm-exit.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-worker-esm-exit.js` | ❌ assertion | bundle_node_test.sh: unresolved require() in tmp.AoGUwQ2NiX: |
 | `test-worker-esm-missing-main.js` | ❌ parse | zun-node-run: cannot read script: O sistema não pode encontrar o arquivo especificado. (os error 2) |
-| `test-worker-esmodule.js` | ❌ parse | ReferenceError: worker is not defined |
+| `test-worker-esmodule.js` | ✅ pass | |
 | `test-worker-eval-typescript.js` | ✅ pass | |
 | `test-worker-event.js` | ✅ pass | |
 | `test-worker-execargv-invalid.js` | ✅ pass | |
@@ -49,11 +49,11 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-worker-exit-from-uncaught-exception.js` | ❌ parse | Uncaught Error: Unhandled error. ('Error') |
 | `test-worker-exit-heapsnapshot.js` | ✅ pass | |
 | `test-worker-fs-stat-watcher.js` | ✅ pass | |
-| `test-worker-hasref.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: undefined is not a function |
-| `test-worker-heap-profile.js` | ❌ type error | bundles/test-worker-heap-profile.ts:34256:33: error: [SEM0001] no method 'startHeapProfile' on this type |
+| `test-worker-hasref.js` | ✅ pass | |
+| `test-worker-heap-profile.js` | ❌ type error | bundles/test-worker-heap-profile.ts:35249:33: error: [SEM0001] no method 'startHeapProfile' on this type |
 | `test-worker-heap-snapshot.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-worker-heap-statistics.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: skipIfInspectorDisabled is not a function |
-| `test-worker-heapdump-failure.js` | ❌ type error | bundles/test-worker-heapdump-failure.ts:34265:25: error: [SEM0001] 'getHeapSnapshot' expects 0 to 0 argument(s |
+| `test-worker-heap-statistics.js` | ✅ pass | |
+| `test-worker-heapdump-failure.js` | ❌ type error | bundles/test-worker-heapdump-failure.ts:35258:25: error: [SEM0001] 'getHeapSnapshot' expects 0 to 0 argument(s |
 | `test-worker-http2-generic-streams-terminate.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-http2-generic-streams-terminate.js: |
 | `test-worker-http2-stream-terminate.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-http2-stream-terminate.js: |
 | `test-worker-init-failure.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-init-failure.js: |
@@ -61,45 +61,45 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-worker-load-file-with-extension-other-than-js.js` | ✅ pass | |
 | `test-worker-memory.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-memory.js: |
 | `test-worker-message-channel-sharedarraybuffer.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-worker-message-channel.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-worker-message-event.js` | ❌ type error | bundles/test-worker-message-event.ts:34295:33: error: [SEM0001] spread arguments are not lowered yet |
-| `test-worker-message-mark-as-uncloneable.js` | ❌ assertion | AssertionError [throws]: Should throw DataCloneError when posting uncloneables |
+| `test-worker-message-channel.js` | ❌ engine panic | thread '<unnamed>' (35616) panicked at crates\zun_interp\src\value.rs:228:22: |
+| `test-worker-message-event.js` | ❌ type error | bundles/test-worker-message-event.ts:35288:33: error: [SEM0001] spread arguments are not lowered yet |
+| `test-worker-message-mark-as-uncloneable.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (DataCloneError): Should throw DataCloneError when cloning |
 | `test-worker-message-not-serializable.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-message-not-serializable.js: |
-| `test-worker-message-port-arraybuffer.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-worker-message-port-arraybuffer.js` | ✅ pass | |
 | `test-worker-message-port-close-while-receiving.js` | ✅ pass | |
 | `test-worker-message-port-close.js` | ✅ pass | |
 | `test-worker-message-port-constructor.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
 | `test-worker-message-port-drain.js` | ❌ runtime | Uncaught TypeError: apply is not a function |
 | `test-worker-message-port-infinite-message-loop.js` | ✅ pass | |
-| `test-worker-message-port-inspect-during-init-hook.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: createHook is not a function |
+| `test-worker-message-port-inspect-during-init-hook.js` | ✅ pass | |
 | `test-worker-message-port-jstransferable-nested-untransferable.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-message-port-jstransferable-nested-untransferable.js: |
 | `test-worker-message-port-message-before-close.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-worker-message-port-message-port-transferring.js` | ✅ pass | |
-| `test-worker-message-port-move.js` | ❌ type error | bundles/test-worker-message-port-move.ts:35795:17: error: [SEM0001] cannot add String and Function(4294967295) |
+| `test-worker-message-port-move.js` | ❌ type error | bundles/test-worker-message-port-move.ts:38027:17: error: [SEM0001] cannot add String and Function(4294967295) |
 | `test-worker-message-port-multiple-sharedarraybuffers.js` | ✅ pass | |
 | `test-worker-message-port-receive-message.js` | ✅ pass | |
-| `test-worker-message-port-terminate-transfer-list.js` | ❌ timeout | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-worker-message-port-transfer-closed.js` | ❌ assertion | AssertionError [==]: false == true |
+| `test-worker-message-port-terminate-transfer-list.js` | ❌ timeout |  |
+| `test-worker-message-port-transfer-closed.js` | ✅ pass | |
 | `test-worker-message-port-transfer-duplicate.js` | ✅ pass | |
 | `test-worker-message-port-transfer-fake-js-transferable-internal.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-worker-message-port-transfer-fake-js-transferable.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: module is not defined |
 | `test-worker-message-port-transfer-filehandle.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (DataCloneError). |
 | `test-worker-message-port-transfer-native.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (DataCloneError). |
-| `test-worker-message-port-transfer-self.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-message-port-transfer-self.js: |
-| `test-worker-message-port-transfer-target.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-worker-message-port-transfer-self.js` | ✅ pass | |
+| `test-worker-message-port-transfer-target.js` | ✅ pass | |
 | `test-worker-message-port-transfer-terminate.js` | ✅ pass | |
 | `test-worker-message-port-wasm-module.js` | ❌ type error | zun: runtime error: unhandled exception: ReferenceError: WebAssembly is not defined |
-| `test-worker-message-port-wasm-threads.js` | ❌ type error | bundles/test-worker-message-port-wasm-threads.ts:34292:12: error: [SEM0001] no field or setter 'buf' on this t |
-| `test-worker-message-port.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
+| `test-worker-message-port-wasm-threads.js` | ❌ type error | bundles/test-worker-message-port-wasm-threads.ts:39987:12: error: [SEM0001] no field or setter 'buf' on this t |
+| `test-worker-message-port.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-worker-message-transfer-port-mark-as-untransferable.js` | ✅ pass | |
 | `test-worker-message-type-unknown.js` | ❌ assertion | AssertionError [==]: Expected error not found in: (zun-node) internal/test/binding: These APIs are for interna |
-| `test-worker-messageport-hasref.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: undefined is not a function |
+| `test-worker-messageport-hasref.js` | ✅ pass | |
 | `test-worker-messaging-errors-handler.js` | ✅ pass | |
 | `test-worker-messaging-errors-invalid.js` | ✅ pass | |
 | `test-worker-messaging-errors-timeout.js` | ✅ pass | |
 | `test-worker-messaging.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-worker-mjs-workerdata.js` | ❌ parse | ReferenceError: parentPort is not defined |
-| `test-worker-name.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: skipIfInspectorDisabled is not a function |
+| `test-worker-mjs-workerdata.js` | ✅ pass | |
+| `test-worker-name.js` | ✅ pass | |
 | `test-worker-nearheaplimit-deadlock.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-worker-nested-on-process-exit.js` | ✅ pass | |
 | `test-worker-nested-uncaught.js` | ✅ pass | |
@@ -122,16 +122,16 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-worker-relative-path-double-dot.js` | ✅ pass | |
 | `test-worker-relative-path.js` | ✅ pass | |
 | `test-worker-resource-limits.js` | ❌ timeout | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-worker-safe-getters.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-worker-safe-getters.js` | ✅ pass | |
 | `test-worker-sharedarraybuffer-from-worker-thread.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-worker-stack-overflow-stack-size.js` | ❌ assertion | AssertionError [==]: w1stack = 0, w2stack = 0 are too far apart |
 | `test-worker-stack-overflow.js` | ✅ pass | |
 | `test-worker-stdio-flush-inflight.js` | ✅ pass | |
 | `test-worker-stdio-flush.js` | ✅ pass | |
 | `test-worker-stdio-from-preload-module.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_WORKER_INVALID_EXEC_ARGV: Initiated Worker with invalid execArgv  |
-| `test-worker-stdio.js` | ❌ type error | bundles/test-worker-stdio.ts:38918:10: error: [SEM0001] no field or setter 'chunks' on this type |
-| `test-worker-syntax-error-file.js` | ❌ parse | C:\Users\<user>\AppData\Local\Temp\zun-node-run-cache\ec20c1f8288a6942.ts: error: parse error: "Expected a sem |
-| `test-worker-syntax-error.js` | ❌ parse | C:\Users\<user>\AppData\Local\Temp\zun-node-run-cache\1cc529473b8bdf71.ts: error: parse error: "Expected a sem |
+| `test-worker-stdio.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of null (reading 'on') |
+| `test-worker-syntax-error-file.js` | ❌ parse | C:\Users\<user>\AppData\Local\Temp\zun-node-run-cache\e1253854c63cf5f1.ts: error: parse error: "Expected a sem |
+| `test-worker-syntax-error.js` | ❌ parse | C:\Users\<user>\AppData\Local\Temp\zun-node-run-cache\35c0479a2dfdc6e3.ts: error: parse error: "Expected a sem |
 | `test-worker-terminate-http2-respond-with-file.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-terminate-http2-respond-with-file.js: |
 | `test-worker-terminate-microtask-loop.js` | ❌ timeout | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-worker-terminate-nested.js` | ✅ pass | |
@@ -140,17 +140,17 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-worker-terminate-source-map.js` | ✅ pass | |
 | `test-worker-terminate-timers.js` | ❌ timeout | Mismatched function call: <anonymous> called 0 times, expected at least 1 |
 | `test-worker-terminate-unrefed.js` | ✅ pass | |
-| `test-worker-thread-name.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-worker-thread-name.js` | ✅ pass | |
 | `test-worker-track-unmanaged-fds.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-worker-track-unmanaged-fds.js: |
 | `test-worker-type-check.js` | ✅ pass | |
 | `test-worker-uncaught-exception-async.js` | ✅ pass | |
 | `test-worker-uncaught-exception.js` | ✅ pass | |
 | `test-worker-unref-from-message-during-exit.js` | ✅ pass | |
-| `test-worker-unsupported-path.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (TypeError). |
-| `test-worker-unsupported-things.js` | ❌ assertion | AssertionError [throws]: Missing expected exception. |
+| `test-worker-unsupported-path.js` | ✅ pass | |
+| `test-worker-unsupported-things.js` | ✅ pass | |
 | `test-worker-vm-context-terminate.js` | ❌ parse | Mismatched function call: function should not have been called |
 | `test-worker-voluntarily-exit-followed-by-addition.js` | ✅ pass | |
 | `test-worker-voluntarily-exit-followed-by-throw.js` | ✅ pass | |
-| `test-worker-workerdata-messageport.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-worker-workerdata-messageport.js` | ❌ parse | C:\Users\<user>\AppData\Local\Temp\zun-node-run-cache\d0ea3b34f1fd0c69.ts: error: parse error: "Expected '(' b |
 | `test-worker-workerdata-sharedarraybuffer.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-worker.js` | ✅ pass | |
