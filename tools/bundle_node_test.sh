@@ -175,6 +175,7 @@ esac
 # list `NODE_FIXTURES.txt` downloads next to the test), spliced in the same way:
 # it is plain code over `crypto`/`net`/`assert`, so no Zun port is needed.
 JS_FIXTURE_DIR="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
+PRE_SPLICE_SRC="$SRC"
 if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')\|require('\./test-[A-Za-z0-9._-]*\.js')" "$SRC" 2>/dev/null; then
   FIX_SRC="$(mktemp)"
   FIXTURE_DIR="$JS_FIXTURE_DIR" TEST_DIR="$(cd "$SRC_DIR" && pwd)" perl -0pe '
@@ -196,7 +197,10 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')\|requi
       # `exports.connect = function connect(options, callback)`, so the
       # reassigned parameter becomes a `let` local, which captures correctly.
       $text =~ s#function (\w+)\(options, callback\) \{\s*callback = #function $1(options, __callback0) \{\n  let callback = __callback0;\n  callback = #g;
-      return "((function (): any { const module: any = { exports: {} }; const exports: any = module.exports;\n" . $text . "\nreturn module.exports; })())";
+      # The fixture text stays at column 0 (the require rewrites are anchored
+      # there); its returns do not count as top-level returns of the test,
+      # because that scan reads PRE_SPLICE_SRC, the source before this pass.
+      return "((function (): any {\nconst module: any = { exports: {} }; const exports: any = module.exports;\n" . $text . "\nreturn module.exports;\n})())";
     }
     # `require(\x27./test-tls-client-reject.js\x27)`: a sibling test, run here
     # under the defaults its caller set (the `-12` variants). First, so the
@@ -934,8 +938,11 @@ function indent(s) { match(s, /^[ ]*/); return RLENGTH }
   }
 }
 '
-if grep -Eq '^[[:space:]]{0,3}return[[:space:]]*;' "$SRC" \
-   || [ -n "$(awk "$TOPLEVEL_RETURN_AWK" "$SRC")" ]; then
+# The scan reads the source from before code fixtures were spliced in: their
+# `return`s sit at column 0 inside an IIFE, which the indentation-based scan
+# would take for top-level returns of the test.
+if grep -Eq '^[[:space:]]{0,3}return[[:space:]]*;' "$PRE_SPLICE_SRC" \
+   || [ -n "$(awk "$TOPLEVEL_RETURN_AWK" "$PRE_SPLICE_SRC")" ]; then
   WRAP_BODY=1
 else
   WRAP_BODY=0

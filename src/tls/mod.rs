@@ -723,13 +723,17 @@ fn error_pair(error: &rustls::Error) -> (String, String) {
                 A::NoApplicationProtocol => ("tlsv1 alert no application protocol", 0x478),
                 A::CertificateRequired => ("tlsv13 alert certificate required", 0x474),
                 A::DecryptError => ("tlsv1 alert decrypt error", 0x433),
+                A::RecordOverflow => ("tlsv1 alert record overflow", 0x3FE),
                 _ => ("tlsv1 alert internal error", 0x438),
             };
             alert(name, num)
         }
         rustls::Error::NoApplicationProtocol => alert("no application protocol", 0x0EB),
         rustls::Error::PeerIncompatible(_) => alert("no shared cipher", 0x0C1),
-        rustls::Error::InvalidMessage(_) => alert("wrong version number", 0x10B),
+        // A record header that is not TLS (an HTTP reply, junk): OpenSSL 3.2+
+        // -- the version the corpus is told it runs against -- reports
+        // "packet length too long" where 3.0 said "wrong version number".
+        rustls::Error::InvalidMessage(_) => alert("packet length too long", 0x0C6),
         rustls::Error::General(m) if m.contains("no server certificate") => alert("no shared cipher", 0x0C1),
         other => {
             let text = other.to_string();

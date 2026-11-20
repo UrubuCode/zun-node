@@ -637,7 +637,13 @@ function __tlsCheckServerIdentity(hostname: any, cert: any): any {
   if (altNames !== undefined && altNames !== null && altNames !== "") {
     for (const name of __tlsSplitAltNames(String(altNames))) {
       if (name.startsWith("DNS:")) dnsNames.push(name.slice(4));
-      else if (name.startsWith("IP Address:")) ips.push(__tlsCanonicalIP(name.slice(11)));
+      else if (name.startsWith("IP Address:")) {
+        // Node pushes `canonicalizeIP(...)`, which is undefined for a value
+        // that is not an address (`8.8.8.0/24`), so the reason lists nothing
+        // for it.
+        const ip: string = name.slice(11);
+        ips.push(__netIsIP(ip) !== 0 ? __tlsCanonicalIP(ip) : "");
+      }
     }
   }
   let valid = false;
@@ -924,6 +930,15 @@ class TLSSocket extends Socket {
 
   disableRenegotiation(): void {}
 
+  // A TLSSocket has no handle of its own (net's getter answers `undefined`
+  // without one): while the session is live, `bufferSize` is the plaintext
+  // still queued on the writable side.
+  get bufferSize(): any {
+    const st: any = this._tlsState;
+    if (st === undefined || st === null || Number(st.handle) === 0 || this.destroyed === true) return undefined;
+    return Number(this.writableLength);
+  }
+
   // `lib/_tls_wrap.js`: drop the TLS session but leave the socket alone.
   // Calling it twice, or before the session exists, is harmless.
   _destroySSL(): void {
@@ -974,7 +989,12 @@ function __tlsStart(self: any): void {
       }
       // An `SNICallback` is asynchronous: the session stops after the
       // ClientHello (`H` in the poll record) until the callback answers.
-      if (typeof server._tlsServerState.options.SNICallback === "function") extra.push(["lazy", "1"]);
+      // An `addContext` context is picked there too, so the whole context
+      // (its `ca` for client certificates included) applies, not only its
+      // certificate and key.
+      if (typeof server._tlsServerState.options.SNICallback === "function" || Number(server._tlsServerState.contexts.length) > 0) {
+        extra.push(["lazy", "1"]);
+      }
     }
   } else {
     const name: any = opts.servername;
@@ -1005,16 +1025,52 @@ function __tlsSessionExtras(self: any): any[] {
   return extra;
 }
 
+// `Server.prototype._getServerData` / `SNICallback` default: the most
+// recently added context whose name matches, where `*` stands for one label
+// (`*.example.com` matches `a.example.com`, not `example.com`).
+function __tlsFindContext(serverState: any, name: string): any {
+  if (name === "") return null;
+  const contexts: any[] = serverState.contexts;
+  const host: string = name.toLowerCase();
+  for (let i = Number(contexts.length) - 1; i >= 0; i--) {
+    const pattern: string = String(contexts[i].name).toLowerCase();
+    const want: string[] = pattern.split(".");
+    const have: string[] = host.split(".");
+    if (Number(want.length) !== Number(have.length)) continue;
+    let ok = true;
+    for (let j = 0; j < Number(want.length); j++) {
+      if (want[j] !== "*" && want[j] !== have[j]) {
+        ok = false;
+        break;
+      }
+      if (want[j] === "*" && have[j] === "") {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return contexts[i].ctx;
+  }
+  return null;
+}
+
 // The ClientHello of a lazy server session is in: ask `SNICallback` for the
 // context, then let the handshake continue with it.
 function __tlsOnHello(self: any, name: string): void {
   const st: any = self._tlsState;
   if (st.helloSeen === true) return;
   st.helloSeen = true;
+  // The name the client asked for is known from the ClientHello on, so a
+  // failing SNICallback's `tlsClientError` already sees it.
+  if (name !== "") self.servername = name;
   const server: any = self._tlsOptions.server;
-  const cb: any = server === undefined || server === null ? undefined : server._tlsServerState.options.SNICallback;
+  // `options.server` may be a plain `net.Server` (a TLSSocket wrapped by
+  // hand), which has no TLS server state; the socket options' SNICallback
+  // applies then.
+  const serverState: any = server === undefined || server === null ? undefined : server._tlsServerState;
+  const cb: any = serverState === undefined || serverState === null ? self._tlsOptions.SNICallback : serverState.options.SNICallback;
   if (name === "" || typeof cb !== "function") {
-    __tlsAcceptWith(self, st.ctx);
+    const found: any = serverState === undefined || serverState === null ? null : __tlsFindContext(serverState, name);
+    __tlsAcceptWith(self, found === null ? st.ctx : found);
     return;
   }
   let answered = false;
@@ -1431,7 +1487,12 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
   }
   options.isServer = false;
   if (options.secureContext === undefined || options.secureContext === null) {
-    options.secureContext = __tlsCreateSecureContext(options);
+    // Through the module's own (patchable) `createSecureContext`, with the
+    // default cipher list filled in, as `lib/_tls_wrap.js` does.
+    const ctxOptions: any = {};
+    for (const key of Object.keys(options)) ctxOptions[key] = options[key];
+    if (ctxOptions.ciphers === undefined || ctxOptions.ciphers === null) ctxOptions.ciphers = __node_tls.DEFAULT_CIPHERS;
+    options.secureContext = __node_tls.createSecureContext(ctxOptions);
   }
   const given: any = options.socket;
   const tlssock: any = new TLSSocket(given === undefined || given === null ? undefined : given, options);
