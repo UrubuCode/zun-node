@@ -508,6 +508,13 @@ function __cpInputToBase64(input: any, encoding: any): string {
   }
   if (typeof input === "object") {
     const maybe: any = input;
+    // Any ArrayBufferView that is not a Buffer (Int8Array, Float64Array,
+    // DataView, ...) is read as its bytes, as Node's `getValidStdio` does.
+    if (!Buffer.isBuffer(maybe) && ArrayBuffer.isView(maybe)) {
+      const view: any = maybe;
+      const bytes: Buffer = Buffer.from(view.buffer, Number(view.byteOffset), Number(view.byteLength));
+      return bytes.toString("base64");
+    }
     if (typeof maybe.toString === "function" || maybe.length !== undefined) {
       const bytes: Buffer = maybe;
       return bytes.toString("base64");

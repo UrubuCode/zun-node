@@ -417,11 +417,22 @@ fn push_args(command: &mut Command, request: &Request) {
 fn apply_platform_options(command: &mut Command, request: &Request) {
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        let mut flags: u32 = 0;
         if request.windows_hide {
-            use std::os::windows::process::CommandExt;
             // CREATE_NO_WINDOW, which is what libuv sets for
             // UV_PROCESS_WINDOWS_HIDE_CONSOLE.
-            command.creation_flags(0x0800_0000);
+            flags |= 0x0800_0000;
+        }
+        if request.detached {
+            // CREATE_BREAKAWAY_FROM_JOB, so a detached child outlives a job
+            // that kills its members on close (the re-execution launcher's,
+            // src/bin/zun-node-run.rs). `spawn_command` retries without it
+            // where a job refuses breakaway.
+            flags |= BREAKAWAY_FROM_JOB;
+        }
+        if flags != 0 {
+            command.creation_flags(flags);
         }
     }
     #[cfg(unix)]
@@ -497,6 +508,32 @@ pub(super) fn build_command(request: &Request) -> Command {
     command
 }
 
+/// `CREATE_BREAKAWAY_FROM_JOB` (see `apply_platform_options`).
+#[cfg(windows)]
+const BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+
+/// `command.spawn()`, except that a detached spawn a job refuses to let break
+/// away (`ERROR_ACCESS_DENIED`) is retried inside the job.
+pub(super) fn spawn_command(
+    command: &mut Command,
+    request: &Request,
+) -> std::io::Result<std::process::Child> {
+    let first = command.spawn();
+    #[cfg(windows)]
+    if request.detached {
+        if let Err(err) = &first {
+            if err.raw_os_error() == Some(5) {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(if request.windows_hide { 0x0800_0000 } else { 0 });
+                return command.spawn();
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = request;
+    first
+}
+
 /// The name of the signal a child died on, where the platform reports one.
 pub(super) fn exit_signal(status: &std::process::ExitStatus) -> Option<String> {
     unix_signal(status).map(signal_name)
@@ -513,7 +550,7 @@ fn run(request: &Request) -> Reply {
     command.stdout(request.stdout.stdio());
     command.stderr(request.stderr.stdio());
 
-    let mut child = match command.spawn() {
+    let mut child = match spawn_command(&mut command, request) {
         Ok(child) => child,
         Err(err) => {
             reply.error = Some(uv_error(spawn_error_code(&err)));
