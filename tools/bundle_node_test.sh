@@ -267,6 +267,7 @@ test __node_test test
 test/reporters __node_test_reporters -
 internal/test_runner/utils __node_internal_test_runner_utils -
 internal/timers __node_internal_timers -
+internal/linkedlist __node_internal_linkedlist -
 v8 __node_v8 Serializer,Deserializer,DefaultSerializer,DefaultDeserializer,GCProfiler
 tty __node_tty ReadStream,WriteStream
 internal/tty __node_internal_tty -
@@ -523,6 +524,7 @@ internal/util/inspect src/readline/readline.ts
 [.][.]/common/arraystream src/stream/stream.ts
 [.][.]/common/arraystream tools/harness/arraystream.ts
 [.][.]/common/countdown tools/harness/countdown.ts
+internal/linkedlist tools/harness/linkedlist.ts
 tty src/buffer/buffer.ts
 tty src/string_decoder/string_decoder.ts
 tty src/stream/stream.ts
