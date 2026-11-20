@@ -1293,6 +1293,9 @@ function __wtResolveTransferList(options: any): any[] {
 function ERR_INVALID_ARG_TYPE_MESSAGE(message: string): any {
   const error: any = new TypeError(message);
   error.code = "ERR_INVALID_ARG_TYPE";
+  // `new TypeError().constructor` is not the global `TypeError` in this
+  // engine (zun#140); a non-enumerable own property restores the identity.
+  Object.defineProperty(error, "constructor", { value: TypeError, enumerable: false, writable: true, configurable: true });
   return error;
 }
 
@@ -1528,8 +1531,10 @@ class BroadcastChannel extends EventTarget {
     __wtBroadcastList(this.__wtName).push(this);
   }
 
-  get name(): string {
-    return this.__wtName;
+  get name(): any {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
+    return self.__wtName;
   }
 
   addEventListener(type: any, listener: any, options: any = null): void {
@@ -1588,6 +1593,8 @@ class BroadcastChannel extends EventTarget {
 
   // A rest parameter for the reason `MessagePort.prototype.postMessage` gives.
   postMessage(...rest: any[]): void {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     if (this.__wtOpen !== true) {
       throw __wtDomError("BroadcastChannel is closed.", "InvalidStateError");
     }
@@ -1599,6 +1606,8 @@ class BroadcastChannel extends EventTarget {
   }
 
   close(): void {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     if (this.__wtOpen !== true) return;
     this.__wtOpen = false;
     this.__wtQueue = [];
@@ -1611,13 +1620,26 @@ class BroadcastChannel extends EventTarget {
   }
 
   ref(): any {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     this.__wtRefed = true;
     return this;
   }
 
   unref(): any {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     this.__wtRefed = false;
     return this;
+  }
+}
+
+// `isBroadcastChannel(this)` in lib/internal/worker/io.js. The test is the
+// instance's own declared name field, which the prototype object and a plain
+// receiver do not carry.
+function __wtCheckBroadcastThis(self: any): void {
+  if (self === null || self === undefined || typeof self !== "object" || typeof self.__wtName !== "string") {
+    throw new NodeTypeError("ERR_INVALID_THIS", 'Value of "this" must be of type BroadcastChannel');
   }
 }
 
@@ -2958,6 +2980,40 @@ class __WtWorkerHandle {
 
 // ---- the worker side -------------------------------------------------------
 
+// `lib/internal/bootstrap/switches/is_not_main_thread.js` and
+// `lib/internal/worker` wiring: the process-wide operations a worker may not
+// perform are replaced by stubs marked `disabled` that throw
+// `ERR_WORKER_UNSUPPORTED_OPERATION`, `process.channel`/`connected` throw on
+// read, and the main-thread-only debug hooks are absent.
+function __wtDisableWorkerProcessApis(): void {
+  const proc: any = process;
+  const names: string[] = ["abort", "chdir", "send", "disconnect"];
+  if (process.platform !== "win32") {
+    for (const extra of ["setuid", "seteuid", "setgid", "setegid", "setgroups", "initgroups"]) names.push(extra);
+  }
+  for (const name of names) {
+    const label: string = "process." + name + "()";
+    const stub: any = (): void => {
+      throw new ERR_WORKER_UNSUPPORTED_OPERATION(label);
+    };
+    stub.disabled = true;
+    proc[name] = stub;
+  }
+  for (const name of ["channel", "connected"]) {
+    const label: string = "process." + name;
+    Object.defineProperty(proc, name, {
+      configurable: true,
+      enumerable: false,
+      get(): any {
+        throw new ERR_WORKER_UNSUPPORTED_OPERATION(label);
+      },
+    });
+  }
+  for (const name of ["_startProfilerIdleNotifier", "_stopProfilerIdleNotifier", "_debugProcess", "_debugPause", "_debugEnd"]) {
+    delete proc[name];
+  }
+}
+
 function __wtBootWorker(module: any): void {
   const raw: any = process.env["ZUN_NODE_WORKER"];
   if (raw === undefined || raw === null || raw === "") return;
@@ -2976,6 +3032,7 @@ function __wtBootWorker(module: any): void {
 
   module.isMainThread = false;
   __processState.isWorker = true;
+  __wtDisableWorkerProcessApis();
   module.threadId = Number(boot.threadId);
   module.threadName = String(boot.name);
   module.parentPort = port;
