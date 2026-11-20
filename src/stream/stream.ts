@@ -423,6 +423,12 @@ function __sJoinChunks(list: any[]): any {
 // Validators (`lib/internal/validators.js`)
 // ---------------------------------------------------------------------------
 
+// `Buffer.isEncoding`. `__bufNormalizeEncoding` answers `""` (not `undefined`)
+// for a name it does not know, and `"utf8"` for `undefined`.
+function __sIsEncoding(value: any): boolean {
+  return typeof value === "string" && value !== "" && __bufNormalizeEncoding(value) !== "";
+}
+
 function __sValidateFunction(value: any, name: string): void {
   if (!__sIsFn(value)) throw new ERR_INVALID_ARG_TYPE(name, "function", value);
 }
@@ -622,7 +628,7 @@ function __sNewReadableState(options: any, stream: any, isDuplex: boolean): any 
     defaultEncoding === "utf-8"
   ) {
     state.defaultEncoding = "utf8";
-  } else if (__bufNormalizeEncoding(defaultEncoding) !== undefined) {
+  } else if (__sIsEncoding(defaultEncoding)) {
     state.defaultEncoding = defaultEncoding;
   } else {
     throw new ERR_UNKNOWN_ENCODING(defaultEncoding);
@@ -704,7 +710,7 @@ function __sNewWritableState(options: any, stream: any, isDuplex: boolean): any 
     defaultEncoding === "utf-8"
   ) {
     state.defaultEncoding = "utf8";
-  } else if (__bufNormalizeEncoding(defaultEncoding) !== undefined) {
+  } else if (__sIsEncoding(defaultEncoding)) {
     state.defaultEncoding = defaultEncoding;
   } else {
     throw new ERR_UNKNOWN_ENCODING(defaultEncoding);
@@ -2792,7 +2798,7 @@ function __sWriteImpl(stream: any, chunk: any, encoding: any, cb: any): any {
   if (state.objectMode !== true) {
     if (enc === undefined || enc === null || enc === "") {
       enc = state.defaultEncoding;
-    } else if (enc !== "buffer" && __bufNormalizeEncoding(enc) === undefined) {
+    } else if (enc !== "buffer" && !__sIsEncoding(enc)) {
       throw new ERR_UNKNOWN_ENCODING(enc);
     }
     if (typeof value === "string") {
@@ -3411,7 +3417,7 @@ class Writable extends Stream {
   setDefaultEncoding(encoding: any): any {
     let enc: any = encoding;
     if (typeof enc === "string") enc = enc.toLowerCase();
-    if (__bufNormalizeEncoding(enc) === undefined) throw new ERR_UNKNOWN_ENCODING(encoding);
+    if (!__sIsEncoding(enc)) throw new ERR_UNKNOWN_ENCODING(encoding);
     this._writableState.defaultEncoding = enc;
     return this;
   }
@@ -3622,7 +3628,7 @@ class Duplex extends Readable {
   setDefaultEncoding(encoding: any): any {
     let enc: any = encoding;
     if (typeof enc === "string") enc = enc.toLowerCase();
-    if (__bufNormalizeEncoding(enc) === undefined) throw new ERR_UNKNOWN_ENCODING(encoding);
+    if (!__sIsEncoding(enc)) throw new ERR_UNKNOWN_ENCODING(encoding);
     this._writableState.defaultEncoding = enc;
     return this;
   }
@@ -5079,8 +5085,12 @@ function __sOpValidateCount(number: any, options: any): void {
   __sToIntegerOrInfinity(number);
 }
 
+// `map` in `lib/internal/streams/operators.js`, transcribed: a pump feeds up
+// to `concurrency` calls of `fn` into a queue of promises (bounded by
+// `highWaterMark + concurrency`), and the consumer yields them in queue
+// order. `filter` and `forEach` are `map` over a wrapper, as in Node.
 async function* __sOpMap(stream: any, fn: any, options?: any): any {
-  __sOpValidate(fn, options);
+  __sOpValidateMap(fn, options);
   let concurrency = 1;
   if (__sIsObj(options) && options.concurrency !== undefined && options.concurrency !== null) {
     concurrency = Math.floor(Number(options.concurrency));
@@ -5089,26 +5099,103 @@ async function* __sOpMap(stream: any, fn: any, options?: any): any {
   if (__sIsObj(options) && options.highWaterMark !== undefined && options.highWaterMark !== null) {
     highWaterMark = Math.floor(Number(options.highWaterMark));
   }
-  __sValidateInteger(concurrency, "options.concurrency", 1);
-  __sValidateInteger(highWaterMark, "options.highWaterMark", 0);
+  highWaterMark = highWaterMark + concurrency;
 
-  const signalOpt: any = { signal: __sOpSignalOf(options) };
-  for await (const value of __sStreamAsyncIterator(stream, undefined)) {
-    if (__sOpAborted(options)) throw new AbortError();
-    const mapped: any = await __sInvoke(fn, [value, signalOpt]);
-    if (mapped === __S_EMPTY) continue;
-    yield mapped;
+  let signal: any = __sOpSignalOf(options);
+  if (signal === undefined || signal === null) signal = new AbortController().signal;
+  const signalOpt: any = { signal: signal };
+  const h: any = { queue: [], next: null, resume: null, done: false, cnt: 0 };
+
+  const maybeResume: any = function (): void {
+    if (h.resume !== null && !h.done && Number(h.cnt) < concurrency && Number(h.queue.length) < highWaterMark) {
+      const resume: any = h.resume;
+      h.resume = null;
+      __sInvoke(resume, []);
+    }
+  };
+  const afterItemProcessed: any = function (): void {
+    h.cnt = Number(h.cnt) - 1;
+    __sInvoke(maybeResume, []);
+  };
+  const onCatch: any = function (): void {
+    h.done = true;
+    __sInvoke(afterItemProcessed, []);
+  };
+  const wakeNext: any = function (): void {
+    if (h.next !== null) {
+      const next: any = h.next;
+      h.next = null;
+      __sInvoke(next, []);
+    }
+  };
+
+  const pump: any = async function (): Promise<void> {
+    try {
+      for await (const value of __sStreamAsyncIterator(stream, undefined)) {
+        if (h.done) return;
+        if (signal.aborted === true) throw new AbortError();
+        let val: any;
+        try {
+          const produced: any = __sInvoke(fn, [value, signalOpt]);
+          if (produced === __S_EMPTY) continue;
+          val = Promise.resolve(produced);
+        } catch (err: any) {
+          val = Promise.reject(err);
+        }
+        h.cnt = Number(h.cnt) + 1;
+        val.then(afterItemProcessed, onCatch);
+        h.queue.push(val);
+        __sInvoke(wakeNext, []);
+        if (!h.done && (Number(h.queue.length) >= highWaterMark || Number(h.cnt) >= concurrency)) {
+          await new Promise(function (resolve: any): void {
+            h.resume = resolve;
+          });
+        }
+      }
+      h.queue.push(__S_EOF);
+    } catch (err: any) {
+      const val: any = Promise.reject(err);
+      val.then(afterItemProcessed, onCatch);
+      h.queue.push(val);
+    } finally {
+      h.done = true;
+      __sInvoke(wakeNext, []);
+    }
+  };
+
+  __sInvoke(pump, []);
+
+  try {
+    while (true) {
+      while (Number(h.queue.length) > 0) {
+        const val: any = await h.queue[0];
+        if (val === __S_EOF) return;
+        if (signal.aborted === true) throw new AbortError();
+        if (val !== __S_EMPTY) yield val;
+        h.queue.shift();
+        __sInvoke(maybeResume, []);
+      }
+      await new Promise(function (resolve: any): void {
+        h.next = resolve;
+      });
+    }
+  } finally {
+    h.done = true;
+    if (h.resume !== null) {
+      const resume: any = h.resume;
+      h.resume = null;
+      __sInvoke(resume, []);
+    }
   }
 }
 
 async function* __sOpFilter(stream: any, fn: any, options?: any): any {
   __sOpValidate(fn, options);
-  const signalOpt: any = { signal: __sOpSignalOf(options) };
-  for await (const value of __sStreamAsyncIterator(stream, undefined)) {
-    if (__sOpAborted(options)) throw new AbortError();
-    const keep: any = await __sInvoke(fn, [value, signalOpt]);
-    if (keep) yield value;
-  }
+  const filterFn: any = async function (value: any, opts: any): Promise<any> {
+    const keep: any = await __sInvoke(fn, [value, opts]);
+    return keep ? value : __S_EMPTY;
+  };
+  for await (const value of __sOpMap(stream, filterFn, options)) yield value;
 }
 
 async function* __sOpFlatMap(stream: any, fn: any, options?: any): any {
@@ -5162,10 +5249,12 @@ async function* __sOpTake(stream: any, number: any, options?: any): any {
 
 async function __sOpForEach(stream: any, fn: any, options?: any): Promise<any> {
   __sOpValidate(fn, options);
-  const signalOpt: any = { signal: __sOpSignalOf(options) };
-  for await (const value of __sStreamAsyncIterator(stream, undefined)) {
-    if (__sOpAborted(options)) throw new AbortError();
-    await __sInvoke(fn, [value, signalOpt]);
+  const forEachFn: any = async function (value: any, opts: any): Promise<any> {
+    await __sInvoke(fn, [value, opts]);
+    return __S_EMPTY;
+  };
+  for await (const unused of __sOpMap(stream, forEachFn, options)) {
+    // `forEachFn` always answers the empty marker, so nothing is yielded.
   }
   return undefined;
 }
