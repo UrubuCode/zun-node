@@ -1277,9 +1277,15 @@ class OutgoingMessage extends Writable {
       throw new ERR_INVALID_ARG_TYPE("headers", ["Headers", "Map"], headers);
     }
     const pairs: any[] = [];
-    headers.forEach(function (value: any, key: any): void {
-      pairs.push([key, value]);
-    });
+    if (isMap) {
+      headers.forEach(function (value: any, key: any): void {
+        pairs.push([key, value]);
+      });
+    } else {
+      // Node walks a Headers with `for...of`; its `forEach` loses the
+      // callback's closure in this engine.
+      for (const entry of headers) pairs.push([entry[0], entry[1]]);
+    }
     // Node: `set-cookie` values from a Headers object are kept apart.
     const cookies: any[] = [];
     for (const pair of pairs) {
@@ -2045,6 +2051,17 @@ class __HttpServer extends Server {
       throw new ERR_INVALID_ARG_TYPE("options.insecureHTTPParser", "boolean", opts.insecureHTTPParser);
     }
     const self: any = this;
+    // `Server.prototype[SymbolAsyncDispose]`: a promisified `close()`. An own
+    // property, as in dgram, because a class computed key must be a literal
+    // well-known symbol the checker recognises (zun#31).
+    (this as any)[Symbol.asyncDispose] = function (): any {
+      return new Promise((resolve: any, reject: any) => {
+        self.close(function (err: any): void {
+          if (err !== undefined && err !== null) reject(err);
+          else resolve(undefined);
+        });
+      });
+    };
     this.on("connection", function (socket: any): void {
       __httpServerAttach(self, socket);
     });
