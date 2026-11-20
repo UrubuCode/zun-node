@@ -1229,6 +1229,13 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
     printf '%s\n' "s#__zunPerformance\.markResourceTiming(\(.*\), *\.\.\.\([A-Za-z_\$][A-Za-z0-9_\$]*\))#__zunPerformanceMarkResourceTiming([\1].concat(\2))#g"
   fi
 
+  # V8's natives syntax (`--allow-natives-syntax`): a test such as
+  # `test-perf-hooks-histogram-fast-calls.js` primes the optimizer with
+  # `eval('%OptimizeFunctionOnNextCall(f)')`. Those intrinsics only steer V8's
+  # tiering and have no observable result, and the engine rejects `eval` of a
+  # string outright, so a whole-statement `eval('%Name(...)')` is dropped.
+  printf '%s\n' "s#^\([[:space:]]*\)eval(['\"]%[A-Za-z]*([^)]*)['\"]);#\1/* V8 natives syntax dropped */;#"
+
   # `crypto` as a *receiver* becomes `__zunCrypto`, for the same reason and by
   # the same rules as `console` and `performance` above: the engine's prelude
   # has a `crypto` of its own (`crates/zun_prelude/builtin/crypto.zun`, the

@@ -72,6 +72,12 @@ const __node_internal_test_binding: any = {
       if (udpWrap !== undefined && udpWrap !== null) return udpWrap;
     }
     if (name === "timers") return __harnessTimersBinding;
+    // `internalBinding('performance')` — `test-performanceobserver.js` reads
+    // `observerCounts`, which src/perf_hooks/perf_hooks.ts publishes.
+    if (name === "performance") {
+      const perfBinding: any = (globalThis as any).__zunPerfBinding;
+      if (perfBinding !== undefined && perfBinding !== null) return perfBinding;
+    }
     throw new Error("internalBinding: " + String(name) + " is not served by the harness");
   },
   primordials: {},

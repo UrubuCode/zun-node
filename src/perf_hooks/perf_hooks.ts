@@ -87,15 +87,13 @@
 //   `figures` has nothing to do in an exact histogram and is kept only as the
 //   validated option it is.
 //
-// * **`timerify` has no constructor path.** Node's wrapper branches on
-//   `new.target` and calls `ReflectConstruct` for `new timerified(...)`. This
-//   engine has no function-constructor model (zun#25): `new f()` over a plain
-//   function throws "value is not a constructor" before any wrapper can see
-//   it, and `fn.name` / `fn.length` read back `""` / `0` through a parameter
-//   (zun#17/#19), so the wrapper cannot carry Node's `timerified <name>` name
-//   either. The call path, the histogram recording and the promise path are
-//   all here; the three assertions that need the other half are the blocker
-//   named in ../../test/perf_hooks/README.md.
+// * **`timerify`'s constructor path is detected by the receiver.** Node's
+//   wrapper branches on `new.target`, which reads `undefined` here (zun#131),
+//   so `this instanceof timerified` stands in for it, and the construct goes
+//   through `__perfConstruct` (see there for zun#181). The wrapper's `name`
+//   and `length` are defined as Node's, but they are only as good as the
+//   wrapped function's: `fn.name` is often `""` (zun#123) and `length` counts
+//   defaulted parameters (zun#95).
 //
 // * **`monitorEventLoopDelay` samples with a timer.** Node's ELD histogram is
 //   a libuv check/prepare pair inside the loop. The VM owns the loop and
@@ -207,6 +205,27 @@ const __perfEpoch: any = {
   nanos: __perfNanos(),
   origin: Number(Date.now()),
 };
+
+// A `Worker` is a child Zun process here, but Node's worker shares the
+// process' `timeOrigin`. `src/worker_threads/worker_threads.ts` forwards the
+// parent's origin as `ZUN_NODE_TIME_ORIGIN` (read off `globalThis`, so the two
+// modules do not have to be bundled together); the worker adopts it and clears
+// it so that nothing the worker spawns inherits it.
+{
+  const inherited: any = process.env["ZUN_NODE_TIME_ORIGIN"];
+  if (typeof inherited === "string" && inherited !== "") {
+    const origin: number = Number(inherited);
+    if (!Number.isNaN(origin)) {
+      // Keep `now()` consistent with the adopted origin: the worker started
+      // `Date.now() - origin` milliseconds after it.
+      __perfEpoch.nanos = Number(__perfEpoch.nanos) - (Number(__perfEpoch.origin) - origin) * 1000000;
+      __perfEpoch.origin = origin;
+    }
+    process.env["ZUN_NODE_TIME_ORIGIN"] = "";
+  }
+  const registry: any = globalThis;
+  registry.__zunTimeOrigin = Number(__perfEpoch.origin);
+}
 
 // `performance.now()`: milliseconds since `timeOrigin`.
 function __perfNow(): number {
@@ -862,12 +881,46 @@ function __perfObserverObserve(id: any, options: any): void {
     if (!__perfListHas(__perfObservers.connected, state.self)) {
       __perfObservers.connected.push(state.self);
     }
+    __perfRecountObservers();
   } else {
     __perfObserverDisconnect(id);
   }
 }
 
+// Node's `internalBinding('performance').observerCounts`: how many connected
+// observers watch each native entry type, indexed by
+// `NODE_PERFORMANCE_ENTRY_TYPE_*` (gc, http2, http, net, dns). Recomputed on
+// every observe/disconnect; `tools/harness/binding.ts` serves it through
+// `globalThis.__zunPerfBinding`, so the harness compiles without this module.
+const __perfObserverCounts: any = [0, 0, 0, 0, 0];
+const __PERF_NATIVE_ENTRY_TYPES: string[] = ["gc", "http2", "http", "net", "dns"];
+
+function __perfRecountObservers(): void {
+  let idx = 0;
+  while (idx < 5) {
+    let count = 0;
+    for (const observer of __perfObservers.connected) {
+      const state: any = __perfObserverStates.get(observer.__obsId);
+      if (state !== undefined && __perfListHas(state.entryTypes, __PERF_NATIVE_ENTRY_TYPES[idx])) {
+        count = count + 1;
+      }
+    }
+    __perfObserverCounts[idx] = count;
+    idx = idx + 1;
+  }
+}
+
+{
+  const registry: any = globalThis;
+  registry.__zunPerfBinding = { observerCounts: __perfObserverCounts };
+}
+
 function __perfObserverDisconnect(id: any): void {
+  __perfObserverDisconnectState(id);
+  __perfRecountObservers();
+}
+
+function __perfObserverDisconnectState(id: any): void {
   const state: any = __perfObserverStates.get(id);
   if (state === undefined) return;
   __perfObservers.connected = __perfListRemove(__perfObservers.connected, state.self);
@@ -909,14 +962,18 @@ function __perfEnqueue(entry: any): void {
 // ---------------------------------------------------------------------------
 
 // Node's `PerformanceNodeTiming` reports six process milestones the VM does not
-// publish. Four of them are reported as the earliest instant this library can
-// observe — 0, the clock's own origin — and `bootstrapComplete` as the instant
-// this module finished loading, which is the last thing that happens before a
-// bundle's own code runs. `loopStart` and `loopExit` stay -1, which is Node's
-// value on the main thread until the loop starts and after it exits; nothing in
-// the VM's macrotask tier reports either edge to this library, and -1 is also
-// what makes `eventLoopUtilization()` answer the all-zero reading Node answers
-// before the loop has started.
+// publish. The four startup ones are stamped while this module loads, in
+// Node's order and each strictly later than the one before (the corpus asserts
+// `nodeStart` < `v8Start` < `environment` < `bootstrapComplete`);
+// `bootstrapComplete` is the instant this module finished loading, the last
+// thing that happens before a bundle's own code runs. `loopStart` and
+// `loopExit` start at -1, Node's value on the main thread before the loop
+// starts, which is also what makes `eventLoopUtilization()` answer the
+// all-zero reading. The first read of `performance.nodeTiming` or
+// `eventLoopUtilization()` arms `__perfArmLoopMilestones`, which stamps
+// `loopStart` on the first macrotask turn and `loopExit` on `process`'
+// `'exit'`; arming lazily keeps a program that never asks from paying for a
+// scheduled turn and an exit listener.
 const __perfMilestones: any = {
   nodeStart: 0,
   v8Start: 0,
@@ -924,7 +981,32 @@ const __perfMilestones: any = {
   bootstrapComplete: 0,
   loopStart: -1,
   loopExit: -1,
+  armed: false,
 };
+
+// A milestone strictly later than `previous`, even on a clock whose
+// resolution is coarser than the gap between two milestones.
+function __perfMilestoneAfter(previous: number): number {
+  const now: number = __perfNow();
+  return now > previous ? now : previous + 0.001;
+}
+
+__perfMilestones.nodeStart = __perfNow();
+__perfMilestones.v8Start = __perfMilestoneAfter(Number(__perfMilestones.nodeStart));
+__perfMilestones.environment = __perfMilestoneAfter(Number(__perfMilestones.v8Start));
+
+function __perfArmLoopMilestones(): void {
+  if (__perfMilestones.armed === true) return;
+  __perfMilestones.armed = true;
+  setImmediate(() => {
+    if (Number(__perfMilestones.loopStart) < 0) {
+      __perfMilestones.loopStart = __perfMilestoneAfter(Number(__perfMilestones.bootstrapComplete));
+    }
+  });
+  process.on("exit", () => {
+    __perfMilestones.loopExit = __perfMilestoneAfter(Number(__perfMilestones.loopStart));
+  });
+}
 
 class PerformanceNodeTiming {
   get name(): string {
@@ -1170,6 +1252,36 @@ class Histogram {
     this.__hData = data;
   }
 
+  // Node's `Histogram[kInspect]`. A prototype-level hook is now invoked with
+  // its receiver (zun#1 is fixed), unlike the per-instance hook the entry
+  // classes below cannot use. At a negative depth Node returns `this`, which
+  // the formatter then prints as `[ClassName]`; that text is returned directly.
+  [Symbol.for("nodejs.util.inspect.custom")](depth: any, options: any, inspect: any): any {
+    if (Number(depth) < 0) return "[" + String(this.constructor.name) + "]";
+    const opts: any = Object.assign({}, options);
+    opts.depth = options.depth === null || options.depth === undefined
+      ? null
+      : Number(options.depth) - 1;
+    const summary: any = {
+      min: this.min,
+      max: this.max,
+      mean: this.mean,
+      exceeds: this.exceeds,
+      stddev: this.stddev,
+      count: this.count,
+      percentiles: this.percentiles,
+    };
+    return "Histogram " + String(inspect(summary, opts));
+  }
+
+  // `worker_threads`' clone protocol (Node's `kClone`). A histogram posted
+  // through a port arrives as a histogram over the *same* data, as Node's
+  // handle does; an `IntervalHistogram` arrives as a plain `Histogram`, so
+  // the copy has no `enable`/`disable`.
+  __zunClone(): any {
+    return new Histogram(__PERF_TOKEN, this.__hData);
+  }
+
   get count(): number {
     return Number(this.__hData.total);
   }
@@ -1264,6 +1376,10 @@ function __perfValidatePercentile(percentile: any): void {
 class RecordableHistogram extends Histogram {
   constructor(token?: any, data?: any) {
     super(token, data);
+  }
+
+  __zunClone(): any {
+    return new RecordableHistogram(__PERF_TOKEN, this.__hData);
   }
 
   record(value?: any): void {
@@ -1624,6 +1740,36 @@ function __perfThenOf(value: any): any {
   return __evIsFn(then) ? then : undefined;
 }
 
+// `Reflect.construct(target, args)`. The engine throws "invalid argument to
+// built-in function" when a class with no explicit constructor (`class N {}`)
+// is constructed *with arguments* through a dynamic value — through `new t(a)`
+// and `Reflect.construct` alike — where JS ignores the extra arguments. Such a
+// construct fails before any user code runs, so it is retried without them.
+// A spread into `new` is not lowered either, so the common arities are
+// spelled out and only longer calls take `Reflect`.
+function __perfConstruct(target: any, args: any[]): any {
+  try {
+    return __perfConstructWith(target, args);
+  } catch (error) {
+    const failed: any = error;
+    if (Number(args.length) > 0 && failed instanceof TypeError &&
+        String(failed.message) === "invalid argument to built-in function") {
+      return new target();
+    }
+    throw error;
+  }
+}
+
+function __perfConstructWith(target: any, args: any[]): any {
+  const count: number = Number(args.length);
+  if (count === 0) return new target();
+  if (count === 1) return new target(args[0]);
+  if (count === 2) return new target(args[0], args[1]);
+  if (count === 3) return new target(args[0], args[1], args[2]);
+  if (count === 4) return new target(args[0], args[1], args[2], args[3]);
+  return Reflect.construct(target, args, target);
+}
+
 function __perfTimerify(fn?: any, options?: any): any {
   if (!__evIsFn(fn)) {
     throw new ERR_INVALID_ARG_TYPE("fn", "Function", fn);
@@ -1645,8 +1791,15 @@ function __perfTimerify(fn?: any, options?: any): any {
   const target: any = __evBox(fn);
   const name: any = fn.name;
   function timerified(...args: any[]): any {
+    // `new.target` reads `undefined` in this engine, so a construct call is
+    // told apart by its receiver: `new timerified()` binds a fresh object
+    // whose prototype is `timerified.prototype`.
+    const receiver: any = this;
+    const constructing: boolean = receiver instanceof timerified;
     const start: number = __perfNow();
-    const result: any = __evCall(target, args);
+    const result: any = constructing
+      ? __perfConstruct(fn, args)
+      : __evCall(target, args);
     const settled: any = __perfThenOf(result);
     if (settled !== undefined) {
       // Node uses `result.finally(...)`, which this engine's `Promise` does
@@ -1667,6 +1820,14 @@ function __perfTimerify(fn?: any, options?: any): any {
     __perfProcessComplete(name, start, args, data);
     return result;
   }
+  Object.defineProperty(timerified, "name", {
+    value: "timerified " + String(name),
+    configurable: true,
+  });
+  Object.defineProperty(timerified, "length", {
+    value: fn.length,
+    configurable: true,
+  });
   return timerified;
 }
 
@@ -1788,10 +1949,12 @@ class Performance {
   }
 
   get nodeTiming(): any {
+    __perfArmLoopMilestones();
     return __perfNodeTiming;
   }
 
   eventLoopUtilization(util1?: any, util2?: any): any {
+    __perfArmLoopMilestones();
     return __perfEventLoopUtilization(util1, util2);
   }
 
@@ -1925,7 +2088,7 @@ const __perfConstants: any = Object.freeze({
 
 // `bootstrapComplete` is the last milestone: this is the moment the library
 // stops loading and a bundle's own code starts.
-__perfMilestones.bootstrapComplete = __perfNow();
+__perfMilestones.bootstrapComplete = __perfMilestoneAfter(Number(__perfMilestones.environment));
 
 const __node_perf_hooks: any = {
   Performance,
