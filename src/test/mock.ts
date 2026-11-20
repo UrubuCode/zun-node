@@ -129,6 +129,14 @@ function __ntMockSetup(tracker: any, ctx: any, original: any): any {
   // lane, stays callable and constructible, and carries `mock` itself.
   const boxed: any = __evBox(mock);
   boxed.mock = ctx;
+  // lib/internal/test_runner/mock/mock.js: the mock has the original's
+  // `name` and `length`.
+  for (const key of ["name", "length"]) {
+    try {
+      const d: any = Object.getOwnPropertyDescriptor(original, key);
+      if (d !== undefined) Object.defineProperty(boxed, key, d);
+    } catch (e) {}
+  }
   tracker._mocks.push(ctx);
   return boxed;
 }
@@ -151,7 +159,9 @@ class MockPropertyContext {
     this._object = object;
     this._propertyName = propertyName;
     this._originalValue = object[propertyName];
-    this._value = value;
+    // Node takes `arguments.length > 2`; an omitted value reads as
+    // `undefined` here, so `undefined` spies on the current value.
+    this._value = value === undefined ? this._originalValue : value;
     this._descriptor = Object.getOwnPropertyDescriptor(object, propertyName);
     if (this._descriptor === undefined) {
       throw new ERR_INVALID_ARG_VALUE("propertyName", propertyName, "is not a property of the object");
@@ -174,15 +184,7 @@ class MockPropertyContext {
         return accessValue;
       },
       set(v: any): void {
-        const nextIndex = Number(self._accesses.length);
-        const key = String(nextIndex);
-        let accessValue: any = v;
-        if (Object.prototype.hasOwnProperty.call(self._onceValues, key)) {
-          accessValue = self._onceValues[key];
-          delete self._onceValues[key];
-        }
-        self._accesses.push({ type: "set", value: accessValue, stack: new Error() });
-        self._value = accessValue;
+        self.mockImplementation(v);
       },
     });
   }
@@ -192,8 +194,20 @@ class MockPropertyContext {
   accessCount(): number {
     return Number(this._accesses.length);
   }
+  // As in Node, the property's setter: a recorded `set` access, refused on
+  // a non-writable data property.
   mockImplementation(value: any): void {
-    this._value = value;
+    if (this._descriptor.writable !== true) {
+      throw new ERR_INVALID_ARG_VALUE("propertyName", this._propertyName, "cannot be set");
+    }
+    const key = String(Number(this._accesses.length));
+    let accessValue: any = value;
+    if (Object.prototype.hasOwnProperty.call(this._onceValues, key)) {
+      accessValue = this._onceValues[key];
+      delete this._onceValues[key];
+    }
+    this._accesses.push({ type: "set", value: accessValue, stack: new Error() });
+    this._value = accessValue;
   }
   mockImplementationOnce(value: any, onAccess?: any): void {
     const nextAccess = Number(this._accesses.length);
@@ -303,12 +317,16 @@ function __ntNewMockTracker(): any {
       configurable: descriptor.configurable === true,
       enumerable: descriptor.enumerable === true,
     };
+    // An accessor must be a real function, not the boxed record
+    // `__ntMockSetup` returns: `defineProperty` rejects that with "Getter
+    // must be a function". The record's `__boxedFn` is the mock itself.
+    const rawMock: any = mock["__boxedFn"] !== undefined ? mock["__boxedFn"] : mock;
     if (getter) {
-      mockDescriptor.get = mock;
+      mockDescriptor.get = rawMock;
       mockDescriptor.set = descriptor.set;
     } else if (setter) {
       mockDescriptor.get = descriptor.get;
-      mockDescriptor.set = mock;
+      mockDescriptor.set = rawMock;
     } else {
       mockDescriptor.writable = descriptor.writable === true;
       mockDescriptor.value = mock;
