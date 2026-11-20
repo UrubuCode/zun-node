@@ -2152,6 +2152,16 @@ class __CDiffieHellmanGroupClass extends __CryptoDhBase {
     }
     this.__cPrime = __cPayload(__cNative.cryptoDhGroup(group));
     this.__cGenerator = __cIntBytes(2);
+    // `dhg.constructor === crypto.DiffieHellmanGroup` (test-crypto-dh-group-
+    // setters): the exported name is the plain-function wrapper, and a class
+    // prototype's `constructor` cannot be redefined here, so the instance
+    // carries it, non-enumerable.
+    Object.defineProperty(this, "constructor", {
+      value: DiffieHellmanGroup,
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
   }
 }
 
