@@ -965,6 +965,15 @@ function __tlsParseInfo(self: any): any {
 function __tlsOnSecure(self: any): void {
   __tlsOnSecureInner(self);
   const st: any = self._tlsState;
+  const writes: any = st.pendingWrites;
+  if (writes !== undefined && writes !== null) {
+    st.pendingWrites = null;
+    // A rejected peer destroyed the socket with the verification error; the
+    // held writes are dropped so that error stays the one reported.
+    for (const w of writes) {
+      if (self.destroyed !== true) __tlsWriteHook(self, w.chunk, w.encoding, w.cb);
+    }
+  }
   const pending: any = st.pendingFinal;
   if (pending !== null && pending !== undefined && self.destroyed !== true) {
     st.pendingFinal = null;
@@ -1140,6 +1149,15 @@ function __tlsWriteHook(self: any, chunk: any, encoding: any, cb: any): void {
       return;
     }
   }
+  // A client write before the handshake is verified waits for it. rustls
+  // would otherwise flush the plaintext in the same flight as its Finished
+  // message, before this layer has checked the peer -- so a request meant for
+  // a rejected server would still reach it. Node's TLSSocket holds it too.
+  if (st.isServer !== true && st.secured !== true) {
+    if (st.pendingWrites === undefined || st.pendingWrites === null) st.pendingWrites = [];
+    st.pendingWrites.push({ chunk: chunk, encoding: encoding, cb: cb });
+    return;
+  }
   // This hook replaces net's write path, which is where `bytesWritten` is
   // counted; count the plaintext handed to the session here instead.
   const sockState: any = self._sockState;
@@ -1251,6 +1269,19 @@ function __tlsRejectDefault(): boolean {
   return !(env === "0");
 }
 
+// `tls.connect` warns once per process when NODE_TLS_REJECT_UNAUTHORIZED=0.
+// An object field rather than a top-level `let`, which a function cannot
+// reassign reliably (zun#94).
+const __tlsWarnState: any = { allowUnauthorized: false };
+
+function __tlsWarnAllowUnauthorized(): void {
+  if (__tlsRejectDefault() || __tlsWarnState.allowUnauthorized === true) return;
+  __tlsWarnState.allowUnauthorized = true;
+  process.emitWarning(
+    "Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.",
+  );
+}
+
 function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
   let options: any = {};
   let callback: any = undefined;
@@ -1273,6 +1304,7 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
     }
     if (port !== undefined) options.port = port;
   }
+  __tlsWarnAllowUnauthorized();
   if (options.rejectUnauthorized === undefined) options.rejectUnauthorized = __tlsRejectDefault();
   if (options.checkServerIdentity !== undefined && options.checkServerIdentity !== null && typeof options.checkServerIdentity !== "function") {
     throw new ERR_INVALID_ARG_TYPE("options.checkServerIdentity", "function", options.checkServerIdentity);
