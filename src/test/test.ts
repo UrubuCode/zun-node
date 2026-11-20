@@ -262,6 +262,14 @@ function __ntRoot(): any {
       __ntState.file = process.argv[1];
     } catch (e) {}
     __ntState.startTime = __ntNow();
+    // There is no inspector (`process.features.inspector` is false), so
+    // coverage is never collected; Node says so the same way
+    // (lib/internal/process/pre_execution.js) and the run goes on.
+    if (__ntArgvHas("--experimental-test-coverage")) {
+      try {
+        process.emitWarning("The inspector is disabled, coverage could not be collected", "Warning");
+      } catch (e) {}
+    }
   }
   return __ntState.root;
 }
@@ -2039,6 +2047,15 @@ function __ntFileDone(name: any, mark: any): void {
   if (Number(root.children.length) === Number(mark)) {
     test(String(name));
   }
+}
+
+// A file that throws while it loads is one failing test named after it, as
+// Node reports it, instead of the end of the whole `--test-isolation=none`
+// program.
+function __ntFileFail(name: any, err: any): void {
+  test(String(name), (): void => {
+    throw err;
+  });
 }
 
 // ---------------------------------------------------------------------------
