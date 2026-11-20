@@ -2107,6 +2107,12 @@ function __cpIpcSendApi(target: any, link: any, message: any, handle: any, optio
   if (kind !== "string" && kind !== "object" && kind !== "number" && kind !== "boolean") {
     throw new ERR_INVALID_ARG_TYPE("message", ["string", "object", "number", "boolean"], message);
   }
+  // Only sockets, servers and dgram sockets are sendable handles in Node; a
+  // primitive can be none of them. (Objects are accepted and dropped: handle
+  // passing is not implemented, UrubuCode/zun-node#12.)
+  if (handle !== undefined && handle !== null && typeof handle !== "object" && typeof handle !== "function") {
+    throw new NodeTypeError("ERR_INVALID_HANDLE_TYPE", "This handle type cannot be sent");
+  }
   // `process.env` is built of accessors defined inside a function, which the
   // engine's JSON.stringify skips (it serializes as `{}`); a spread copy is
   // plain data. Messages such as `{ env: process.env }` are common in tests.
