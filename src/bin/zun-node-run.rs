@@ -299,6 +299,7 @@ fn bundle(bundler: &str, source: &Path) -> Result<PathBuf, String> {
     // `ZUN_NODE_IPC` rule in tools/bundle_node_test.sh), so it is a different
     // bundle of the same script.
     variable("ZUN_NODE_IPC").is_some().hash(&mut hasher);
+    variable("ZUN_NODE_TEST_FS").is_some().hash(&mut hasher);
     let key = hasher.finish();
 
     let directory = cache_dir();
@@ -487,6 +488,12 @@ fn main() -> ExitCode {
         }
     };
 
+    // A file `--test-reporter-destination` is written by `node:test` through
+    // `fs`, which the bundler then appends (the `ZUN_NODE_TEST_FS` rule in
+    // tools/bundle_node_test.sh).
+    if flags.iter().any(|flag| flag.starts_with("--test-reporter-destination")) {
+        std::env::set_var("ZUN_NODE_TEST_FS", "1");
+    }
     let bundled = match bundle(&bundler, &script) {
         Ok(path) => path,
         Err(message) => return fail(&message),

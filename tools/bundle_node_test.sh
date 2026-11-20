@@ -909,7 +909,9 @@ case "
 $FILES" in *"
 src/test/test.ts
 "*)
-  if printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_$.])run([^A-Za-z0-9_$]|$)|[.]run[(]'; then
+  # A child launched with a file `--test-reporter-destination` writes its
+  # report through `fs` (src/bin/zun-node-run.rs sets ZUN_NODE_TEST_FS).
+  if [ -n "${ZUN_NODE_TEST_FS:-}" ] || printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_$.])run([^A-Za-z0-9_$]|$)|[.]run[(]'; then
     for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts         src/child_process/child_process.ts src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts src/test/run.ts; do
       case "
 $FILES" in *"

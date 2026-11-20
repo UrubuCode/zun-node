@@ -269,7 +269,22 @@ function __ntRoot(): any {
 // `internal/test_runner/utils`' `convertStringToRegExp`.
 function __ntStringToRegExp(str: string, name: string): any {
   const match: any = /^\/(.*)\/([a-z]*)$/s.exec(str);
-  const pattern: string = match === null ? str : String(match[1]);
+  const raw: string = match === null ? str : String(match[1]);
+  // V8's `source` escapes a bare `/`; the engine's does not
+  // (https://github.com/UrubuCode/zun/issues/141), so the pattern is given
+  // pre-escaped, which matches the same strings.
+  let pattern = "";
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charAt(i);
+    if (c === "\\" && i + 1 < raw.length) {
+      pattern = pattern + c + raw.charAt(i + 1);
+      i++;
+    } else if (c === "/") {
+      pattern = pattern + "\\/";
+    } else {
+      pattern = pattern + c;
+    }
+  }
   const flags: string = match === null ? "" : String(match[2]);
   // V8 reports a bad flag string with this exact text; it is checked here so
   // the message does not depend on the engine's own wording.
@@ -1467,12 +1482,48 @@ function __ntInstallReporter(): void {
   __ntState.reporterInstalled = true;
   if (__ntState.suppressDefaultReporter) return;
   const name = __ntReporterName();
-  __ntState.sinks.push(__ntMakeReporter(name, __ntWrite));
+  if (name === "__child") {
+    __ntState.sinks.push(__ntMakeReporter(name, __ntWrite));
+    return;
+  }
+  // `--test-reporter=<name> --test-reporter-destination=<stdout|stderr|file>`
+  // pairs, as in lib/internal/test_runner/utils.js. A file destination is
+  // written synchronously at the end, so `--test-force-exit` cannot lose it.
+  const names = __ntArgvValues("--test-reporter");
+  const destinations = __ntArgvValues("--test-reporter-destination");
+  if (Number(names.length) === 0) names.push(name);
+  const n = Number(names.length);
+  for (let i = 0; i < n; i++) {
+    const dest: string = i < Number(destinations.length) ? String(destinations[i]) : "stdout";
+    let write: any = __ntWrite;
+    let sink: any = null;
+    if (dest === "stderr") {
+      write = (text: string): void => {
+        if (text !== "") process.stderr.write(text);
+      };
+    } else if (dest !== "stdout") {
+      const chunks: string[] = [];
+      write = (text: string): void => {
+        chunks.push(text);
+      };
+      const inner: any = __ntMakeReporter(String(names[i]), write);
+      sink = (type: string, data: any): void => {
+        inner(type, data);
+        if (type === "__end") {
+          try {
+            __node_fs.writeFileSync(dest, chunks.join(""));
+          } catch (e) {}
+        }
+      };
+    }
+    __ntState.sinks.push(sink !== null ? sink : __ntMakeReporter(String(names[i]), write));
+  }
 }
 
 function __ntMakeReporter(name: string, write: any): any {
   if (name === "tap") return __ntTapReporter(write);
   if (name === "dot") return __ntDotReporter(write);
+  if (name === "junit") return __ntJunitReporter(write);
   if (name === "__child") return __ntChildReporter(write);
   return __ntSpecReporter(write);
 }
@@ -1691,6 +1742,109 @@ function __ntDotReporter(write: any): any {
   };
 }
 
+// Node's `junit` reporter (lib/internal/test_runner/reporter/junit.js): the
+// events build a tree, written out as one XML document at the end; top-level
+// diagnostics become `<!-- ... -->` comments.
+function __ntXmlEscape(value: string): string {
+  return value.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;")
+    .split("\"").join("&quot;");
+}
+
+function __ntJunitNode(node: any, level: number): string {
+  const pad = __ntIndent(level, "\t");
+  if (node.tag === "#comment") return pad + "<!-- " + __ntXmlEscape(String(node.comment)) + " -->\n";
+  const attrs: any = node.attrs;
+  let attrText = "";
+  for (const key of Object.keys(attrs)) {
+    if (attrs[key] === undefined) continue;
+    attrText = attrText + " " + key + "=\"" + __ntXmlEscape(String(attrs[key])) + "\"";
+  }
+  const children: any[] = node.children;
+  if (Number(children.length) === 0 && node.text === undefined) return pad + "<" + String(node.tag) + attrText + "/>\n";
+  let out = pad + "<" + String(node.tag) + attrText + ">";
+  if (node.text !== undefined) out = out + __ntXmlEscape(String(node.text));
+  if (Number(children.length) > 0) {
+    out = out + "\n";
+    for (const child of children) out = out + __ntJunitNode(child, level + 1);
+    out = out + pad;
+  }
+  return out + "</" + String(node.tag) + ">\n";
+}
+
+function __ntJunitFinish(node: any, type: string, data: any): void {
+  const details: any = data.details === undefined || data.details === null ? {} : data.details;
+  const seconds = String(Number(details.duration_ms) / 1000);
+  let hasCases = false;
+  for (const c of node.children) {
+    if (c.tag === "testcase" || c.tag === "testsuite") hasCases = true;
+  }
+  if (details.type === "suite" || hasCases) {
+    node.tag = "testsuite";
+    let tests = 0;
+    let failures = 0;
+    let skipped = 0;
+    for (const c of node.children) {
+      if (c.tag !== "testcase") continue;
+      tests++;
+      if (c.failed === true) failures++;
+      if (c.skipped === true) skipped++;
+    }
+    node.attrs = {
+      name: data.name, time: seconds, disabled: 0, errors: 0,
+      tests: tests, failures: failures, skipped: skipped, hostname: "localhost",
+    };
+  } else {
+    node.attrs = { name: data.name, time: seconds, classname: "test" };
+    if (data.skip !== undefined || data.todo !== undefined) {
+      node.skipped = true;
+      const kind = data.skip !== undefined ? "skipped" : "todo";
+      const reason: any = data.skip !== undefined ? data.skip : data.todo;
+      node.children.push({ tag: "skipped", attrs: { type: kind, message: reason === true ? undefined : reason }, children: [] });
+    }
+  }
+  if (type === "test:fail") {
+    node.failed = true;
+    const err: any = details.error;
+    let message = "";
+    let failureType: any = undefined;
+    if (err !== undefined && err !== null) {
+      message = err.message === undefined ? String(err) : String(err.message);
+      failureType = err.failureType;
+    }
+    node.children.push({
+      tag: "failure", attrs: { type: failureType, message: message }, children: [], text: __ntInspect(err),
+    });
+  }
+}
+
+function __ntJunitReporter(write: any): any {
+  const roots: any[] = [];
+  const stack: any[] = [];
+  return (type: string, data: any): void => {
+    if (type === "test:start") {
+      const node: any = { tag: "testcase", attrs: {}, children: [] };
+      if (stack.length > 0) stack[stack.length - 1].children.push(node);
+      else roots.push(node);
+      stack.push(node);
+    } else if (type === "test:pass" || type === "test:fail") {
+      let node: any = stack.pop();
+      if (node === undefined) {
+        node = { tag: "testcase", attrs: {}, children: [] };
+        roots.push(node);
+      }
+      __ntJunitFinish(node, type, data);
+    } else if (type === "test:diagnostic") {
+      const comment: any = { tag: "#comment", comment: data.message, attrs: {}, children: [] };
+      if (stack.length > 0 && Number(data.nesting) > 0) stack[stack.length - 1].children.push(comment);
+      else roots.push(comment);
+    } else if (type === "__end") {
+      let out = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<testsuites>\n";
+      for (const node of roots) out = out + __ntJunitNode(node, 1);
+      write(out + "</testsuites>\n");
+    }
+  };
+}
+
 // The reporter a child spawned by `run()` uses: one JSON event per line,
 // prefixed so the parent can tell it apart from the file's own stdout. It
 // stands in for Node's v8-serialized `child-v8` reporter stream.
@@ -1863,6 +2017,7 @@ const __node_test_reporters: any = {
   spec: __ntReporterGenerator("spec"),
   tap: __ntReporterGenerator("tap"),
   dot: __ntReporterGenerator("dot"),
+  junit: __ntReporterGenerator("junit"),
 };
 
 // `internal/test_runner/utils`, reduced to what Node's tests import from it.
