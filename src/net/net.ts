@@ -789,6 +789,9 @@ class Socket extends Duplex {
       // `noDelay`/`keepAlive` as the constructor options asked for them. Node
       // applies both from `afterConnect` for a socket that is still
       // connecting, which is where `__netAfterConnect` reads them.
+      // `options.onread`, and the buffer handed out for a read still pending.
+      onread: null,
+      onreadPending: null,
       optNoDelay: false,
       optKeepAlive: false,
       optKeepAliveDelay: 0,
@@ -883,6 +886,20 @@ class Socket extends Duplex {
       }
       if (options.timeout !== undefined && options.timeout !== null) {
         __netSetTimeout(self, options.timeout, undefined);
+      }
+      if (options.onread !== null && options.onread !== undefined && typeof options.onread === "object") {
+        const onread: any = options.onread;
+        if (!__netIsFn(onread.callback)) {
+          throw new ERR_INVALID_ARG_TYPE("options.onread.callback", "Function", onread.callback);
+        }
+        if (!__netIsFn(onread.buffer) && !(onread.buffer !== null && typeof onread.buffer === "object")) {
+          throw new ERR_INVALID_ARG_TYPE(
+            "options.onread.buffer",
+            ["Buffer", "TypedArray", "DataView", "Function"],
+            onread.buffer,
+          );
+        }
+        this._sockState.onread = onread;
       }
       // Node applies these two with *truthiness* rather than `=== true`
       // (`test-net-connect-nodelay.js` passes `1`, `'true'`, `{}` and `[]`),
@@ -1232,6 +1249,10 @@ function __netOnReadable(self: any): void {
     __netSettleConnect(self);
     return;
   }
+  if (state.onread !== null && state.onread !== undefined) {
+    __netOnReadableStatic(self, ops);
+    return;
+  }
   while (true) {
     const handle: number = Number(state.handle);
     if (handle === 0 || state.eof === true) return;
@@ -1262,6 +1283,50 @@ function __netOnReadable(self: any): void {
       __netUpdateReadInterest(self);
       return;
     }
+  }
+}
+
+// `onread: { buffer, callback }` (Node's `kBuffer`/`kBufferCb`): each read
+// lands in the caller's buffer -- a fixed one, or one a function hands out per
+// read -- and goes to `callback(nread, buf)` with the socket as `this`
+// instead of `'data'`. A callback answering `false`, or a `pause()` from
+// inside it, stops reading until `resume()`. A buffer obtained for a read
+// that found nothing is kept for the next one, so a pool function is called
+// once per read that returns data or end of file, as libuv's alloc is.
+function __netOnReadableStatic(self: any, ops: any): void {
+  const state: any = self._sockState;
+  const onread: any = state.onread;
+  while (true) {
+    const handle: number = Number(state.handle);
+    if (handle === 0 || state.eof === true) return;
+    if (state.readPaused === true || self.isPaused() === true) return;
+    let target: any = state.onreadPending;
+    if (target === null || target === undefined) {
+      target = __netIsFn(onread.buffer) ? __netInvoke(onread.buffer, []) : onread.buffer;
+      state.onreadPending = target;
+    }
+    const size: number = Number(target.length);
+    const payload: any = ops.read(handle, size > 0 ? size : 1);
+    if (__ioFailed(payload)) {
+      __netDestroyWith(self, __netSystemError(__ioLastError(), "read"));
+      return;
+    }
+    const text: string = String(payload);
+    const marker: string = text.charAt(1);
+    if (marker === "A") return;
+    state.onreadPending = null;
+    if (marker === "E") {
+      __netOnEnd(self);
+      return;
+    }
+    const chunk: Buffer = __netFromBase64(text.slice(2));
+    const nread: number = Number(chunk.length);
+    for (let i = 0; i < nread; i++) target[i] = chunk[i];
+    state.bytesRead = Number(state.bytesRead) + nread;
+    __netResetTimeout(self);
+    const callback: any = __evUnbox(onread.callback);
+    const answer: any = callback.call(self, nread, target);
+    if (answer === false) self.pause();
   }
 }
 
