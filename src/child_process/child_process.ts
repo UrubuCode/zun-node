@@ -2187,37 +2187,41 @@ function __cpIpcBootChild(): void {
 // `util.promisify(exec)` / `util.promisify(execFile)`: resolves
 // `{ stdout, stderr }`, rejects with `stdout`/`stderr` on the error, and carries
 // the `ChildProcess` as `promise.child`.
-function __cpExecPromisified(command?: any, options?: any): any {
-  let child: any = null;
-  const promise: any = new Promise(function (resolve: any, reject: any): void {
-    child = exec(command, options === undefined ? {} : options, function (error: any, stdout: any, stderr: any): void {
-      if (error !== null && error !== undefined) {
-        error.stdout = stdout;
-        error.stderr = stderr;
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout, stderr: stderr });
-    });
+// Node's `customPromiseExecFunction`: the child is started *outside* the
+// promise executor, so invalid arguments throw synchronously instead of
+// becoming a rejection.
+function __cpPromiseWithResolvers(): any {
+  const out: any = { promise: null, resolve: null, reject: null };
+  out.promise = new Promise(function (resolve: any, reject: any): void {
+    out.resolve = resolve;
+    out.reject = reject;
   });
-  promise.child = child;
+  return out;
+}
+
+function __cpPromisifiedDone(pending: any): any {
+  return function (error: any, stdout: any, stderr: any): void {
+    if (error !== null && error !== undefined) {
+      error.stdout = stdout;
+      error.stderr = stderr;
+      pending.reject(error);
+      return;
+    }
+    pending.resolve({ stdout: stdout, stderr: stderr });
+  };
+}
+
+function __cpExecPromisified(command?: any, options?: any): any {
+  const pending: any = __cpPromiseWithResolvers();
+  const promise: any = pending.promise;
+  promise.child = exec(command, options === undefined ? {} : options, __cpPromisifiedDone(pending));
   return promise;
 }
 
 function __cpExecFilePromisified(file?: any, args?: any, options?: any): any {
-  let child: any = null;
-  const promise: any = new Promise(function (resolve: any, reject: any): void {
-    child = execFile(file, args === undefined ? [] : args, options === undefined ? {} : options, function (error: any, stdout: any, stderr: any): void {
-      if (error !== null && error !== undefined) {
-        error.stdout = stdout;
-        error.stderr = stderr;
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout, stderr: stderr });
-    });
-  });
-  promise.child = child;
+  const pending: any = __cpPromiseWithResolvers();
+  const promise: any = pending.promise;
+  promise.child = execFile(file, args === undefined ? [] : args, options === undefined ? {} : options, __cpPromisifiedDone(pending));
   return promise;
 }
 
