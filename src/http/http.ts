@@ -3139,7 +3139,9 @@ function __httpClientInit(self: any, input: any, opts: any, cb: any): void {
         self.destroy(new AbortError(undefined, { cause: signal.reason }));
       });
     } else {
-      signal.addEventListener("abort", function (): void {
+      // Through `events.addAbortListener`, which records the listener so that
+      // `events.getEventListeners(signal, 'abort')` can count it.
+      __eventsAddAbortListener(signal, function (): void {
         self.destroy(new AbortError(undefined, { cause: signal.reason }));
       });
     }

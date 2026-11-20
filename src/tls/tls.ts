@@ -243,9 +243,11 @@ function __tlsCreateSecureContext(options?: any): any {
   const ctx: any = new SecureContext(opts.secureProtocol, opts.secureOptions, opts.minVersion, opts.maxVersion);
   const state: any = ctx._tls;
   const pass: any = { value: opts.passphrase === undefined || opts.passphrase === null ? undefined : String(opts.passphrase) };
-  state.key = __tlsCollect("options.key", opts.key, true, pass);
-  state.cert = __tlsCollect("options.cert", opts.cert, false, pass);
+  // `configSecureContext` validates in this order: ca, cert, then key, which
+  // decides the error when more than one is wrong.
   state.ca = __tlsCollect("options.ca", opts.ca, false, pass);
+  state.cert = __tlsCollect("options.cert", opts.cert, false, pass);
+  state.key = __tlsCollect("options.key", opts.key, true, pass);
   state.passphrase = pass.value;
   state.ciphers = opts.ciphers;
   state.honorCipherOrder = opts.honorCipherOrder === true;
@@ -1017,7 +1019,8 @@ function __tlsOnSecureInner(self: any): void {
     const cert: any = self.getPeerCertificate(true);
     const checker: any = opts.checkServerIdentity !== undefined && opts.checkServerIdentity !== null ? opts.checkServerIdentity : __tlsCheckServerIdentity;
     const err: any = checker(String(hostname), cert);
-    if (err !== undefined && err !== null) verifyError = err;
+    // Node tests the verdict for truthiness: a checker returning `false` passes.
+    if (err) verifyError = err;
   }
   if (verifyError !== null) {
     self.authorized = false;
@@ -1049,6 +1052,8 @@ function __tlsHandshakeFailed(self: any, err: any): void {
 function __tlsOnRawData(self: any, chunk: any): void {
   const st: any = self._tlsState;
   if (Number(st.handle) === 0 || self.destroyed === true) return;
+  const sockState: any = self._sockState;
+  sockState.bytesRead = Number(sockState.bytesRead) + Number(chunk.length);
   const b64: string = __netToBase64(chunk, undefined);
   __tlsApply(self, String(__tlsNative.tlsFeed(Number(st.handle), b64)));
 }
@@ -1135,6 +1140,10 @@ function __tlsWriteHook(self: any, chunk: any, encoding: any, cb: any): void {
       return;
     }
   }
+  // This hook replaces net's write path, which is where `bytesWritten` is
+  // counted; count the plaintext handed to the session here instead.
+  const sockState: any = self._sockState;
+  sockState.bytesWritten = Number(sockState.bytesWritten) + __netByteLen(chunk, encoding);
   const b64: string = __netToBase64(chunk, encoding);
   const result: string = String(__tlsNative.tlsWrite(Number(st.handle), b64));
   __netResetTimeout(self);

@@ -29,8 +29,8 @@ class __HttpsAgent extends Agent {
     this._sessionCache = { map: {}, list: [] };
   }
 
-  createConnection(options?: any, callback?: any): any {
-    return __httpsCreateConnection(this, options, callback);
+  createConnection(port?: any, host?: any, options?: any): any {
+    return __httpsCreateConnection(this, port, host, options);
   }
 
   getName(options?: any): any {
@@ -58,11 +58,24 @@ function __httpsServername(options: any): any {
   return host;
 }
 
-function __httpsCreateConnection(agent: any, options: any, callback: any): any {
-  const opts: any = __httpLikeMerge(options, null);
+// `Agent#createConnection(port[, host][, options])` or `(options)`, normalized
+// as `lib/https.js` does: the caller's object is copied, never mutated, and a
+// bare `port`/`host` wins over the same field in `options`.
+function __httpsCreateConnection(agent: any, port: any, host: any, options: any): any {
+  let opts: any = null;
+  if (port !== null && typeof port === "object") {
+    opts = __httpLikeMerge(port, null);
+  } else if (host !== null && typeof host === "object") {
+    opts = __httpLikeMerge(host, null);
+  } else if (options === null || options === undefined || typeof options !== "object") {
+    opts = {};
+  } else {
+    opts = __httpLikeMerge(options, null);
+  }
+  if (typeof port === "number") opts.port = port;
+  if (typeof host === "string") opts.host = host;
   if (opts.servername === undefined || opts.servername === null) opts.servername = __httpsServername(opts);
-  if (opts.servername === "") delete opts.servername;
-  return __tlsConnect(opts, undefined, undefined, undefined);
+  if (opts.servername === "") delete opts.servername;  return __tlsConnect(opts, undefined, undefined, undefined);
 }
 
 function __httpsAgentGetName(options?: any): any {
@@ -168,6 +181,8 @@ function __httpsGet(input?: any, options?: any, cb?: any): any {
 
 class __HttpsServer extends __HttpServer {
   _tlsServerState: any = null;
+  ALPNProtocols: any = undefined;
+  ALPNCallback: any = undefined;
 
   constructor(options?: any, requestListener?: any) {
     let opts: any = options;
@@ -182,14 +197,26 @@ class __HttpsServer extends __HttpServer {
     }
     super(opts, listener);
     const tlsOpts: any = __httpLikeMerge(opts, null);
-    if (tlsOpts.ALPNProtocols === undefined) tlsOpts.ALPNProtocols = ["http/1.1"];
+    // `lib/https.js` offers 'http/1.1' only when neither ALPN option is given.
+    if (!tlsOpts.ALPNProtocols && !tlsOpts.ALPNCallback) tlsOpts.ALPNProtocols = ["http/1.1"];
     __tlsServerInit(this, tlsOpts);
+    // tls.Server publishes both: the protocols in wire format, and the callback.
+    const alpnOut: any = {};
+    if (tlsOpts.ALPNProtocols) __tlsConvertALPNProtocols(tlsOpts.ALPNProtocols, alpnOut);
+    this.ALPNProtocols = alpnOut.ALPNProtocols;
+    this.ALPNCallback = tlsOpts.ALPNCallback;
     // http's own `'connection'` listener attaches the HTTP parser to the TCP
     // socket; for https it belongs on the TLS socket instead.
     this.removeAllListeners("connection");
     const self: any = this;
     this.on("connection", function (raw: any): void {
       __tlsServerAccept(self, raw, null);
+    });
+    // `lib/https.js`: a TLS-level failure (handshake error or timeout) is the
+    // HTTP server's `'clientError'`. Without a listener the TLS layer's own
+    // destroy (which follows) is the whole handling.
+    this.on("tlsClientError", function (err: any, conn: any): void {
+      if (self.listenerCount("clientError") > 0) self.emit("clientError", err, conn);
     });
     this.on("secureConnection", function (sock: any): void {
       __httpServerAttach(self, sock);
