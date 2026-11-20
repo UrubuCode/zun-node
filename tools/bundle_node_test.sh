@@ -1720,7 +1720,15 @@ $obj
   # quoted string (`'Assertion failed: console.assert ...'` in
   # test-console.js). The perl pass puts the name back inside single- and
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
+  # The `.then(common.mustCall` rewrite in the sed script is per line, so a
+  # reaction list that opens at the end of a line -- `p.then(\n
+  # common.mustCall(...),\n  common.mustNotCall()\n)`, the shape of every
+  # multi-line `tracePromise(...).then(` in the diagnostics_channel corpus --
+  # kept the boxed helpers, which `then` never invokes. The perl pass tracks
+  # the open reaction list by parenthesis depth and rewrites each argument
+  # that starts a line at depth one. Line numbers do not move.
   sed -f "$REWRITE" "$SRC" \
+    | perl -ne 'if ($d > 0) { s/^(\s*)common\.must/$1__commonMust/ if $d == 1; my $o = () = /\(/g; my $c = () = /\)/g; $d += $o - $c; $d = 0 if $d < 0; print; next } print; $d = 1 if /\.(?:then|catch|finally)\(\s*$/;' \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
     | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
