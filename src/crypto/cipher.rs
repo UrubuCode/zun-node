@@ -28,7 +28,7 @@
 //!
 //! # What is not here
 //!
-//! CCM, OCB, XTS and the legacy block ciphers (single DES, Camellia, ARIA,
+//! OCB, XTS and the legacy block ciphers (single DES, Camellia, ARIA,
 //! SM4). Triple DES (`des-ede`/`des-ede3`, ECB and CBC, and the RFC 3217
 //! `des3-wrap`) is here, over the `des` crate's block function. `ciphers.rs` still *lists* them, because
 //! `getCiphers()`/`getCipherInfo()` describe algorithms rather than
@@ -264,6 +264,22 @@ enum Mode {
     /// Triple-DES key wrap (RFC 3217, OpenSSL's `des3-wrap`), with the same
     /// whole-input-per-`update` contract as [`Mode::Wrap`].
     TdesWrap { failed: bool },
+    /// AES-CCM (RFC 3610, NIST SP 800-38C). CCM is not online: the length of
+    /// the message is part of the first MAC block, so OpenSSL takes the whole
+    /// message in one `update` and so does this.
+    Ccm(Ccm),
+}
+
+/// The state of an AES-CCM handle until its single `update`.
+struct Ccm {
+    nonce: Vec<u8>,
+    tag_length: usize,
+    aad: Vec<u8>,
+    /// Set by the one `update`; a second one is a failure, as in OpenSSL.
+    done: bool,
+    /// The tag `update` produced (encrypt) or whether it verified (decrypt).
+    tag: Vec<u8>,
+    failed: bool,
 }
 
 /// A live `Cipheriv`/`Decipheriv`.
@@ -379,6 +395,23 @@ impl Cipher {
                 failed: false,
             },
             "wrap" if spec.canonical == TDES_WRAP => Mode::TdesWrap { failed: false },
+            "ccm" if spec.canonical.starts_with("id-aes") => {
+                // OpenSSL's CCM default tag is 12 bytes; Node requires the
+                // length up front, which the TS layer enforces.
+                let tag_length = match auth_tag_length {
+                    -1 => 12,
+                    4 | 6 | 8 | 10 | 12 | 14 | 16 => auth_tag_length as usize,
+                    _ => return Err(InitError::InvalidAuthTagLength),
+                };
+                Mode::Ccm(Ccm {
+                    nonce: iv.to_vec(),
+                    tag_length,
+                    aad: Vec::new(),
+                    done: false,
+                    tag: Vec::new(),
+                    failed: false,
+                })
+            }
             _ => return Err(InitError::Unsupported),
         };
 
@@ -399,7 +432,7 @@ impl Cipher {
     }
 
     pub(crate) fn is_aead(&self) -> bool {
-        matches!(self.mode, Mode::Gcm(_) | Mode::ChaChaPoly(_))
+        matches!(self.mode, Mode::Gcm(_) | Mode::ChaChaPoly(_) | Mode::Ccm(_))
     }
 
     /// `cipher.setAAD(buffer)`. Legal only before the first data byte.
@@ -416,6 +449,10 @@ impl Cipher {
             Mode::ChaChaPoly(state) => {
                 state.poly.update(aad);
                 state.aad_length += aad.len() as u64;
+                Ok(())
+            }
+            Mode::Ccm(ccm) => {
+                ccm.aad.extend_from_slice(aad);
                 Ok(())
             }
             _ => Err(Error::InvalidState),
@@ -445,6 +482,7 @@ impl Cipher {
         match &self.mode {
             Mode::Gcm(gcm) => gcm.tag_length,
             Mode::ChaChaPoly(state) => state.tag_length,
+            Mode::Ccm(ccm) => ccm.tag_length,
             _ => 0,
         }
     }
@@ -523,6 +561,15 @@ impl Cipher {
                         Vec::new()
                     }
                 }
+            }
+            Mode::Ccm(ccm) => {
+                if ccm.done {
+                    ccm.failed = true;
+                    return Vec::new();
+                }
+                ccm.done = true;
+                let expected = self.expected_tag.clone();
+                ccm_run(key, ccm, data, encrypt, expected.as_deref())
             }
             Mode::TdesWrap { failed } => {
                 if data.is_empty() {
@@ -657,6 +704,21 @@ impl Cipher {
     }
 
     fn finish_aead(&mut self) -> Result<Vec<u8>, Error> {
+        if let Mode::Ccm(ccm) = &mut self.mode {
+            if !ccm.done {
+                // No `update` at all: the empty message.
+                ccm.done = true;
+                let expected = self.expected_tag.clone();
+                ccm_run(&self.key, ccm, &[], self.encrypt, expected.as_deref());
+            }
+            if ccm.failed {
+                return Err(Error::AuthFailed);
+            }
+            if self.encrypt {
+                self.produced_tag = Some(ccm.tag.clone());
+            }
+            return Ok(Vec::new());
+        }
         let tag = match &mut self.mode {
             Mode::Gcm(gcm) => {
                 gcm.ghash.pad();
@@ -808,6 +870,87 @@ fn key_unwrap(key: &BlockKey, wrapped: &[u8], iv: &[u8], pad: bool) -> Option<Ve
     Some(plain[..length].to_vec())
 }
 
+/// One CCM pass over the whole message (RFC 3610 §2.2-2.5): CBC-MAC over
+/// `B0 || encoded AAD || message`, then CTR from counter 1 for the data and
+/// counter 0 for the tag mask. On decrypt the tag is checked here and the
+/// verdict kept for `final()`; the plaintext is answered either way, as
+/// OpenSSL's `update` reports and Node then throws from `final()`.
+fn ccm_run(key: &BlockKey, ccm: &mut Ccm, data: &[u8], encrypt: bool, expected: Option<&[u8]>) -> Vec<u8> {
+    let n = ccm.nonce.len();
+    let l = 15 - n;
+    if l < 8 && (data.len() as u64) >> (8 * l as u32) != 0 {
+        ccm.failed = true;
+        return Vec::new();
+    }
+    let counter = |index: u64| -> [u8; 16] {
+        let mut block = [0u8; 16];
+        block[0] = (l - 1) as u8;
+        block[1..1 + n].copy_from_slice(&ccm.nonce);
+        let bytes = index.to_be_bytes();
+        block[16 - l..].copy_from_slice(&bytes[8 - l..]);
+        block
+    };
+    // CTR over the data first: the MAC is over the plaintext, which on
+    // decrypt is the output.
+    let mut out = data.to_vec();
+    for (index, chunk) in out.chunks_mut(16).enumerate() {
+        let mut stream = counter(index as u64 + 1);
+        key.encrypt(&mut stream);
+        for (byte, mask) in chunk.iter_mut().zip(stream.iter()) {
+            *byte ^= mask;
+        }
+    }
+    let plain: &[u8] = if encrypt { data } else { &out };
+
+    let mut b0 = [0u8; 16];
+    b0[0] = (if ccm.aad.is_empty() { 0 } else { 64 }) | ((((ccm.tag_length - 2) / 2) as u8) << 3) | (l - 1) as u8;
+    b0[1..1 + n].copy_from_slice(&ccm.nonce);
+    let length = (plain.len() as u64).to_be_bytes();
+    b0[16 - l..].copy_from_slice(&length[8 - l..]);
+    let mut mac = b0;
+    key.encrypt(&mut mac);
+    let absorb = |bytes: &[u8], mac: &mut [u8; 16]| {
+        for chunk in bytes.chunks(16) {
+            for (slot, byte) in mac.iter_mut().zip(chunk.iter()) {
+                *slot ^= byte;
+            }
+            key.encrypt(mac);
+        }
+    };
+    if !ccm.aad.is_empty() {
+        let la = ccm.aad.len() as u64;
+        let mut header: Vec<u8> = if la < 0xff00 {
+            (la as u16).to_be_bytes().to_vec()
+        } else if la <= u32::MAX as u64 {
+            let mut h = vec![0xff, 0xfe];
+            h.extend_from_slice(&(la as u32).to_be_bytes());
+            h
+        } else {
+            let mut h = vec![0xff, 0xff];
+            h.extend_from_slice(&la.to_be_bytes());
+            h
+        };
+        header.extend_from_slice(&ccm.aad);
+        absorb(&header, &mut mac);
+    }
+    absorb(plain, &mut mac);
+    let mut s0 = counter(0);
+    key.encrypt(&mut s0);
+    let tag: Vec<u8> = mac.iter().zip(s0.iter()).take(ccm.tag_length).map(|(a, b)| a ^ b).collect();
+    if encrypt {
+        ccm.tag = tag;
+    } else {
+        let verified = match expected {
+            Some(want) => want.len() == tag.len() && bool::from(tag[..].ct_eq(want)),
+            None => false,
+        };
+        if !verified {
+            ccm.failed = true;
+        }
+    }
+    out
+}
+
 /// The canonical name of OpenSSL's `des3-wrap`.
 const TDES_WRAP: &str = "id-smime-alg-cms3deswrap";
 
@@ -898,6 +1041,9 @@ const IMPLEMENTED: &[&str] = &[
     "id-aes128-gcm",
     "id-aes192-gcm",
     "id-aes256-gcm",
+    "id-aes128-ccm",
+    "id-aes192-ccm",
+    "id-aes256-ccm",
     "des-ede",
     "des-ede-cbc",
     "des-ede3",
@@ -1006,6 +1152,24 @@ mod key_wrap_tests {
         assert_ne!(data, plain);
         tdes_cbc(&key, &[0u8; 8], &mut data, false);
         assert_eq!(data, plain);
+    }
+
+    #[test]
+    fn ccm_rfc3610_packet_vector_1() {
+        // RFC 3610 §8, Packet Vector #1: 8-byte AAD, 23-byte payload, M = 8.
+        let key = BlockKey::new(&hex("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf")).unwrap();
+        let mut ccm = Ccm {
+            nonce: hex("00000003020100a0a1a2a3a4a5"),
+            tag_length: 8,
+            aad: hex("0001020304050607"),
+            done: false,
+            tag: Vec::new(),
+            failed: false,
+        };
+        let plain = hex("08090a0b0c0d0e0f101112131415161718191a1b1c1d1e");
+        let ct = ccm_run(&key, &mut ccm, &plain, true, None);
+        assert_eq!(ct, hex("588c979a61c663d2f066d0c2c0f989806d5f6b61dac384"));
+        assert_eq!(ccm.tag, hex("17e8d12cfdf926e0"));
     }
 
     #[test]

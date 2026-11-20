@@ -805,8 +805,11 @@ class __CryptoCipherBase extends Transform {
 
   final(outputEncoding?: any): any {
     if (this._finalized === true) throw new ERR_CRYPTO_INVALID_STATE("final");
-    const wanted: any = __cResolveOutputEncoding(this, outputEncoding);
+    // Unlike `update`, Node's `final` runs the cipher *before* it resolves
+    // the output encoding, so an AEAD tag failure wins over a changed
+    // encoding (`test-crypto-authenticated.js`' tampered vectors).
     const payload: string = __cPayload(__cNative.cryptoCipherFinal(Number(this._handle)));
+    const wanted: any = __cResolveOutputEncoding(this, outputEncoding);
     const fields: string[] = payload.split(__C_US);
     this._finalized = true;
     // A member of a `string[]` reads back as an `any`, and `Buffer.from` of
@@ -982,8 +985,11 @@ function __cCipherInit(
   const name: string = cipher;
   const encoding: any = __cOptionEncoding(options);
   const keyBase64: string = __cKeyToBase64(key, encoding, "key");
+  // `null` is how a caller says "no IV" (ECB, or a mode that rejects it);
+  // `undefined` is a missing argument, `ERR_INVALID_ARG_TYPE` in Node.
+  if (iv === undefined) throw new ERR_INVALID_ARG_TYPE("iv", ["string", "ArrayBuffer", "Buffer", "TypedArray", "DataView"], iv);
   let ivBase64: string = "";
-  if (iv !== null && iv !== undefined) {
+  if (iv !== null) {
     ivBase64 = __cToBase64(iv, encoding, "iv");
   }
   let authTagLength: number = -1;
@@ -1121,10 +1127,10 @@ class KeyObject {
       }
       return bytes;
     }
-    let opts: any = options;
-    if (opts === undefined || opts === null) opts = {};
-    __cValidateObject(opts, "options");
-    return __cExportKey(this, opts, "options");
+    // An asymmetric key has no default encoding: `export()` with no options
+    // object is `ERR_INVALID_ARG_TYPE`, as `parseKeyEncoding` makes it.
+    __cValidateObject(options, "options");
+    return __cExportKey(this, options, "options");
   }
 
   // The structured clone `MessagePort.postMessage` takes.
@@ -1135,7 +1141,7 @@ class KeyObject {
   // `keyObject.toCryptoKey(algorithm, extractable, keyUsages)`.
   toCryptoKey(algorithm: any, extractable: any, keyUsages: any): any {
     const alg: any = __cAlgorithm(algorithm);
-    return __cMakeCryptoKey(this, alg, __cAlgorithmName(alg), Boolean(extractable), keyUsages);
+    return __cMakeCryptoKey(this, alg, __cKeyAlgorithmName(alg), Boolean(extractable), keyUsages);
   }
 
   equals(other: any): boolean {
@@ -1334,6 +1340,9 @@ function __cExportKey(key: any, options: any, name: string): any {
   const kind: string = String(key.type);
   const format: any = options.format === undefined ? "pem" : options.format;
   if (format === "jwk") {
+    if (options.passphrase !== undefined || options.cipher !== undefined) {
+      throw new ERR_CRYPTO_INCOMPATIBLE_KEY_OPTIONS("The selected key encoding jwk does not support encryption.");
+    }
     const payload: string = __cPayload(
       __cNative.cryptoKeyJwk(kind, String(key.__cBase64)),
     );
@@ -1433,7 +1442,11 @@ function __cGenerateKeyPair(type: any, options: any): any {
   __cValidateString(type, "type");
   const kind: string = type;
   let opts: any = options;
-  if (opts === undefined) opts = {};
+  // The parameterised types have no defaults, so their options object is
+  // required; the OKP types take none and may omit it.
+  const needsOptions: boolean =
+    kind === "rsa" || kind === "rsa-pss" || kind === "dsa" || kind === "ec" || kind === "dh";
+  if (opts === undefined && !needsOptions) opts = {};
   __cValidateObject(opts, "options");
   let bits: number = 0;
   let exponent: number = 65537;
@@ -1465,6 +1478,12 @@ function __cGenerateKeyPair(type: any, options: any): any {
   } else if (kind === "ec") {
     __cValidateString(opts.namedCurve, "options.namedCurve");
     curve = opts.namedCurve;
+    // `paramEncoding` is `named` (the only one this build writes) or
+    // `explicit`; anything else is rejected as in `lib/internal/crypto/keygen.js`.
+    const paramEncoding: any = opts.paramEncoding;
+    if (paramEncoding !== undefined && paramEncoding !== "named" && paramEncoding !== "explicit") {
+      throw new ERR_INVALID_ARG_VALUE("options.paramEncoding", paramEncoding, "is invalid");
+    }
     if (curve === "Oakley-EC2N-3" || curve === "Oakley-EC2N-4") {
       const error: any = new Error("error:1C800082:Provider routines::missing OID");
       error.code = "ERR_OSSL_MISSING_OID";
@@ -1739,7 +1758,6 @@ function __cJoinChunks(chunks: string[]): string {
 
 function __cRsaCrypt(op: string, key: any, buffer: any, defaultPadding: number): any {
   const wantPrivate: boolean = op === "privateDecrypt" || op === "privateEncrypt";
-  const parts: string[] = __cImportKey(key, wantPrivate, "key");
   let padding: number = defaultPadding;
   let hash: string = "";
   let label: string = "";
@@ -1759,6 +1777,18 @@ function __cRsaCrypt(op: string, key: any, buffer: any, defaultPadding: number):
     }
     if (key.oaepLabel !== undefined) label = __cKeyBytes(key.oaepLabel, key.encoding, "key.oaepLabel");
   }
+  // The options -- including whether `oaepHash` names a digest at all -- are
+  // checked before the key is parsed, as in Node, so a bad digest with a key
+  // of the wrong kind is `ERR_OSSL_EVP_INVALID_DIGEST` (test-crypto-rsa-dsa).
+  if (hash !== "") {
+    const probe: string = String(__cNative.cryptoHashInit(hash, -1));
+    if (probe.charAt(0) !== "+") {
+      __cTakeError();
+      throw new NodeError("ERR_OSSL_EVP_INVALID_DIGEST", "Invalid digest");
+    }
+    __cNative.cryptoHashFree(Number(probe.slice(1)));
+  }
+  const parts: string[] = __cImportKey(key, wantPrivate, "key");
   // A string `buffer` is decoded with the key object's `encoding`, as Node's
   // `getArrayBufferOrView(buffer, 'buffer', options.encoding)` does.
   let dataEncoding: any = undefined;
@@ -1887,11 +1917,16 @@ class __CECDHClass {
     const shape: string = __cEcdhFormat(format);
     // An undecodable point is Node's generic `ERR_CRYPTO_OPERATION_FAILED`
     // here (`ECDH::ConvertKey`), as it is in `setPublicKey` above.
-    const uncompressed: any = __cMaybePayload(__cNative.cryptoEcdhConvert(name, point, false));
-    if (uncompressed === undefined) {
-      throw new NodeError("ERR_CRYPTO_OPERATION_FAILED", "Failed to convert Buffer to EC_POINT");
+    // An unknown curve keeps its own `ERR_CRYPTO_INVALID_CURVE`.
+    const converted: string = String(__cNative.cryptoEcdhConvert(name, point, false));
+    if (converted.charAt(0) !== "+") {
+      const error: any = __cTakeError();
+      if (String(error.code) === "ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY") {
+        throw new NodeError("ERR_CRYPTO_OPERATION_FAILED", "Failed to convert Buffer to EC_POINT");
+      }
+      throw error;
     }
-    return __cFromBase64(__cEcdhPoint(name, String(uncompressed), shape), outEnc);
+    return __cFromBase64(__cEcdhPoint(name, converted.slice(1), shape), outEnc);
   }
 }
 
@@ -3192,6 +3227,19 @@ function __cAlgorithmName(algorithm: any): string {
   throw __cDomError("NotSupportedError", "Unrecognized algorithm name");
 }
 
+// The ML-DSA parameter sets Node 25's `keyObject.toCryptoKey` accepts
+// (`test-crypto-key-objects-to-crypto-key.js`). Only `toCryptoKey` knows
+// them: the `subtle` operations here do not implement ML-DSA yet.
+const __C_WEB_PQC_ALGORITHMS: string[] = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"];
+
+function __cKeyAlgorithmName(algorithm: any): string {
+  const upper: string = String(__cAlgorithm(algorithm).name).toUpperCase();
+  for (const known of __C_WEB_PQC_ALGORITHMS) {
+    if (known === upper) return known;
+  }
+  return __cAlgorithmName(algorithm);
+}
+
 function __cHashName(hash: any): string {
   if (hash === undefined) throw new ERR_INVALID_ARG_TYPE("algorithm.hash", "string", hash);
   const name: any = typeof hash === "string" ? hash : hash.name;
@@ -3304,7 +3352,10 @@ function __cMakeCryptoKey(keyObject: any, alg: any, name: string, extractable: a
       throw __cDomError("SyntaxError", "Usages cannot be empty when importing a private key.");
     }
     const keyType: string = String(keyObject.asymmetricKeyType);
-    if (name === "Ed25519" || name === "Ed448" || name === "X25519" || name === "X448") {
+    if (
+      name === "Ed25519" || name === "Ed448" || name === "X25519" || name === "X448" ||
+      __C_WEB_PQC_ALGORITHMS.indexOf(name) >= 0
+    ) {
       if (keyType !== name.toLowerCase()) throw __cDomError("DataError", "Invalid key type");
     } else if (name.indexOf("RSA") === 0) {
       if (keyType !== "rsa" && keyType !== "rsa-pss") throw __cDomError("DataError", "Invalid key type");
