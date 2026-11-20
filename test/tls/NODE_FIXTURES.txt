@@ -233,3 +233,4 @@ test/fixtures/keys/x448_public.pem
 test/fixtures/0-dns/0-dns-cert.pem
 test/fixtures/0-dns/0-dns-key.pem
 test/fixtures/google_ssl_hello.bin
+test/fixtures/tls-connect.js

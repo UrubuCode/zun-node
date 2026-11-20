@@ -695,6 +695,11 @@ fn server_config(options: &Options, verdict: Verdict) -> Result<ServerConfig, St
         .with_cert_resolver(Arc::new(Resolver { default, by_name }));
     config.alpn_protocols = alpn_from(options);
     config.ignore_client_order = options.flag("honorCipherOrder");
+    // No resumption is offered (see test/tls/README.md), so no TLS 1.3 tickets
+    // are sent. A ticket arriving after the handshake is unread data on a
+    // client that rejects the peer and closes at once, and closing a socket
+    // with unread data sends a TCP reset the server then reports as an error.
+    config.send_tls13_tickets = 0;
     Ok(config)
 }
 

@@ -164,6 +164,37 @@ case "$SRC" in
     SRC="$ESM_SRC";;
 esac
 
+# `require(fixtures.path('tls-connect'))` loads a *code* fixture that itself
+# requires modules (`tls`, `util`, `assert`, `../common`). The late fixture
+# inliner below runs after the require rewriting, so the fixture's own requires
+# would be left unresolved. A `.js` code fixture named without its extension is
+# therefore spliced in here, before anything else, as an IIFE returning its
+# `module.exports`; its requires are then rewritten like the test's own.
+JS_FIXTURE_DIR="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
+if grep -q "require(fixtures\.path('[^'.]*'))" "$SRC" 2>/dev/null; then
+  FIX_SRC="$(mktemp)"
+  FIXTURE_DIR="$JS_FIXTURE_DIR" perl -0pe '
+    sub __codefix {
+      my ($name) = @_;
+      my $file = "$ENV{FIXTURE_DIR}/$name.js";
+      return undef unless -f $file;
+      open(my $fh, "<", $file) or return undef;
+      local $/; my $text = <$fh>; close($fh);
+      $text =~ s/^\x{FEFF}//;
+      $text =~ s/^\s*["\x27]use strict["\x27];?//m;
+      # Engine workaround (UrubuCode/zun#178): inside a function expression a
+      # parameter that is reassigned *and* captured reads undefined.
+      # `tls-connect.js` does `callback = common.mustCall(callback)` in
+      # `exports.connect = function connect(options, callback)`, so the
+      # reassigned parameter becomes a `let` local, which captures correctly.
+      $text =~ s#function (\w+)\(options, callback\) \{\s*callback = #function $1(options, __callback0) \{\n  let callback = __callback0;\n  callback = #g;
+      return "((function (): any { const module: any = { exports: {} }; const exports: any = module.exports;\n" . $text . "\nreturn module.exports; })())";
+    }
+    s{require\(fixtures\.path\(\x27([^\x27.]*)\x27\)\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
+  ' "$SRC" > "$FIX_SRC"
+  SRC="$FIX_SRC"
+fi
+
 # ---------------------------------------------------------------------------
 # The module table: <specifier> <module object> <canonical binding>
 #

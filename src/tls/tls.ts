@@ -211,6 +211,24 @@ class SecureContext {
       honorCipherOrder: false,
       pfx: false,
     };
+    // Node's `context` is the native `SecureContext` binding; tests reach into
+    // it to add material after creation. Each mutator edits the same option
+    // state the engine record is built from, so later sessions see it.
+    const state: any = this._tls;
+    this.context.addCACert = function (ca: any): void {
+      for (const item of __tlsCollect("ca", ca, false, { value: undefined })) state.ca.push(item);
+    };
+    this.context.setCert = function (cert: any): void {
+      state.cert = __tlsCollect("cert", cert, false, { value: undefined });
+    };
+    this.context.setKey = function (key: any, passphrase?: any): void {
+      const pass: any = { value: passphrase === undefined || passphrase === null ? undefined : String(passphrase) };
+      state.key = __tlsCollect("key", key, true, pass);
+      state.passphrase = pass.value;
+    };
+    this.context.setCiphers = function (ciphers: any): void {
+      state.ciphers = ciphers;
+    };
   }
 }
 
