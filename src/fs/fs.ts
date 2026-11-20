@@ -1908,7 +1908,9 @@ function __fsMakeCallback(callback: any): any {
 const __fsOutbox: any[] = [];
 
 function __fsDeliver(callback: any, args: any[]): void {
-  const entry: any = { args: args };
+  // The delivery is the request Node's `FSReqCallback` stands for, so it is
+  // listed by `process._getActiveRequests()` until its callback runs.
+  const entry: any = { args: args, request: __processRequestOpened("FSReqCallback") };
   // `__evRawSet` so the callable lands in the slot the rest of the object model
   // can read back (zun#32).
   __evRawSet(entry, "fn", callback);
@@ -1919,6 +1921,7 @@ function __fsDeliver(callback: any, args: any[]): void {
 function __fsDrainOutbox(): void {
   if (Number(__fsOutbox.length) === 0) return;
   const entry: any = __fsOutbox.shift();
+  __processRequestClosed(entry.request);
   __evCall(entry.fn, entry.args);
 }
 

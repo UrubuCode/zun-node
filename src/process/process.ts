@@ -2044,6 +2044,7 @@ const process: any = {
   // `src/timers/timers.ts` reports.
   getActiveResourcesInfo(): string[] {
     const out: string[] = [];
+    for (const request of __processRequestTable.requests) out.push(String(request.provider));
     for (const provider of __processHandleTable.providers) out.push(String(provider));
     for (const name of __timerActiveResources()) out.push(name);
     return out;
@@ -2055,8 +2056,13 @@ const process: any = {
     for (const owner of __processHandleTable.owners) out.push(owner);
     return out;
   },
+  // `process._getActiveRequests()` — the requests issued and not yet
+  // completed; `node:fs` registers each callback-form operation until its
+  // callback is delivered (`__processRequestOpened`).
   _getActiveRequests(): any[] {
-    return [];
+    const out: any[] = [];
+    for (const request of __processRequestTable.requests) out.push(request);
+    return out;
   },
   // `process.ref` / `process.unref`: Node 25's generic refcount hooks, which
   // accept either the `nodejs.ref` symbol protocol or the legacy
@@ -2117,6 +2123,27 @@ function __processHandleClosed(owner: any): void {
   }
   __processHandleTable.owners = kept;
   __processHandleTable.providers = keptProviders;
+}
+
+// The in-flight requests `_getActiveRequests()` and `getActiveResourcesInfo()`
+// report: one object per request, carrying the libuv provider name
+// (`FSReqCallback` for `node:fs`). A module calls `__processRequestOpened`
+// when it issues a request and `__processRequestClosed` with the returned
+// object when the request's callback is about to run.
+const __processRequestTable: any = { requests: [] };
+
+function __processRequestOpened(provider: string): any {
+  const request: any = { provider: provider };
+  __processRequestTable.requests.push(request);
+  return request;
+}
+
+function __processRequestClosed(request: any): void {
+  const kept: any[] = [];
+  for (const existing of __processRequestTable.requests) {
+    if (existing !== request) kept.push(existing);
+  }
+  __processRequestTable.requests = kept;
 }
 
 // `process.ref(x)` / `process.unref(x)`.
