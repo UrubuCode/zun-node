@@ -211,8 +211,9 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')\|requi
     # `const { assert, connect, keys, tls } = require(fixtures.path(...))` is
     # how tests import tls-connect. It becomes one plain `const` per name.
     my $__n = 0;
-    s{^const\s*\{([\w\s,]+)\}\s*=\s*require\(fixtures\.path\(\x27([^\x27.]*)\x27\)\);}{
-      my ($names, $fix) = ($1, $2);
+    # `const { assertEqualCerts } = require(\x27../common/tls\x27)` likewise.
+    s{^const\s*\{([\w\s,]+)\}\s*=\s*require\((?:fixtures\.path\(\x27([^\x27.]*)\x27\)|\x27(\.\./common/tls)\x27)\);}{
+      my ($names, $fix) = ($1, defined $2 ? $2 : $3);
       my $r = __codefix($fix);
       if (defined $r) {
         my $tmp = "__codeFixture" . $__n++;

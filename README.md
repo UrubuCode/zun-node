@@ -1424,7 +1424,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-tls:start -->
 ### Node.js v25 `tls` compatibility
 
-`███████░░░░░░░░░░░░░░░░░` **30.6%** — 64 / 209 Node `test-tls-*` tests passing
+`██████████░░░░░░░░░░░░░░` **44.5%** — 93 / 209 Node `test-tls-*` tests passing
 <!-- node-tls:end -->
 
 > `tls` is **Zun TypeScript over `net` and a rustls engine**: the session is a
