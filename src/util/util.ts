@@ -3380,8 +3380,7 @@ function parseEnv(content: any): any {
         // quote character included, which is what Node's parser yields.
         i = valueStart;
         const lineEnd = __utilLineEnd(text, i);
-        value = quote + text.slice(i, lineEnd).trim();
-        value = value.slice(1);
+        value = (quote + text.slice(i, lineEnd)).trim();
         i = lineEnd;
       }
     } else {
