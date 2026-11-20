@@ -164,6 +164,17 @@ case "$SRC" in
     SRC="$ESM_SRC";;
 esac
 
+# Transpiler output (esbuild's `var import_node_test = require("node:test");`,
+# e.g. fixtures/test-runner/coverage/stdin.test.js) spells the specifier in
+# double quotes, which every rule below, written for Node's own style, misses.
+# Only a whole-line declaration is normalised, so a `require("...")` inside a
+# string literal (the source of a `-e` child) is left alone.
+if grep -Eq '^[[:space:]]*(const|let|var)[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*=[[:space:]]*require\("[^"'"'"']*"\);?[[:space:]]*$' "$SRC"; then
+  DQ_SRC="$(mktemp)"
+  perl -pe 's/^(\s*(?:const|let|var)\s+[A-Za-z_\$][\w\$]*\s*=\s*require\()"([^"\x27]*)"(\);?\s*)$/$1\x27$2\x27$3/' "$SRC" > "$DQ_SRC"
+  SRC="$DQ_SRC"
+fi
+
 # ---------------------------------------------------------------------------
 # The module table: <specifier> <module object> <canonical binding>
 #
@@ -1161,6 +1172,10 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   printf "s|\\.catch(common\\.mustCall|.catch(__commonMustCall|g\n"
   printf "s|\\.catch(common\\.mustNotCall|.catch(__commonMustNotCall|g\n"
   printf "s|\\.finally(common\\.mustCall|.finally(__commonMustCall|g\n"
+  # A promise executor is the same position: `new Promise(box)` throws
+  # "invalid argument to built-in function" (zun#142);
+  # test-runner-root-after-with-refed-handles.js.
+  printf "s|new Promise(common\\.mustCall|new Promise(__commonMustCall|g\n"
   # The rejection handler is a reaction too: `.then(common.mustNotCall(),
   # common.mustCall((err) => ...))` -- the shape of every "this promise must
   # reject" check -- has its second argument rewritten once the first one has
