@@ -1184,6 +1184,11 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # `type Array has no fields` (https://github.com/UrubuCode/zun/issues/17).
   # `Array.from(arguments)` is the same copy (test-timers-args.js).
   printf 's/\\[\\]\\.slice\\.call(arguments)/Array.from(arguments)/g\n'
+  # `eval('%%OptimizeFunctionOnNextCall(f)')` and friends are V8 natives
+  # syntax (`--allow-natives-syntax`): optimisation hints with no observable
+  # effect, and `eval` of a string is refused by this engine. They become
+  # `undefined` (test-timers-now.js, test-timers-fast-calls.js).
+  printf "s/eval('%%[A-Za-z]*([^()']*)')/undefined/g\n"
 
   # `../common` and `../common/fixtures` are bound by the harness itself.
   printf "s#^\\(const\\|let\\|var\\)[[:space:]]\\{1,\\}common[[:space:]]*=[[:space:]]*require('\\.\\./common')[[:space:]]*;[[:space:]]*\$##\n"
