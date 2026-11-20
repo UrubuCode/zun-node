@@ -130,7 +130,15 @@ class __BufDOMException extends Error {
 // `CONDITIONAL_FILES` in `tools/bundle_node_test.sh`).
 class ERR_UNKNOWN_ENCODING extends NodeTypeError {
   constructor(encoding: any) {
-    super("ERR_UNKNOWN_ENCODING", "Unknown encoding: " + String(encoding));
+    // Node formats the name with `%s`, which inspects an object (`{}`) rather
+    // than stringifying it (`[object Object]`).
+    super(
+      "ERR_UNKNOWN_ENCODING",
+      "Unknown encoding: " +
+        (typeof encoding === "object" && encoding !== null
+          ? inspect(encoding, { depth: 0, colors: false, compact: 3 })
+          : String(encoding)),
+    );
   }
 }
 

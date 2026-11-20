@@ -2597,12 +2597,12 @@ class Readable extends Stream {
   }
 
   // `hasInitialValue` is `arguments.length > 1` in Node. A class method has no
-  // `arguments` object here, and the mere word injects a synthetic rest
-  // parameter into the enclosing function (zun#40), so the presence test is
-  // `initialValue !== undefined` — which differs from Node only for an
-  // explicit `reduce(fn, undefined)`.
-  reduce(reducer: any, initialValue?: any, options?: any): any {
-    return __sOpReduce(this, reducer, initialValue, options, initialValue !== undefined);
+  // `arguments` object here (and the mere word injects a synthetic rest
+  // parameter into the enclosing function, zun#40), so the count comes from an
+  // explicit rest parameter: an explicit `reduce(fn, undefined)` has one.
+  reduce(reducer: any, ...rest: any[]): any {
+    const count = Number(rest.length);
+    return __sOpReduce(this, reducer, count > 0 ? rest[0] : undefined, count > 1 ? rest[1] : undefined, count > 0);
   }
 
   // ---- accessors ----------------------------------------------------------
@@ -5526,3 +5526,14 @@ const __node_stream: any = {
     return __sAbvToBuf(chunk);
   },
 };
+
+// `stream.pipeline[util.promisify.custom]` is `stream/promises`' `pipeline`
+// (and the same for `finished`), so `promisify(stream.pipeline)` answers the
+// very function `require('stream/promises').pipeline` is.
+{
+  const custom: any = Symbol.for("nodejs.util.promisify.custom");
+  const pipelineFn: any = __node_stream.pipeline;
+  pipelineFn[custom] = __node_stream_promises.pipeline;
+  const finishedFn: any = __node_stream.finished;
+  finishedFn[custom] = __node_stream_promises.finished;
+}
