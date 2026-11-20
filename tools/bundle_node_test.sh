@@ -1688,6 +1688,23 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
 RENAME_BLOCK_LOCALS="$(cat <<'EOF_BLOCKS'
 local $/; my $src = <STDIN>;
 my @lines = split /\n/, $src, -1;
+# Pass 0: `const R = Stream.Readable;` (any indentation) is an alias of a
+# canonical class read off a module or class value. `new R()` over that `any`
+# value is "value is not a constructor", so the alias is collapsed back to the
+# class itself, as the require-level alias rule does for
+# `const { Readable: R } = require('stream')`.
+my %alias;
+for my $l (@lines) {
+  if ($l =~ /^\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*(?:stream|Stream|__node_stream)\.(Readable|Writable|Duplex|Transform|PassThrough)\s*;\s*$/ && $1 ne $2) {
+    $alias{$1} = $2; $l = '';
+  }
+}
+if (%alias) {
+  my $aalt = join '|', map { quotemeta } keys %alias;
+  for my $l (@lines) {
+    $l =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($aalt)\b(?!\s*:(?!:))}{defined $1 ? $1 : $alias{$2}}ge;
+  }
+}
 # Pass 1: top-level blocks (a line that is exactly `{` .. exactly `}`), and the
 # names each declares at its own indentation.
 my (@blocks, %count, $cur);
