@@ -800,6 +800,12 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
       gsub(/^[[:space:]]+/, "", entry); gsub(/[[:space:]]+$/, "", entry);
       if (entry == "") continue;
       if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*$/) {
+        # A canonical class binding of this module object (`Readable` of
+        # `__node_stream`) is already the bundle-level class: redeclaring it
+        # as a property read would shadow the class with an `any` value. The
+        # one-line spelling is dropped by the require rewrite; this is the
+        # same rule for a pattern that spans lines.
+        if (index("," canon_of(obj) ",", "," entry ",") > 0) { out = out ";"; continue; }
         out = out kw " " entry " = " obj "." entry "; ";
       } else if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*[A-Za-z_$][A-Za-z0-9_$]*$/) {
         key = entry; sub(/[[:space:]]*:.*$/, "", key);
@@ -808,6 +814,14 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
       } else { ok = 0; break; }
     }
     if (ok == 1 && out != "") return out;
+  }
+  return "";
+}
+function canon_of(obj,   n, pairs, i, eq) {
+  n = split(CANONS, pairs, ";");
+  for (i = 1; i <= n; i++) {
+    eq = index(pairs[i], "=");
+    if (eq > 0 && substr(pairs[i], 1, eq - 1) == obj) return substr(pairs[i], eq + 1);
   }
   return "";
 }
@@ -1636,7 +1650,7 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # such a local is declared `: any`. Emitted only for a bundle that requires
   # `stream`, so every other corpus' bundle stays byte-identical.
   if requires_module "stream"; then
-    printf '%s\n' "s#\b\(const\|let\|var\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*new[[:space:]]\{1,\}\(\(stream\.\)\{0,1\}\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\)\)\b#\1 \2: any = new \3#g"
+    printf '%s\n' "s#\b\(const\|let\|var\)[[:space:]]\{1,\}\([A-Za-z_\$][A-Za-z0-9_\$]*\)[[:space:]]*=[[:space:]]*new[[:space:]]\{1,\}\(\(stream\.\)\{0,1\}\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\|EventEmitter\|EventTarget\)\)\b#\1 \2: any = new \3#g"
     # `Function()` with no arguments is an empty function; through an `any`
     # receiver the engine compiles it as `new Function('')` and answers
     # `EvalError: code generation from strings disallowed`.
@@ -1681,6 +1695,75 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
     done
   fi
 } > "$REWRITE"
+
+# A bare `{ ... }` block at module top level is flattened into module scope
+# (https://github.com/UrubuCode/zun/issues/81): sibling blocks that each
+# declare `const r = new Readable({ read() { r.push(...) } })` share one `r`,
+# so the first block's callback runs against the last block's stream. Node's
+# corpus is written almost entirely in that shape. A name that more than one
+# top-level block declares therefore gets a block-unique spelling inside each
+# block (`r__zb3`); quoted text, member reads and object keys are left alone.
+RENAME_BLOCK_LOCALS="$(cat <<'EOF_BLOCKS'
+local $/; my $src = <STDIN>;
+my @lines = split /\n/, $src, -1;
+# Pass 0: `const R = Stream.Readable;` (any indentation) is an alias of a
+# canonical class read off a module or class value. `new R()` over that `any`
+# value is "value is not a constructor", so the alias is collapsed back to the
+# class itself, as the require-level alias rule does for
+# `const { Readable: R } = require('stream')`.
+my %alias;
+for my $l (@lines) {
+  if ($l =~ /^\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*(?:stream|Stream|__node_stream)\.(Readable|Writable|Duplex|Transform|PassThrough)\s*;\s*$/ && $1 ne $2) {
+    $alias{$1} = $2; $l = '';
+  }
+}
+if (%alias) {
+  my $aalt = join '|', map { quotemeta } keys %alias;
+  for my $l (@lines) {
+    $l =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($aalt)\b(?!\s*:(?!:))}{defined $1 ? $1 : $alias{$2}}ge;
+  }
+}
+# Pass 1: top-level blocks (a line that is exactly `{` .. exactly `}`), and the
+# names each declares at its own indentation.
+my (@blocks, %count, $cur);
+for my $i (0 .. $#lines) {
+  my $l = $lines[$i];
+  if (!defined $cur && $l =~ /^\{\s*$/) { $cur = { from => $i, names => {} }; next; }
+  if (defined $cur && $l =~ /^\}\s*$/) { $cur->{to} = $i; push @blocks, $cur; $count{$_}++ for keys %{$cur->{names}}; undef $cur; next; }
+  if (defined $cur && $l =~ /^  (?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\()/) { $cur->{names}{defined $1 ? $1 : $2} = 1; }
+}
+# Pass 2: inside each block, a name another block declares too gets a
+# block-unique spelling. Quoted text, member reads and object keys are left alone.
+my $n = 0;
+for my $b (@blocks) {
+  $n++;
+  my @names = grep { $count{$_} > 1 } keys %{$b->{names}};
+  next unless @names;
+  my $alt = join '|', map { quotemeta } @names;
+  for my $i ($b->{from} + 1 .. $b->{to} - 1) {
+    $lines[$i] =~ s{\b((?:const|let|var|function)\s+\*?\s*|function\s*\*\s*)($alt)\b}{$1$2__zb$n}g;
+    # A method shorthand (`write(chunk, enc, cb) {` inside
+    # `const write = new Writable({ ... })`) is a property name, not a
+    # reference: its leading name is shielded from the rename below.
+    my $shield = '';
+    if ($lines[$i] =~ s{^(\s*(?:(?:async|get|set|static)\s+)*\*?\s*)($alt)(\s*\([^;()]*\)\s*\{\s*)$}{$1\x00$3}) { $shield = $2; }
+    # (Template literals are not skipped: their `${...}` holes are code.)
+    $lines[$i] =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($alt)\b(?!\s*:(?!:))}{defined $1 ? $1 : "$2__zb$n"}ge;
+    $lines[$i] =~ s{\x00}{$shield} if $shield ne '';
+  }
+}
+print join "\n", @lines;
+EOF_BLOCKS
+)"
+
+# Node's stream constructors are plain functions that construct when called
+# without `new` (`Readable({ read() {} })`, `stream.Writable({...})`,
+# `assert(Duplex() instanceof Duplex)`), and about a dozen files rely on it.
+# Here they are classes, and a class called as a function throws (and the
+# engine misreports it as `Readable is not defined`). The test body's calls are
+# therefore spelled with `new`; a member access, an existing `new` and a
+# `function Readable(` declaration are left alone.
+CALL_STREAM_CLASSES='s/(?<![\w\$.])(?<!new )(?<!function )((?:stream\.)?(?:Readable|Writable|Duplex|Transform|PassThrough)\()/new $1/g'
 
 # ---------------------------------------------------------------------------
 # Emit the bundle.
@@ -1745,9 +1828,10 @@ $obj
   # quoted string (`'Assertion failed: console.assert ...'` in
   # test-console.js). The perl pass puts the name back inside single- and
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
-  sed -f "$REWRITE" "$SRC" \
+  perl -pe "$CALL_STREAM_CLASSES" "$SRC" | sed -f "$REWRITE" \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
-    | awk "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS"
+    | awk -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
+    | perl -e "$RENAME_BLOCK_LOCALS"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
   echo "__zunHarnessFinish();"

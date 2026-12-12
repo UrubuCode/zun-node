@@ -99,6 +99,10 @@ function __mustCallInner(fn: any, criteria: any, field: string, bare?: any): any
     const named: any = target.name;
     if (typeof named === "string" && named !== "") record.name = named;
   }
+  // Debugging aid: with ZUN_NODE_MUSTCALL_TRACE set, a mismatch also prints
+  // where the wrapper was created (the engine's stack frames carry source
+  // offsets into the bundle).
+  if (process.env.ZUN_NODE_MUSTCALL_TRACE !== undefined) record.site = String(new Error("site").stack);
   __mustCallChecks.push(record);
 
   // A function expression (not a declaration) with no declared parameters, so
@@ -211,7 +215,8 @@ function __runCallChecks(): void {
           String(actual) +
           " times, expected " +
           (record.field === "minimum" ? "at least " : "exactly ") +
-          String(expected),
+          String(expected) +
+          (record.site === undefined ? "" : "\n" + String(record.site)),
       );
     }
   }

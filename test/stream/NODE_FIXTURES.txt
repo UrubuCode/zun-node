@@ -1,0 +1,3 @@
+test/fixtures/x.txt
+test/fixtures/file-to-read-with-bom.txt
+test/fixtures/file-to-read-without-bom.txt

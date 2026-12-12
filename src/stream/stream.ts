@@ -423,6 +423,12 @@ function __sJoinChunks(list: any[]): any {
 // Validators (`lib/internal/validators.js`)
 // ---------------------------------------------------------------------------
 
+// `Buffer.isEncoding`. `__bufNormalizeEncoding` answers `""` (not `undefined`)
+// for a name it does not know, and `"utf8"` for `undefined`.
+function __sIsEncoding(value: any): boolean {
+  return typeof value === "string" && value !== "" && __bufNormalizeEncoding(value) !== "";
+}
+
 function __sValidateFunction(value: any, name: string): void {
   if (!__sIsFn(value)) throw new ERR_INVALID_ARG_TYPE(name, "function", value);
 }
@@ -622,7 +628,7 @@ function __sNewReadableState(options: any, stream: any, isDuplex: boolean): any 
     defaultEncoding === "utf-8"
   ) {
     state.defaultEncoding = "utf8";
-  } else if (__bufNormalizeEncoding(defaultEncoding) !== undefined) {
+  } else if (__sIsEncoding(defaultEncoding)) {
     state.defaultEncoding = defaultEncoding;
   } else {
     throw new ERR_UNKNOWN_ENCODING(defaultEncoding);
@@ -704,7 +710,7 @@ function __sNewWritableState(options: any, stream: any, isDuplex: boolean): any 
     defaultEncoding === "utf-8"
   ) {
     state.defaultEncoding = "utf8";
-  } else if (__bufNormalizeEncoding(defaultEncoding) !== undefined) {
+  } else if (__sIsEncoding(defaultEncoding)) {
     state.defaultEncoding = defaultEncoding;
   } else {
     throw new ERR_UNKNOWN_ENCODING(defaultEncoding);
@@ -927,6 +933,11 @@ function __sHookFlush(stream: any, cb: any): any {
 
 function __sDuck(value: any, name: string): boolean {
   if (!__sIsObj(value) && typeof value !== "function") return false;
+  // A built-in Promise's methods read back as `undefined` through `any` as
+  // well (zun#19), so `then`-sniffing a real Promise needs the same help.
+  if (value instanceof Promise) {
+    if (name === "then" || name === "catch" || name === "finally") return true;
+  }
   // This module's own classes first: a class method reads back as `undefined`
   // through an `any` receiver (zun#19), so a real `Readable` would answer
   // `false` for `pipe`. The hierarchy is the authority for those names.
@@ -1532,7 +1543,7 @@ function __sPrependListener(emitter: any, event: string, fn: any): void {
 function __sLegacyPipe(source: any, dest: any, options?: any): any {
   // `cleanup` and `onerror` reference each other, so both live on one holder
   // object rather than being two mutually recursive `const` closures.
-  const shared: any = { didOnEnd: false, cleanup: null, onerror: null };
+  const shared: any = { didOnEnd: false, cleanup: null, onerrorSource: null, onerrorDest: null };
 
   const ondata: any = function (chunk: any): void {
     if (dest.writable === true && dest.write(chunk) === false && __sDuck(source, "pause")) {
@@ -1567,24 +1578,30 @@ function __sLegacyPipe(source: any, dest: any, options?: any): any {
     dest.removeListener("drain", ondrain);
     source.removeListener("end", onend);
     source.removeListener("close", onclose);
-    source.removeListener("error", shared.onerror);
-    dest.removeListener("error", shared.onerror);
+    source.removeListener("error", shared.onerrorSource);
+    dest.removeListener("error", shared.onerrorDest);
     source.removeListener("end", shared.cleanup);
     source.removeListener("close", shared.cleanup);
     dest.removeListener("close", shared.cleanup);
   };
   shared.cleanup = cleanup;
 
-  const onerror: any = function (er: any): void {
-    __sInvoke(shared.cleanup, []);
-    if (Number(__eventsListenerCount(dest, "error")) === 0) {
-      __evEmit(dest, "error", [er]);
-    }
+  // Node's `onerror` re-emits on `this`, the emitter the error arrived on,
+  // when nothing else listens there (so an unhandled error still throws).
+  // One closure per emitter stands in for the receiver.
+  const makeOnerror: any = function (emitter: any): any {
+    return function (er: any): void {
+      __sInvoke(shared.cleanup, []);
+      if (Number(__eventsListenerCount(emitter, "error")) === 0) {
+        __evEmit(emitter, "error", [er]);
+      }
+    };
   };
-  shared.onerror = onerror;
+  shared.onerrorSource = __sInvoke(makeOnerror, [source]);
+  shared.onerrorDest = __sInvoke(makeOnerror, [dest]);
 
-  __sPrependListener(source, "error", onerror);
-  __sPrependListener(dest, "error", onerror);
+  __sPrependListener(source, "error", shared.onerrorSource);
+  __sPrependListener(dest, "error", shared.onerrorDest);
 
   source.on("end", cleanup);
   source.on("close", cleanup);
@@ -1728,10 +1745,15 @@ function __sUnshiftByteMode(stream: any, state: any, chunk: any, encoding: any):
   let value: any = chunk;
   if (typeof value === "string") {
     const enc: any = encoding === undefined || encoding === null || encoding === "" ? state.defaultEncoding : encoding;
-    // See the Buffer note: the string stays a string, so an encoding
-    // round-trip is a no-op rather than `Buffer.from(chunk, enc).toString(...)`.
-    if (state.encoding !== enc && state.encoding !== null && state.encoding !== undefined) {
-      value = String(value);
+    // `readableAddChunkUnshiftByteMode`: a string in another encoding is
+    // re-encoded into the stored one, or becomes a Buffer when none is set,
+    // exactly as `push` converts it.
+    if (state.encoding !== enc) {
+      if (state.encoding !== null && state.encoding !== undefined && state.encoding !== "") {
+        value = __sChunkToString(__sStrToBuf(value, enc), state.encoding);
+      } else {
+        value = __sStrToBuf(value, enc);
+      }
     }
   } else if (__sIsAbv(value)) {
     value = __sAbvToBuf(value);
@@ -2533,23 +2555,31 @@ class Readable extends Stream {
   // ---- the async operators (`lib/stream.js` installs these on the
   // prototype from `internal/streams/operators.js`) -------------------------
 
+  // The stream-returning operators validate synchronously, as Node's do: the
+  // generator bodies below only run on the first pull, so a bad argument would
+  // otherwise surface as a later 'error' instead of a throw at the call.
   map(fn: any, options?: any): any {
+    __sOpValidateMap(fn, options);
     return Readable.from(__sOpMap(this, fn, options));
   }
 
   filter(fn: any, options?: any): any {
+    __sOpValidateMap(fn, options);
     return Readable.from(__sOpFilter(this, fn, options));
   }
 
   flatMap(fn: any, options?: any): any {
+    __sOpValidateMap(fn, options);
     return Readable.from(__sOpFlatMap(this, fn, options));
   }
 
   drop(number: any, options?: any): any {
+    __sOpValidateCount(number, options);
     return Readable.from(__sOpDrop(this, number, options));
   }
 
   take(number: any, options?: any): any {
+    __sOpValidateCount(number, options);
     return Readable.from(__sOpTake(this, number, options));
   }
 
@@ -2578,12 +2608,12 @@ class Readable extends Stream {
   }
 
   // `hasInitialValue` is `arguments.length > 1` in Node. A class method has no
-  // `arguments` object here, and the mere word injects a synthetic rest
-  // parameter into the enclosing function (zun#40), so the presence test is
-  // `initialValue !== undefined` — which differs from Node only for an
-  // explicit `reduce(fn, undefined)`.
-  reduce(reducer: any, initialValue?: any, options?: any): any {
-    return __sOpReduce(this, reducer, initialValue, options, initialValue !== undefined);
+  // `arguments` object here (and the mere word injects a synthetic rest
+  // parameter into the enclosing function, zun#40), so the count comes from an
+  // explicit rest parameter: an explicit `reduce(fn, undefined)` has one.
+  reduce(reducer: any, ...rest: any[]): any {
+    const count = Number(rest.length);
+    return __sOpReduce(this, reducer, count > 0 ? rest[0] : undefined, count > 1 ? rest[1] : undefined, count > 0);
   }
 
   // ---- accessors ----------------------------------------------------------
@@ -2779,7 +2809,7 @@ function __sWriteImpl(stream: any, chunk: any, encoding: any, cb: any): any {
   if (state.objectMode !== true) {
     if (enc === undefined || enc === null || enc === "") {
       enc = state.defaultEncoding;
-    } else if (enc !== "buffer" && __bufNormalizeEncoding(enc) === undefined) {
+    } else if (enc !== "buffer" && !__sIsEncoding(enc)) {
       throw new ERR_UNKNOWN_ENCODING(enc);
     }
     if (typeof value === "string") {
@@ -3398,7 +3428,7 @@ class Writable extends Stream {
   setDefaultEncoding(encoding: any): any {
     let enc: any = encoding;
     if (typeof enc === "string") enc = enc.toLowerCase();
-    if (__bufNormalizeEncoding(enc) === undefined) throw new ERR_UNKNOWN_ENCODING(encoding);
+    if (!__sIsEncoding(enc)) throw new ERR_UNKNOWN_ENCODING(encoding);
     this._writableState.defaultEncoding = enc;
     return this;
   }
@@ -3609,7 +3639,7 @@ class Duplex extends Readable {
   setDefaultEncoding(encoding: any): any {
     let enc: any = encoding;
     if (typeof enc === "string") enc = enc.toLowerCase();
-    if (__bufNormalizeEncoding(enc) === undefined) throw new ERR_UNKNOWN_ENCODING(encoding);
+    if (!__sIsEncoding(enc)) throw new ERR_UNKNOWN_ENCODING(encoding);
     this._writableState.defaultEncoding = enc;
     return this;
   }
@@ -4543,10 +4573,9 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
         }
       } else {
         const pt: any = new PassThrough({ objectMode: true });
-        const then: any = ret === null || ret === undefined ? undefined : ret.then;
-        if (__sIsFn(then)) {
+        if (__sDuck(ret, "then")) {
           h.finishCount = Number(h.finishCount) + 1;
-          __sCall(then, ret, [
+          ret.then(
             function (val: any): void {
               h.value = val;
               if (val !== undefined && val !== null) pt.write(val);
@@ -4557,7 +4586,7 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
               pt.destroy(err);
               __sTick1(finish, err);
             },
-          ]);
+          );
         } else if (__sIsIterable(ret, true)) {
           h.finishCount = Number(h.finishCount) + 1;
           __sPumpToNode(ret, pt, finish, end);
@@ -4800,33 +4829,120 @@ function __sDuplexifyPromise(promise: any): any {
 // `Duplex.from(asyncGeneratorFunction)`: the function is called with the
 // duplex's own written data as its source.
 function __sDuplexifyFunction(fn: any): any {
-  const d: any = new Duplex({
-    objectMode: true,
-    read: function (): void {
-      const self: any = this;
-      if (self.__sDuplexPumping === true) return;
-      self.__sDuplexPumping = true;
-      const produced: any = __sInvoke(fn, [__sStreamAsyncIterator(self, undefined)]);
-      if (__sIsIterable(produced)) {
-        const inner: any = __sReadableFrom(produced);
-        __sDuplexPumpReadInto(self, inner);
-      } else if (__sIsObj(produced) && __sDuck(produced, "then")) {
-        produced.then(
-          function (value: any): void {
-            if (value !== undefined && value !== null) self.push(value);
-            self.push(null);
+  // `duplexify`'s function arm with `fromAsyncGen`, transcribed: the function
+  // is called at once with an async iterable fed by the duplex's own writes,
+  // and what it returns decides the readable side — an iterable becomes it,
+  // a promise makes the duplex write-only and settles its `final`.
+  const g: any = __sFromAsyncGen(fn);
+  const value: any = g.value;
+  if (__sIsIterable(value)) {
+    const isAsync: boolean = __sIsIterable(value, true);
+    const shared: any = {
+      reading: false,
+      readable: null,
+      iterator: __sGetIterator(value, isAsync),
+      isAsync: isAsync,
+    };
+    const d: any = new Duplex({
+      objectMode: true,
+      highWaterMark: 1,
+      write: g.write,
+      final: g.final,
+      read: function (): void {
+        if (shared.reading) return;
+        shared.reading = true;
+        __sFromPump(shared);
+      },
+      destroy: function (err: any, cb: any): void {
+        __sFromClose(shared, err).then(
+          function (): void {
+            __sInvoke(g.destroy, [err, cb]);
           },
-          function (err: any): void {
-            __sErrorOrDestroy(self, err);
+          function (e: any): void {
+            __sInvoke(g.destroy, [e === undefined || e === null ? err : e, cb]);
           },
         );
-      }
-    },
+      },
+    });
+    shared.readable = d;
+    return d;
+  }
+  if (__sIsObj(value) && __sDuck(value, "then")) {
+    const h: any = { d: null };
+    const promise: any = value.then(
+      function (val: any): void {
+        if (val !== undefined && val !== null) throw new ERR_INVALID_RETURN_VALUE("nully", "body", val);
+      },
+      function (err: any): void {
+        __sDestroyer(h.d, err);
+      },
+    );
+    h.d = new Duplex({
+      objectMode: true,
+      readable: false,
+      write: g.write,
+      final: function (cb: any): void {
+        __sInvoke(g.final, [
+          function (): void {
+            promise.then(
+              function (): void {
+                __sTick1(cb, null);
+              },
+              function (err: any): void {
+                __sTick1(cb, err);
+              },
+            );
+          },
+        ]);
+      },
+      destroy: g.destroy,
+    });
+    return h.d;
+  }
+  throw new ERR_INVALID_RETURN_VALUE("Iterable, AsyncIterable or AsyncFunction", "body", value);
+}
+
+// `fromAsyncGen` in `lib/internal/streams/duplexify.js`.
+function __sFromAsyncGen(fn: any): any {
+  const h: any = { promise: null, resolve: null };
+  const reset: any = function (): void {
+    h.promise = new Promise(function (resolve: any): void {
+      h.resolve = resolve;
+    });
+  };
+  reset();
+  const ac: any = new AbortController();
+  const signal: any = ac.signal;
+  const source: any = (async function* (): any {
+    while (true) {
+      const pending: any = h.promise;
+      h.promise = null;
+      const step: any = await pending;
+      __sTick(step.cb);
+      if (step.done === true) return;
+      if (signal.aborted === true) throw new AbortError(undefined, { cause: signal.reason });
+      __sInvoke(reset, []);
+      yield step.chunk;
+    }
+  })();
+  const value: any = __sInvoke(fn, [source, { signal: signal }]);
+  return {
+    value: value,
     write: function (chunk: any, encoding: any, cb: any): void {
-      __sInvoke(cb, []);
+      const resolve: any = h.resolve;
+      h.resolve = null;
+      __sInvoke(resolve, [{ chunk: chunk, done: false, cb: cb }]);
     },
-  });
-  return d;
+    final: function (cb: any): void {
+      const resolve: any = h.resolve;
+      h.resolve = null;
+      __sInvoke(resolve, [{ done: true, cb: cb }]);
+    },
+    destroy: function (err: any, cb: any): void {
+      ac.abort();
+      __sInvoke(cb, [err]);
+    },
+  };
 }
 
 function __sDuplexPumpReadInto(target: any, source: any): void {
@@ -4874,6 +4990,17 @@ function __sDuplexPair(options?: any): any[] {
 // ---------------------------------------------------------------------------
 
 function __sStaticCompose(...streams: any[]): any {
+  return __sComposeList(streams);
+}
+
+// The array form. A direct call of a rest-parameter function with a function
+// value among its arguments dies in the engine ("call did not resolve to a
+// method", zun#194), so internal callers (`readable.compose(fn)`) build the
+// array themselves.
+function __sComposeList(streams: any[]): any {
+  // `lib/internal/streams/compose.js`, transcribed: the head's writable side and
+  // the tail's readable side become the composed duplex's two sides, and the
+  // stages in between are wired with `pipeline`.
   const list: any[] = [];
   const count = Number(streams.length);
   for (let i = 0; i < count; i++) list.push(streams[i]);
@@ -4882,51 +5009,120 @@ function __sStaticCompose(...streams: any[]): any {
 
   const orgStreams: any[] = [];
   for (const entry of list) orgStreams.push(entry);
+  const lastIdx = Number(list.length) - 1;
+  if (typeof list[0] === "function") list[0] = __sDuplexFrom(list[0]);
+  if (typeof list[lastIdx] === "function") list[lastIdx] = __sDuplexFrom(list[lastIdx]);
 
-  const first: any = __sDuplexFrom(list[0]);
-  const last: any = __sDuplexFrom(list[Number(list.length) - 1]);
+  for (let n = 0; n < Number(list.length); n++) {
+    const st: any = list[n];
+    if (!__sIsNodeStream(st) && !__sIsWebStream(st)) continue;
+    if (n < lastIdx && !(__sIsReadable(st) === true || __sIsReadableStream(st) || __sIsTransformStream(st))) {
+      throw new ERR_INVALID_ARG_VALUE("streams[" + String(n) + "]", orgStreams[n], "must be readable");
+    }
+    if (n > 0 && !(__sIsWritable(st) === true || __sIsWritableStream(st) || __sIsTransformStream(st))) {
+      throw new ERR_INVALID_ARG_VALUE("streams[" + String(n) + "]", orgStreams[n], "must be writable");
+    }
+  }
 
-  const d: any = new Duplex({
-    objectMode: true,
-    writableObjectMode: true,
-    readableObjectMode: true,
-    write: function (chunk: any, encoding: any, cb: any): void {
-      if (first.write(chunk, encoding) === false) {
-        first.once("drain", function (): void {
-          __sInvoke(cb, []);
-        });
+  // Node's closure variables. `onclose` starts out `undefined` and becomes
+  // `null` once the inner pipeline has settled.
+  const c: any = { ondrain: null, onfinish: null, onreadable: null, onclose: undefined, d: null, readable: false };
+  const head: any = list[0];
+  const writable = __sIsWritable(head) === true || __sIsWritableStream(head) || __sIsTransformStream(head);
+
+  const onfinished: any = function (err: any): void {
+    const cb: any = c.onclose;
+    c.onclose = null;
+    if (cb !== null && cb !== undefined) {
+      __sInvoke(cb, [err]);
+    } else if (err !== undefined && err !== null) {
+      c.d.destroy(err);
+    } else if (!c.readable && !writable) {
+      c.d.destroy();
+    }
+  };
+
+  const tail: any = __sPipelineImpl(list, onfinished, undefined);
+  const readable = __sIsReadable(tail) === true || __sIsReadableStream(tail) || __sIsTransformStream(tail);
+  c.readable = readable;
+
+  const opts: any = {
+    writableObjectMode: __sIsObj(head) && head.writableObjectMode === true,
+    readableObjectMode: __sIsObj(tail) && tail.readableObjectMode === true,
+    writable: writable,
+    readable: readable,
+    destroy: function (err: any, callback: any): void {
+      let e: any = err;
+      if ((e === undefined || e === null) && c.onclose !== null) e = new AbortError();
+      c.onreadable = null;
+      c.ondrain = null;
+      c.onfinish = null;
+      if (c.onclose === null) {
+        __sInvoke(callback, [e]);
       } else {
-        __sInvoke(cb, []);
+        c.onclose = callback;
+        if (__sIsNodeStream(tail)) __sDestroyer(tail, e);
       }
     },
-    final: function (cb: any): void {
-      first.end();
-      __sInvoke(cb, []);
-    },
-    read: function (): void {
-      const self: any = this;
-      if (self.__sDuplexPumping === true) return;
-      self.__sDuplexPumping = true;
-      __sDuplexPumpReadInto(self, last);
-      last.resume();
-    },
-    destroy: function (err: any, cb: any): void {
-      for (const entry of orgStreams) __sDestroyer(entry, err);
-      __sInvoke(cb, [err]);
-    },
-  });
+  };
 
-  // Wire the stages together. Node composes them with `pipelineImpl` and
-  // forwards the first error to the composed duplex.
-  __sPipelineImpl(
-    list,
-    function (err: any): void {
-      if (err !== undefined && err !== null) __sErrorOrDestroy(d, err);
-    },
-    undefined,
-  );
+  if (writable && __sIsNodeStream(head)) {
+    opts.write = function (chunk: any, encoding: any, callback: any): void {
+      if (head.write(chunk, encoding)) {
+        __sInvoke(callback, []);
+      } else {
+        c.ondrain = callback;
+      }
+    };
+    opts.final = function (callback: any): void {
+      head.end();
+      c.onfinish = callback;
+    };
+    head.on("drain", function (): void {
+      if (c.ondrain !== null) {
+        const cb: any = c.ondrain;
+        c.ondrain = null;
+        __sInvoke(cb, []);
+      }
+    });
+    const toRead: any = __sIsTransformStream(tail) ? tail.readable : tail;
+    __sEos(toRead, undefined, function (): void {
+      if (c.onfinish !== null) {
+        const cb: any = c.onfinish;
+        c.onfinish = null;
+        __sInvoke(cb, []);
+      }
+    });
+  }
 
-  return d;
+  if (readable && __sIsNodeStream(tail)) {
+    tail.on("readable", function (): void {
+      if (c.onreadable !== null) {
+        const cb: any = c.onreadable;
+        c.onreadable = null;
+        __sInvoke(cb, []);
+      }
+    });
+    tail.on("end", function (): void {
+      c.d.push(null);
+    });
+    const pull: any = function (): void {
+      while (true) {
+        const buf: any = tail.read();
+        if (buf === null) {
+          c.onreadable = pull;
+          return;
+        }
+        if (!c.d.push(buf)) return;
+      }
+    };
+    opts.read = function (): void {
+      __sInvoke(pull, []);
+    };
+  }
+
+  c.d = new Duplex(opts);
+  return c.d;
 }
 
 function __sComposeMethod(stream: any, other: any, options?: any): any {
@@ -4937,7 +5133,7 @@ function __sComposeMethod(stream: any, other: any, options?: any): any {
   if (__sIsNodeStream(other) && __sIsWritable(other) !== true) {
     throw new ERR_INVALID_ARG_VALUE("stream", other, "must be writable");
   }
-  const composed: any = __sStaticCompose(stream, other);
+  const composed: any = __sComposeList([stream, other]);
   if (__sIsObj(options) && options.signal !== undefined && options.signal !== null) {
     __sAddAbortSignalNoValidate(options.signal, composed);
   }
@@ -4972,7 +5168,8 @@ function __sOpValidate(fn: any, options: any): void {
   if (signal !== undefined && signal !== null) __sValidateAbortSignal(signal, "options.signal");
 }
 
-async function* __sOpMap(stream: any, fn: any, options?: any): any {
+// The synchronous half of `map`/`filter`/`flatMap`'s validation.
+function __sOpValidateMap(fn: any, options: any): void {
   __sOpValidate(fn, options);
   let concurrency = 1;
   if (__sIsObj(options) && options.concurrency !== undefined && options.concurrency !== null) {
@@ -4984,24 +5181,127 @@ async function* __sOpMap(stream: any, fn: any, options?: any): any {
   }
   __sValidateInteger(concurrency, "options.concurrency", 1);
   __sValidateInteger(highWaterMark, "options.highWaterMark", 0);
+}
 
-  const signalOpt: any = { signal: __sOpSignalOf(options) };
-  for await (const value of __sStreamAsyncIterator(stream, undefined)) {
-    if (__sOpAborted(options)) throw new AbortError();
-    const mapped: any = await __sInvoke(fn, [value, signalOpt]);
-    if (mapped === __S_EMPTY) continue;
-    yield mapped;
+// The synchronous half of `drop`/`take`'s validation.
+function __sOpValidateCount(number: any, options: any): void {
+  if (options !== undefined && options !== null) __sValidateObject(options, "options");
+  const signal: any = __sOpSignalOf(options);
+  if (signal !== undefined && signal !== null) __sValidateAbortSignal(signal, "options.signal");
+  __sToIntegerOrInfinity(number);
+}
+
+// `map` in `lib/internal/streams/operators.js`, transcribed: a pump feeds up
+// to `concurrency` calls of `fn` into a queue of promises (bounded by
+// `highWaterMark + concurrency`), and the consumer yields them in queue
+// order. `filter` and `forEach` are `map` over a wrapper, as in Node.
+async function* __sOpMap(stream: any, fn: any, options?: any): any {
+  __sOpValidateMap(fn, options);
+  let concurrency = 1;
+  if (__sIsObj(options) && options.concurrency !== undefined && options.concurrency !== null) {
+    concurrency = Math.floor(Number(options.concurrency));
+  }
+  let highWaterMark = concurrency - 1;
+  if (__sIsObj(options) && options.highWaterMark !== undefined && options.highWaterMark !== null) {
+    highWaterMark = Math.floor(Number(options.highWaterMark));
+  }
+  highWaterMark = highWaterMark + concurrency;
+
+  let signal: any = __sOpSignalOf(options);
+  if (signal === undefined || signal === null) signal = new AbortController().signal;
+  const signalOpt: any = { signal: signal };
+  const h: any = { queue: [], next: null, resume: null, done: false, cnt: 0 };
+
+  const maybeResume: any = function (): void {
+    if (h.resume !== null && !h.done && Number(h.cnt) < concurrency && Number(h.queue.length) < highWaterMark) {
+      const resume: any = h.resume;
+      h.resume = null;
+      __sInvoke(resume, []);
+    }
+  };
+  const afterItemProcessed: any = function (): void {
+    h.cnt = Number(h.cnt) - 1;
+    __sInvoke(maybeResume, []);
+  };
+  const onCatch: any = function (): void {
+    h.done = true;
+    __sInvoke(afterItemProcessed, []);
+  };
+  const wakeNext: any = function (): void {
+    if (h.next !== null) {
+      const next: any = h.next;
+      h.next = null;
+      __sInvoke(next, []);
+    }
+  };
+
+  const pump: any = async function (): Promise<void> {
+    try {
+      for await (const value of __sStreamAsyncIterator(stream, undefined)) {
+        if (h.done) return;
+        if (signal.aborted === true) throw new AbortError();
+        let val: any;
+        try {
+          const produced: any = __sInvoke(fn, [value, signalOpt]);
+          if (produced === __S_EMPTY) continue;
+          val = Promise.resolve(produced);
+        } catch (err: any) {
+          val = Promise.reject(err);
+        }
+        h.cnt = Number(h.cnt) + 1;
+        val.then(afterItemProcessed, onCatch);
+        h.queue.push(val);
+        __sInvoke(wakeNext, []);
+        if (!h.done && (Number(h.queue.length) >= highWaterMark || Number(h.cnt) >= concurrency)) {
+          await new Promise(function (resolve: any): void {
+            h.resume = resolve;
+          });
+        }
+      }
+      h.queue.push(__S_EOF);
+    } catch (err: any) {
+      const val: any = Promise.reject(err);
+      val.then(afterItemProcessed, onCatch);
+      h.queue.push(val);
+    } finally {
+      h.done = true;
+      __sInvoke(wakeNext, []);
+    }
+  };
+
+  __sInvoke(pump, []);
+
+  try {
+    while (true) {
+      while (Number(h.queue.length) > 0) {
+        const val: any = await h.queue[0];
+        if (val === __S_EOF) return;
+        if (signal.aborted === true) throw new AbortError();
+        if (val !== __S_EMPTY) yield val;
+        h.queue.shift();
+        __sInvoke(maybeResume, []);
+      }
+      await new Promise(function (resolve: any): void {
+        h.next = resolve;
+      });
+    }
+  } finally {
+    h.done = true;
+    if (h.resume !== null) {
+      const resume: any = h.resume;
+      h.resume = null;
+      __sInvoke(resume, []);
+    }
   }
 }
 
 async function* __sOpFilter(stream: any, fn: any, options?: any): any {
   __sOpValidate(fn, options);
-  const signalOpt: any = { signal: __sOpSignalOf(options) };
-  for await (const value of __sStreamAsyncIterator(stream, undefined)) {
-    if (__sOpAborted(options)) throw new AbortError();
-    const keep: any = await __sInvoke(fn, [value, signalOpt]);
-    if (keep) yield value;
-  }
+  const filterFn: any = async function (value: any, opts: any): Promise<any> {
+    const keep: any = await __sInvoke(fn, [value, opts]);
+    return keep ? value : __S_EMPTY;
+  };
+  for await (const value of __sOpMap(stream, filterFn, options)) yield value;
 }
 
 async function* __sOpFlatMap(stream: any, fn: any, options?: any): any {
@@ -5055,10 +5355,12 @@ async function* __sOpTake(stream: any, number: any, options?: any): any {
 
 async function __sOpForEach(stream: any, fn: any, options?: any): Promise<any> {
   __sOpValidate(fn, options);
-  const signalOpt: any = { signal: __sOpSignalOf(options) };
-  for await (const value of __sStreamAsyncIterator(stream, undefined)) {
-    if (__sOpAborted(options)) throw new AbortError();
-    await __sInvoke(fn, [value, signalOpt]);
+  const forEachFn: any = async function (value: any, opts: any): Promise<any> {
+    await __sInvoke(fn, [value, opts]);
+    return __S_EMPTY;
+  };
+  for await (const unused of __sOpMap(stream, forEachFn, options)) {
+    // `forEachFn` always answers the empty marker, so nothing is yielded.
   }
   return undefined;
 }
@@ -5330,3 +5632,14 @@ const __node_stream: any = {
     return __sAbvToBuf(chunk);
   },
 };
+
+// `stream.pipeline[util.promisify.custom]` is `stream/promises`' `pipeline`
+// (and the same for `finished`), so `promisify(stream.pipeline)` answers the
+// very function `require('stream/promises').pipeline` is.
+{
+  const custom: any = Symbol.for("nodejs.util.promisify.custom");
+  const pipelineFn: any = __node_stream.pipeline;
+  pipelineFn[custom] = __node_stream_promises.pipeline;
+  const finishedFn: any = __node_stream.finished;
+  finishedFn[custom] = __node_stream_promises.finished;
+}
