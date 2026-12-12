@@ -128,6 +128,8 @@ function __h2NewStream(h: any, id: number): any {
     gotEnd: false,
     closed: false,
     head: false,
+    // The header limit is the one in force when the stream opened.
+    maxHeaderSize: Number(h.local.maxHeaderListSize),
     // Declared content-length still owed by the peer, or -1.
     expect: -1,
   };
@@ -821,7 +823,7 @@ function __h2CheckFields(h: any, r: any, fields: any[], category: number, end: b
       r.expect = length;
     }
   }
-  if (size > Number(h.local.maxHeaderListSize)) return 11;
+  if (size > Number(r.maxHeaderSize)) return 11;
   if (category === 0) {
     const method: any = seen[":method"];
     if (method === undefined || status !== 0) return 1;
