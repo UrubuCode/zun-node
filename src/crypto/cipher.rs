@@ -28,8 +28,9 @@
 //!
 //! # What is not here
 //!
-//! CCM, OCB, XTS, 3DES key wrap and the legacy block ciphers (DES,
-//! Camellia, ARIA, SM4). `ciphers.rs` still *lists* them, because
+//! OCB, XTS and the legacy block ciphers (single DES, Camellia, ARIA,
+//! SM4). Triple DES (`des-ede`/`des-ede3`, ECB and CBC, and the RFC 3217
+//! `des3-wrap`) is here, over the `des` crate's block function. `ciphers.rs` still *lists* them, because
 //! `getCiphers()`/`getCipherInfo()` describe algorithms rather than
 //! capability; `prepare` answers `Unsupported` for them and the TS layer
 //! raises `ERR_CRYPTO_UNSUPPORTED_OPERATION`.
@@ -53,11 +54,15 @@ pub(crate) enum InitError {
     InvalidAuthTagLength,
 }
 
-/// AES, boxed once per handle so that every mode below is one type.
+/// The block function, boxed once per handle so that every mode below is one
+/// type: AES (16-byte blocks) or two-/three-key Triple DES (8-byte blocks,
+/// OpenSSL's `des-ede` and `des-ede3`).
 enum BlockKey {
     Aes128(aes::Aes128),
     Aes192(aes::Aes192),
     Aes256(aes::Aes256),
+    TdesEde2(des::TdesEde2),
+    TdesEde3(des::TdesEde3),
 }
 
 impl BlockKey {
@@ -70,21 +75,52 @@ impl BlockKey {
         })
     }
 
-    fn encrypt(&self, block: &mut [u8; 16]) {
-        let block = aes::cipher::generic_array::GenericArray::from_mut_slice(block);
+    /// Triple DES with a 16-byte (EDE2) or 24-byte (EDE3) key.
+    fn new_tdes(key: &[u8]) -> Option<BlockKey> {
+        Some(match key.len() {
+            16 => BlockKey::TdesEde2(des::TdesEde2::new_from_slice(key).ok()?),
+            24 => BlockKey::TdesEde3(des::TdesEde3::new_from_slice(key).ok()?),
+            _ => return None,
+        })
+    }
+
+    /// The block length in bytes.
+    fn block_size(&self) -> usize {
         match self {
-            BlockKey::Aes128(key) => key.encrypt_block(block),
-            BlockKey::Aes192(key) => key.encrypt_block(block),
-            BlockKey::Aes256(key) => key.encrypt_block(block),
+            BlockKey::TdesEde2(_) | BlockKey::TdesEde3(_) => 8,
+            _ => 16,
         }
     }
 
+    fn encrypt(&self, block: &mut [u8; 16]) {
+        self.encrypt_slice(&mut block[..]);
+    }
+
     fn decrypt(&self, block: &mut [u8; 16]) {
-        let block = aes::cipher::generic_array::GenericArray::from_mut_slice(block);
+        self.decrypt_slice(&mut block[..]);
+    }
+
+    /// Encrypt one block of [`BlockKey::block_size`] bytes.
+    fn encrypt_slice(&self, block: &mut [u8]) {
+        use aes::cipher::generic_array::GenericArray;
         match self {
-            BlockKey::Aes128(key) => key.decrypt_block(block),
-            BlockKey::Aes192(key) => key.decrypt_block(block),
-            BlockKey::Aes256(key) => key.decrypt_block(block),
+            BlockKey::Aes128(key) => key.encrypt_block(GenericArray::from_mut_slice(block)),
+            BlockKey::Aes192(key) => key.encrypt_block(GenericArray::from_mut_slice(block)),
+            BlockKey::Aes256(key) => key.encrypt_block(GenericArray::from_mut_slice(block)),
+            BlockKey::TdesEde2(key) => key.encrypt_block(GenericArray::from_mut_slice(&mut block[..8])),
+            BlockKey::TdesEde3(key) => key.encrypt_block(GenericArray::from_mut_slice(&mut block[..8])),
+        }
+    }
+
+    /// Decrypt one block of [`BlockKey::block_size`] bytes.
+    fn decrypt_slice(&self, block: &mut [u8]) {
+        use aes::cipher::generic_array::GenericArray;
+        match self {
+            BlockKey::Aes128(key) => key.decrypt_block(GenericArray::from_mut_slice(block)),
+            BlockKey::Aes192(key) => key.decrypt_block(GenericArray::from_mut_slice(block)),
+            BlockKey::Aes256(key) => key.decrypt_block(GenericArray::from_mut_slice(block)),
+            BlockKey::TdesEde2(key) => key.decrypt_block(GenericArray::from_mut_slice(&mut block[..8])),
+            BlockKey::TdesEde3(key) => key.decrypt_block(GenericArray::from_mut_slice(&mut block[..8])),
         }
     }
 }
@@ -225,6 +261,25 @@ enum Mode {
     /// input at once; `failed` records an unwrap integrity failure, which
     /// `final()` reports.
     Wrap { iv: Vec<u8>, pad: bool, failed: bool },
+    /// Triple-DES key wrap (RFC 3217, OpenSSL's `des3-wrap`), with the same
+    /// whole-input-per-`update` contract as [`Mode::Wrap`].
+    TdesWrap { failed: bool },
+    /// AES-CCM (RFC 3610, NIST SP 800-38C). CCM is not online: the length of
+    /// the message is part of the first MAC block, so OpenSSL takes the whole
+    /// message in one `update` and so does this.
+    Ccm(Ccm),
+}
+
+/// The state of an AES-CCM handle until its single `update`.
+struct Ccm {
+    nonce: Vec<u8>,
+    tag_length: usize,
+    aad: Vec<u8>,
+    /// Set by the one `update`; a second one is a failure, as in OpenSSL.
+    done: bool,
+    /// The tag `update` produced (encrypt) or whether it verified (decrypt).
+    tag: Vec<u8>,
+    failed: bool,
 }
 
 /// A live `Cipheriv`/`Decipheriv`.
@@ -303,7 +358,13 @@ impl Cipher {
         // key schedule is always buildable -- including for the two ChaCha
         // modes, which keep their own key inside their state and simply never
         // read `self.key`.
-        let block_key = BlockKey::new(key).ok_or(InitError::InvalidKeyLength)?;
+        let tdes = spec.canonical.starts_with("des-ede") || spec.canonical == TDES_WRAP;
+        let block_key = if tdes {
+            BlockKey::new_tdes(key)
+        } else {
+            BlockKey::new(key)
+        }
+        .ok_or(InitError::InvalidKeyLength)?;
 
         // Dispatch on the *canonical* name, not the one the caller spelled:
         // `aes256` is OpenSSL's alias for `aes-256-cbc` and `aes-256-gcm`
@@ -333,6 +394,24 @@ impl Cipher {
                 pad: spec.canonical.ends_with("-pad"),
                 failed: false,
             },
+            "wrap" if spec.canonical == TDES_WRAP => Mode::TdesWrap { failed: false },
+            "ccm" if spec.canonical.starts_with("id-aes") => {
+                // OpenSSL's CCM default tag is 12 bytes; Node requires the
+                // length up front, which the TS layer enforces.
+                let tag_length = match auth_tag_length {
+                    -1 => 12,
+                    4 | 6 | 8 | 10 | 12 | 14 | 16 => auth_tag_length as usize,
+                    _ => return Err(InitError::InvalidAuthTagLength),
+                };
+                Mode::Ccm(Ccm {
+                    nonce: iv.to_vec(),
+                    tag_length,
+                    aad: Vec::new(),
+                    done: false,
+                    tag: Vec::new(),
+                    failed: false,
+                })
+            }
             _ => return Err(InitError::Unsupported),
         };
 
@@ -353,7 +432,7 @@ impl Cipher {
     }
 
     pub(crate) fn is_aead(&self) -> bool {
-        matches!(self.mode, Mode::Gcm(_) | Mode::ChaChaPoly(_))
+        matches!(self.mode, Mode::Gcm(_) | Mode::ChaChaPoly(_) | Mode::Ccm(_))
     }
 
     /// `cipher.setAAD(buffer)`. Legal only before the first data byte.
@@ -370,6 +449,10 @@ impl Cipher {
             Mode::ChaChaPoly(state) => {
                 state.poly.update(aad);
                 state.aad_length += aad.len() as u64;
+                Ok(())
+            }
+            Mode::Ccm(ccm) => {
+                ccm.aad.extend_from_slice(aad);
                 Ok(())
             }
             _ => Err(Error::InvalidState),
@@ -399,6 +482,7 @@ impl Cipher {
         match &self.mode {
             Mode::Gcm(gcm) => gcm.tag_length,
             Mode::ChaChaPoly(state) => state.tag_length,
+            Mode::Ccm(ccm) => ccm.tag_length,
             _ => 0,
         }
     }
@@ -478,12 +562,44 @@ impl Cipher {
                     }
                 }
             }
+            Mode::Ccm(ccm) => {
+                // An empty write (a stream's zero-length chunk) is not the
+                // message; `final()` handles a message that never came.
+                if data.is_empty() {
+                    return Vec::new();
+                }
+                if ccm.done {
+                    ccm.failed = true;
+                    return Vec::new();
+                }
+                ccm.done = true;
+                let expected = self.expected_tag.clone();
+                ccm_run(key, ccm, data, encrypt, expected.as_deref())
+            }
+            Mode::TdesWrap { failed } => {
+                if data.is_empty() {
+                    return Vec::new();
+                }
+                let result = if encrypt {
+                    tdes_wrap(key, data)
+                } else {
+                    tdes_unwrap(key, data)
+                };
+                match result {
+                    Some(out) => out,
+                    None => {
+                        *failed = true;
+                        Vec::new()
+                    }
+                }
+            }
             Mode::Ecb | Mode::Cbc { .. } => Vec::new(),
         }
     }
 
     /// ECB/CBC: consume whole blocks, hold the remainder.
     fn update_blocks(&mut self, data: &[u8]) -> Vec<u8> {
+        let bs = self.key.block_size();
         self.pending.extend_from_slice(data);
         // A decryption with padding on must keep the last whole block back:
         // it may be the padding block, which `final()` strips. OpenSSL's
@@ -491,38 +607,38 @@ impl Cipher {
         let take = if !self.encrypt && self.auto_padding {
             // Hold back at least one byte, so a whole-block input leaves its
             // last block for `final()` to unpad.
-            self.pending.len().saturating_sub(1) / 16 * 16
+            self.pending.len().saturating_sub(1) / bs * bs
         } else {
-            self.pending.len() / 16 * 16
+            self.pending.len() / bs * bs
         };
         let mut out: Vec<u8> = self.pending.drain(..take).collect();
-        for chunk in out.chunks_mut(16) {
-            let mut block = [0u8; 16];
-            block.copy_from_slice(chunk);
-            self.transform_block(&mut block);
-            chunk.copy_from_slice(&block);
+        for chunk in out.chunks_mut(bs) {
+            self.transform_block(chunk);
         }
         out
     }
 
-    fn transform_block(&mut self, block: &mut [u8; 16]) {
+    /// One ECB/CBC step over a block of the cipher's block size.
+    fn transform_block(&mut self, block: &mut [u8]) {
+        let bs = block.len();
         match (&mut self.mode, self.encrypt) {
-            (Mode::Ecb, true) => self.key.encrypt(block),
-            (Mode::Ecb, false) => self.key.decrypt(block),
+            (Mode::Ecb, true) => self.key.encrypt_slice(block),
+            (Mode::Ecb, false) => self.key.decrypt_slice(block),
             (Mode::Cbc { chain }, true) => {
-                for index in 0..16 {
+                for index in 0..bs {
                     block[index] ^= chain[index];
                 }
-                self.key.encrypt(block);
-                *chain = *block;
+                self.key.encrypt_slice(block);
+                chain[..bs].copy_from_slice(block);
             }
             (Mode::Cbc { chain }, false) => {
-                let ciphertext = *block;
-                self.key.decrypt(block);
-                for index in 0..16 {
+                let mut ciphertext = [0u8; 16];
+                ciphertext[..bs].copy_from_slice(block);
+                self.key.decrypt_slice(block);
+                for index in 0..bs {
                     block[index] ^= chain[index];
                 }
-                *chain = ciphertext;
+                chain[..bs].copy_from_slice(&ciphertext[..bs]);
             }
             _ => {}
         }
@@ -536,13 +652,14 @@ impl Cipher {
         if self.is_aead() {
             return self.finish_aead();
         }
-        if let Mode::Wrap { failed: true, .. } = self.mode {
+        if let Mode::Wrap { failed: true, .. } | Mode::TdesWrap { failed: true } = self.mode {
             return Err(Error::BadDecrypt);
         }
         Ok(Vec::new())
     }
 
     fn finish_blocks(&mut self) -> Result<Vec<u8>, Error> {
+        let bs = self.key.block_size();
         if self.encrypt {
             if !self.auto_padding {
                 return if self.pending.is_empty() {
@@ -552,15 +669,15 @@ impl Cipher {
                 };
             }
             // PKCS#7: always a block, even for an empty remainder.
-            let padding = 16 - self.pending.len();
-            let mut block = [0u8; 16];
+            let padding = bs - self.pending.len();
+            let mut block = vec![0u8; bs];
             block[..self.pending.len()].copy_from_slice(&self.pending);
             for slot in block[self.pending.len()..].iter_mut() {
                 *slot = padding as u8;
             }
             self.pending.clear();
             self.transform_block(&mut block);
-            return Ok(block.to_vec());
+            return Ok(block);
         }
 
         if self.pending.is_empty() {
@@ -572,27 +689,41 @@ impl Cipher {
                 Ok(Vec::new())
             };
         }
-        if self.pending.len() != 16 {
+        if self.pending.len() != bs {
             return Err(Error::WrongFinalBlockLength);
         }
-        let mut block = [0u8; 16];
-        block.copy_from_slice(&self.pending);
-        self.pending.clear();
+        let mut block: Vec<u8> = std::mem::take(&mut self.pending);
         self.transform_block(&mut block);
         if !self.auto_padding {
-            return Ok(block.to_vec());
+            return Ok(block);
         }
-        let padding = block[15] as usize;
-        if padding == 0 || padding > 16 {
+        let padding = block[bs - 1] as usize;
+        if padding == 0 || padding > bs {
             return Err(Error::BadDecrypt);
         }
-        if block[16 - padding..].iter().any(|byte| *byte as usize != padding) {
+        if block[bs - padding..].iter().any(|byte| *byte as usize != padding) {
             return Err(Error::BadDecrypt);
         }
-        Ok(block[..16 - padding].to_vec())
+        block.truncate(bs - padding);
+        Ok(block)
     }
 
     fn finish_aead(&mut self) -> Result<Vec<u8>, Error> {
+        if let Mode::Ccm(ccm) = &mut self.mode {
+            if !ccm.done {
+                // No `update` at all: the empty message.
+                ccm.done = true;
+                let expected = self.expected_tag.clone();
+                ccm_run(&self.key, ccm, &[], self.encrypt, expected.as_deref());
+            }
+            if ccm.failed {
+                return Err(Error::AuthFailed);
+            }
+            if self.encrypt {
+                self.produced_tag = Some(ccm.tag.clone());
+            }
+            return Ok(Vec::new());
+        }
         let tag = match &mut self.mode {
             Mode::Gcm(gcm) => {
                 gcm.ghash.pad();
@@ -744,6 +875,160 @@ fn key_unwrap(key: &BlockKey, wrapped: &[u8], iv: &[u8], pad: bool) -> Option<Ve
     Some(plain[..length].to_vec())
 }
 
+/// One CCM pass over the whole message (RFC 3610 §2.2-2.5): CBC-MAC over
+/// `B0 || encoded AAD || message`, then CTR from counter 1 for the data and
+/// counter 0 for the tag mask. On decrypt the tag is checked here and the
+/// verdict kept for `final()`; the plaintext is answered either way, as
+/// OpenSSL's `update` reports and Node then throws from `final()`.
+fn ccm_run(key: &BlockKey, ccm: &mut Ccm, data: &[u8], encrypt: bool, expected: Option<&[u8]>) -> Vec<u8> {
+    let n = ccm.nonce.len();
+    let l = 15 - n;
+    if l < 8 && (data.len() as u64) >> (8 * l as u32) != 0 {
+        ccm.failed = true;
+        return Vec::new();
+    }
+    let counter = |index: u64| -> [u8; 16] {
+        let mut block = [0u8; 16];
+        block[0] = (l - 1) as u8;
+        block[1..1 + n].copy_from_slice(&ccm.nonce);
+        let bytes = index.to_be_bytes();
+        block[16 - l..].copy_from_slice(&bytes[8 - l..]);
+        block
+    };
+    // CTR over the data first: the MAC is over the plaintext, which on
+    // decrypt is the output.
+    let mut out = data.to_vec();
+    for (index, chunk) in out.chunks_mut(16).enumerate() {
+        let mut stream = counter(index as u64 + 1);
+        key.encrypt(&mut stream);
+        for (byte, mask) in chunk.iter_mut().zip(stream.iter()) {
+            *byte ^= mask;
+        }
+    }
+    let plain: &[u8] = if encrypt { data } else { &out };
+
+    let mut b0 = [0u8; 16];
+    b0[0] = (if ccm.aad.is_empty() { 0 } else { 64 }) | ((((ccm.tag_length - 2) / 2) as u8) << 3) | (l - 1) as u8;
+    b0[1..1 + n].copy_from_slice(&ccm.nonce);
+    let length = (plain.len() as u64).to_be_bytes();
+    b0[16 - l..].copy_from_slice(&length[8 - l..]);
+    let mut mac = b0;
+    key.encrypt(&mut mac);
+    let absorb = |bytes: &[u8], mac: &mut [u8; 16]| {
+        for chunk in bytes.chunks(16) {
+            for (slot, byte) in mac.iter_mut().zip(chunk.iter()) {
+                *slot ^= byte;
+            }
+            key.encrypt(mac);
+        }
+    };
+    if !ccm.aad.is_empty() {
+        let la = ccm.aad.len() as u64;
+        let mut header: Vec<u8> = if la < 0xff00 {
+            (la as u16).to_be_bytes().to_vec()
+        } else if la <= u32::MAX as u64 {
+            let mut h = vec![0xff, 0xfe];
+            h.extend_from_slice(&(la as u32).to_be_bytes());
+            h
+        } else {
+            let mut h = vec![0xff, 0xff];
+            h.extend_from_slice(&la.to_be_bytes());
+            h
+        };
+        header.extend_from_slice(&ccm.aad);
+        absorb(&header, &mut mac);
+    }
+    absorb(plain, &mut mac);
+    let mut s0 = counter(0);
+    key.encrypt(&mut s0);
+    let tag: Vec<u8> = mac.iter().zip(s0.iter()).take(ccm.tag_length).map(|(a, b)| a ^ b).collect();
+    if encrypt {
+        ccm.tag = tag;
+    } else {
+        let verified = match expected {
+            Some(want) => want.len() == tag.len() && bool::from(tag[..].ct_eq(want)),
+            None => false,
+        };
+        if !verified {
+            ccm.failed = true;
+        }
+    }
+    out
+}
+
+/// The canonical name of OpenSSL's `des3-wrap`.
+const TDES_WRAP: &str = "id-smime-alg-cms3deswrap";
+
+/// RFC 3217 §3.1's fixed IV for the second encryption pass.
+const TDES_WRAP_IV2: [u8; 8] = [0x4a, 0xdd, 0xa2, 0x2c, 0x79, 0xe8, 0x21, 0x05];
+
+/// Triple-DES CBC over whole 8-byte blocks, no padding.
+fn tdes_cbc(key: &BlockKey, iv: &[u8], data: &mut [u8], encrypt: bool) {
+    let mut chain = [0u8; 8];
+    chain.copy_from_slice(&iv[..8]);
+    for block in data.chunks_mut(8) {
+        if encrypt {
+            for index in 0..8 {
+                block[index] ^= chain[index];
+            }
+            key.encrypt_slice(block);
+            chain.copy_from_slice(block);
+        } else {
+            let mut ciphertext = [0u8; 8];
+            ciphertext.copy_from_slice(block);
+            key.decrypt_slice(block);
+            for index in 0..8 {
+                block[index] ^= chain[index];
+            }
+            chain = ciphertext;
+        }
+    }
+}
+
+/// The CMS key checksum: the first eight bytes of SHA-1 of the key.
+fn tdes_icv(plain: &[u8]) -> [u8; 8] {
+    use sha1::Digest;
+    let digest = sha1::Sha1::digest(plain);
+    let mut icv = [0u8; 8];
+    icv.copy_from_slice(&digest[..8]);
+    icv
+}
+
+/// RFC 3217 §3.1 wrap; `None` for an input that is not whole blocks.
+fn tdes_wrap(key: &BlockKey, plain: &[u8]) -> Option<Vec<u8>> {
+    if plain.is_empty() || plain.len() % 8 != 0 {
+        return None;
+    }
+    let mut iv = [0u8; 8];
+    getrandom::getrandom(&mut iv).ok()?;
+    let mut temp1 = plain.to_vec();
+    temp1.extend_from_slice(&tdes_icv(plain));
+    tdes_cbc(key, &iv, &mut temp1, true);
+    let mut temp3 = iv.to_vec();
+    temp3.extend_from_slice(&temp1);
+    temp3.reverse();
+    tdes_cbc(key, &TDES_WRAP_IV2, &mut temp3, true);
+    Some(temp3)
+}
+
+/// RFC 3217 §3.2 unwrap; `None` when the checksum does not verify.
+fn tdes_unwrap(key: &BlockKey, wrapped: &[u8]) -> Option<Vec<u8>> {
+    if wrapped.len() < 24 || wrapped.len() % 8 != 0 {
+        return None;
+    }
+    let mut temp3 = wrapped.to_vec();
+    tdes_cbc(key, &TDES_WRAP_IV2, &mut temp3, false);
+    temp3.reverse();
+    let (iv, rest) = temp3.split_at(8);
+    let mut temp1 = rest.to_vec();
+    tdes_cbc(key, iv, &mut temp1, false);
+    let (plain, icv) = temp1.split_at(temp1.len() - 8);
+    if !bool::from(tdes_icv(plain)[..].ct_eq(icv)) {
+        return None;
+    }
+    Some(plain.to_vec())
+}
+
 /// The canonical names `prepare` can actually construct. Everything else in
 /// the catalogue is metadata only (see the module documentation), and the
 /// composite `aes-128-cbc-hmac-sha1` is deliberately absent: it is a TLS
@@ -761,6 +1046,13 @@ const IMPLEMENTED: &[&str] = &[
     "id-aes128-gcm",
     "id-aes192-gcm",
     "id-aes256-gcm",
+    "id-aes128-ccm",
+    "id-aes192-ccm",
+    "id-aes256-ccm",
+    "des-ede",
+    "des-ede-cbc",
+    "des-ede3",
+    "des-ede3-cbc",
 ];
 
 /// The GCM tag lengths OpenSSL accepts, which is what Node validates against.
@@ -851,6 +1143,50 @@ mod key_wrap_tests {
 
     fn hex(s: &str) -> Vec<u8> {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn tdes_cbc_known_answer() {
+        // Three independent DES keys: pins the 8-byte block and the CBC
+        // round trip (the corpus pins the bytes against OpenSSL).
+        let key = BlockKey::new_tdes(&hex("0123456789abcdeffedcba987654321089abcdef01234567")).unwrap();
+        assert_eq!(key.block_size(), 8);
+        let plain = b"The quick brown fox jump".to_vec();
+        let mut data = plain.clone();
+        tdes_cbc(&key, &[0u8; 8], &mut data, true);
+        assert_ne!(data, plain);
+        tdes_cbc(&key, &[0u8; 8], &mut data, false);
+        assert_eq!(data, plain);
+    }
+
+    #[test]
+    fn ccm_rfc3610_packet_vector_1() {
+        // RFC 3610 §8, Packet Vector #1: 8-byte AAD, 23-byte payload, M = 8.
+        let key = BlockKey::new(&hex("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf")).unwrap();
+        let mut ccm = Ccm {
+            nonce: hex("00000003020100a0a1a2a3a4a5"),
+            tag_length: 8,
+            aad: hex("0001020304050607"),
+            done: false,
+            tag: Vec::new(),
+            failed: false,
+        };
+        let plain = hex("08090a0b0c0d0e0f101112131415161718191a1b1c1d1e");
+        let ct = ccm_run(&key, &mut ccm, &plain, true, None);
+        assert_eq!(ct, hex("588c979a61c663d2f066d0c2c0f989806d5f6b61dac384"));
+        assert_eq!(ccm.tag, hex("17e8d12cfdf926e0"));
+    }
+
+    #[test]
+    fn tdes_wrap_round_trip() {
+        let key = BlockKey::new_tdes(&hex("3c08e25be22352910671cfe4ba3652b1220a8a7769b490ba")).unwrap();
+        let plain = [7u8; 24];
+        let wrapped = tdes_wrap(&key, &plain).unwrap();
+        assert_eq!(wrapped.len(), 40);
+        assert_eq!(tdes_unwrap(&key, &wrapped).unwrap(), plain.to_vec());
+        let mut bad = wrapped.clone();
+        bad[3] ^= 1;
+        assert!(tdes_unwrap(&key, &bad).is_none());
     }
 
     #[test]

@@ -590,6 +590,51 @@ pub(crate) unsafe extern "C" fn hkdf(
     unsafe { ret_str(out, &payload) }
 }
 
+/// `cryptoArgon2(variant, message, nonce, secret, ad, parallelism, tagLength,
+/// memory, passes)` → `+<base64>`; the byte arguments are base64.
+pub(crate) unsafe extern "C" fn argon2(
+    args: *const ZunValue,
+    n: usize,
+    out: *mut ZunValue,
+) -> i32 {
+    let variant = match unsafe { arg_str(args, n, 0) } {
+        Ok(text) => text,
+        Err(status) => return status,
+    };
+    let mut bytes: Vec<Vec<u8>> = Vec::with_capacity(4);
+    for index in 1..5 {
+        match unsafe { arg_str(args, n, index) } {
+            Ok(text) => bytes.push(base64::decode(text)),
+            Err(status) => return status,
+        }
+    }
+    let parallelism = unsafe { arg_i64(args, n, 5) };
+    let tag_length = unsafe { arg_i64(args, n, 6) };
+    let memory = unsafe { arg_i64(args, n, 7) };
+    let passes = unsafe { arg_i64(args, n, 8) };
+    let in_range = |value: i64| (0..=u32::MAX as i64).contains(&value);
+    let derived = if [parallelism, tag_length, memory, passes].iter().all(|v| in_range(*v)) {
+        kdf::argon2(
+            variant,
+            &bytes[0],
+            &bytes[1],
+            &bytes[2],
+            &bytes[3],
+            parallelism as u32,
+            tag_length as usize,
+            memory as u32,
+            passes as u32,
+        )
+    } else {
+        None
+    };
+    let payload = match derived {
+        Some(derived) => ok_one(&base64::encode(&derived)),
+        None => fail("ERR_CRYPTO_INVALID_ARGON2_PARAMS", "Invalid argon2 params"),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
 /// `cryptoKmac(wide, key, data, length, customization)` → `+<base64>`.
 pub(crate) unsafe extern "C" fn kmac(
     args: *const ZunValue,
@@ -1103,6 +1148,12 @@ pub(crate) const DESCRIPTORS: &[Descriptor] = &[
         params: &[Str, Str, Str, Str, I64],
         ret: Str,
         invoke: hkdf,
+    },
+    Descriptor {
+        key: b"cryptoArgon2\0",
+        params: &[Str, Str, Str, Str, Str, I64, I64, I64, I64],
+        ret: Str,
+        invoke: argon2,
     },
     Descriptor {
         key: b"cryptoKmac\0",

@@ -1,5 +1,6 @@
 test/fixtures/sample.png
 test/fixtures/utf8_test_text.txt
+test/fixtures/aead-vectors.js
 test/fixtures/pss-vectors.json
 test/fixtures/rsa-oaep-test-vectors.js
 test/fixtures/keys/I_AM_THE_WALRUS_sha256_signature_signedby_rsa_private_b.sha256

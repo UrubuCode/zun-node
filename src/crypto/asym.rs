@@ -1770,8 +1770,15 @@ native!(
         let curve = a.s(3)?;
         let private = match typ.as_str() {
             "rsa" | "rsa-pss" => {
-                if !(512..=16384).contains(&bits) || exponent < 3 || exponent % 2 == 0 {
+                if !(512..=16384).contains(&bits) {
                     return err("ERR_OSSL_BN_BITS_TOO_SMALL", "error:1C80006B:Provider routines::invalid key length");
+                }
+                // OpenSSL 3 rejects an even or too-small `e` in `RSA_generate`.
+                if exponent < 3 || exponent % 2 == 0 {
+                    return err(
+                        "ERR_OSSL_RSA_PUB_EXPONENT_OUT_OF_RANGE",
+                        "error:020000B2:rsa routines::pub exponent out of range",
+                    );
                 }
                 let key = RsaPrivateKey::new_with_exp(
                     &mut OsRng,
@@ -1790,6 +1797,7 @@ native!(
                             "" => Ok(None),
                             name => match Alg::resolve(name) {
                                 Some(alg) if hash_oid_der(alg).is_some() => Ok(Some(alg)),
+                                _ if i == 0 => err("ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid digest: {name}")),
                                 _ => err("ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid MGF1 digest: {name}")),
                             },
                         }
@@ -1912,6 +1920,20 @@ fn pss_key_opts(o: &SigOpts, params: &PssParams, alg: Option<Alg>) -> Res<(SigOp
             "ERR_OSSL_ILLEGAL_OR_UNSUPPORTED_PADDING_MODE",
             "error:1C8000A5:Provider routines::illegal or unsupported padding mode",
         );
+    }
+    // A key whose RSASSA-PSS-params name a digest allows only that digest,
+    // and its salt length is a minimum (RFC 4055 §3.1, OpenSSL's
+    // `rsa_pss_params_30`).
+    // OpenSSL applies the salt bound before the digest restriction.
+    if let Some(min) = params.salt {
+        if o.explicit_salt && o.salt >= 0 && o.salt < min as i64 {
+            return err("ERR_OSSL_PSS_SALTLEN_TOO_SMALL", "error:1C800097:Provider routines::pss saltlen too small");
+        }
+    }
+    if let (Some(restricted), Some(requested)) = (params.hash, alg) {
+        if restricted != requested {
+            return err("ERR_OSSL_DIGEST_NOT_ALLOWED", "error:1C8000B0:Provider routines::digest not allowed");
+        }
     }
     let salt = if o.explicit_salt {
         o.salt
@@ -2112,13 +2134,21 @@ fn data_too_large<T>() -> Res<T> {
     )
 }
 
+fn oaep_alg(hash: &str) -> Res<Alg> {
+    if hash.is_empty() {
+        return Ok(Alg::Sha1);
+    }
+    match Alg::resolve(hash) {
+        Some(alg) => Ok(alg),
+        None => err("ERR_OSSL_EVP_INVALID_DIGEST", "Invalid digest"),
+    }
+}
+
+/// The `rsa` crate's OAEP. Its label is a `String`, so this is only used for
+/// an empty or UTF-8 label; any other label goes through [`oaep_encode`] /
+/// [`oaep_decode`], which take the label as bytes.
 fn oaep(hash: &str, label: &[u8]) -> Res<Oaep> {
-    let alg = if hash.is_empty() { Alg::Sha1 } else {
-        match Alg::resolve(hash) {
-            Some(alg) => alg,
-            None => return err("ERR_OSSL_EVP_INVALID_DIGEST", "Invalid digest"),
-        }
-    };
+    let alg = oaep_alg(hash)?;
     let (Some(digest), Some(mgf_digest)) = (dyn_digest(alg), dyn_digest(alg)) else {
         return unsupported();
     };
@@ -2127,6 +2157,83 @@ fn oaep(hash: &str, label: &[u8]) -> Res<Oaep> {
         mgf_digest,
         label: if label.is_empty() { None } else { Some(String::from_utf8_lossy(label).into_owned()) },
     })
+}
+
+/// Whether `label` cannot cross into the `rsa` crate's `String` label intact.
+fn oaep_label_is_binary(label: &[u8]) -> bool {
+    !label.is_empty() && std::str::from_utf8(label).is_err()
+}
+
+fn oaep_hash(alg: Alg, parts: &[&[u8]]) -> Res<Vec<u8>> {
+    let Some(mut digest) = dyn_digest(alg) else { return unsupported() };
+    for part in parts {
+        digest.update(part);
+    }
+    Ok(digest.finalize_reset().to_vec())
+}
+
+/// MGF1 (RFC 8017 B.2.1).
+fn oaep_mgf1(alg: Alg, seed: &[u8], length: usize) -> Res<Vec<u8>> {
+    let mut out = Vec::with_capacity(length);
+    let mut counter: u32 = 0;
+    while out.len() < length {
+        out.extend_from_slice(&oaep_hash(alg, &[seed, &counter.to_be_bytes()])?);
+        counter += 1;
+    }
+    out.truncate(length);
+    Ok(out)
+}
+
+/// EME-OAEP encoding (RFC 8017 7.1.1 step 2) to a `k`-byte block.
+fn oaep_encode(alg: Alg, label: &[u8], message: &[u8], k: usize) -> Res<Vec<u8>> {
+    let l_hash = oaep_hash(alg, &[label])?;
+    let h = l_hash.len();
+    if k < 2 * h + 2 || message.len() > k - 2 * h - 2 {
+        return data_too_large();
+    }
+    let mut db = l_hash;
+    db.resize(k - message.len() - h - 2, 0);
+    db.push(1);
+    db.extend_from_slice(message);
+    let mut seed = vec![0u8; h];
+    OsRng.fill_bytes(&mut seed);
+    for (byte, mask) in db.iter_mut().zip(oaep_mgf1(alg, &seed, k - h - 1)?) {
+        *byte ^= mask;
+    }
+    for (byte, mask) in seed.iter_mut().zip(oaep_mgf1(alg, &db, h)?) {
+        *byte ^= mask;
+    }
+    let mut em = vec![0u8];
+    em.extend_from_slice(&seed);
+    em.extend_from_slice(&db);
+    Ok(em)
+}
+
+/// EME-OAEP decoding (RFC 8017 7.1.2 step 3) of a `k`-byte block.
+fn oaep_decode(alg: Alg, label: &[u8], em: &[u8]) -> Option<Vec<u8>> {
+    let l_hash = oaep_hash(alg, &[label]).ok()?;
+    let h = l_hash.len();
+    if em.len() < 2 * h + 2 {
+        return None;
+    }
+    let (masked_seed, masked_db) = em[1..].split_at(h);
+    let mut seed = masked_seed.to_vec();
+    for (byte, mask) in seed.iter_mut().zip(oaep_mgf1(alg, masked_db, h).ok()?) {
+        *byte ^= mask;
+    }
+    let mut db = masked_db.to_vec();
+    for (byte, mask) in db.iter_mut().zip(oaep_mgf1(alg, &seed, masked_db.len()).ok()?) {
+        *byte ^= mask;
+    }
+    if em[0] != 0 || db[..h] != l_hash[..] {
+        return None;
+    }
+    let rest = &db[h..];
+    let one = rest.iter().position(|byte| *byte != 0)?;
+    if rest[one] != 1 {
+        return None;
+    }
+    Some(rest[one + 1..].to_vec())
 }
 
 native!(
@@ -2144,7 +2251,7 @@ native!(
         let padding = f.first().and_then(|s| s.parse::<i64>().ok()).unwrap_or(RSA_PKCS1_PADDING);
         let hash = f.get(1).copied().unwrap_or("");
         let label = base64::decode(f.get(2).copied().unwrap_or(""));
-        let failed_decrypt = || err::<Vec<u8>>("ERR_OSSL_RSA_PADDING_CHECK_FAILED", "error:02000079:rsa routines::oaep decoding error");
+        let failed_decrypt = || err::<Vec<u8>>("ERR_OSSL_RSA_OAEP_DECODING_ERROR", "error:02000079:rsa routines::oaep decoding error");
         let out = match op.as_str() {
             "publicEncrypt" => {
                 let Public::Rsa(key) = public_of(&kind, &der)? else { return keytype_unsupported() };
@@ -2154,6 +2261,10 @@ native!(
                             return data_too_large();
                         }
                         rsa_raw(&data, key.e(), key.n())?
+                    }
+                    RSA_PKCS1_OAEP_PADDING if oaep_label_is_binary(&label) => {
+                        let em = oaep_encode(oaep_alg(hash)?, &label, &data, key.size())?;
+                        rsa_raw(&em, key.e(), key.n())?
                     }
                     RSA_PKCS1_OAEP_PADDING => key
                         .encrypt(&mut OsRng, oaep(hash, &label)?, &data)
@@ -2165,6 +2276,13 @@ native!(
                 let Private::Rsa(key) = Private::from_pkcs8(&der)? else { return keytype_unsupported() };
                 match padding {
                     RSA_NO_PADDING => rsa_raw(&data, key.d(), key.n())?,
+                    RSA_PKCS1_OAEP_PADDING if oaep_label_is_binary(&label) => {
+                        let em = rsa_raw(&data, key.d(), key.n())?;
+                        match oaep_decode(oaep_alg(hash)?, &label, &em) {
+                            Some(plain) => plain,
+                            None => failed_decrypt()?,
+                        }
+                    }
                     RSA_PKCS1_OAEP_PADDING => key.decrypt(oaep(hash, &label)?, &data).or_else(|_| failed_decrypt())?,
                     _ => key.decrypt(Pkcs1v15Encrypt, &data).or_else(|_| {
                         err::<Vec<u8>>("ERR_OSSL_RSA_PADDING_CHECK_FAILED", "error:0200009F:rsa routines::pkcs decoding error")

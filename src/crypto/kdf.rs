@@ -118,3 +118,47 @@ pub(crate) fn scrypt(
     scrypt::scrypt(password, salt, &params, &mut out).ok()?;
     Some(out)
 }
+
+/// Argon2 (RFC 9106) at version 0x13, the one OpenSSL 3.2's `ARGON2D`,
+/// `ARGON2I` and `ARGON2ID` KDFs implement.
+///
+/// `memory` is in KiB and `passes` is the time cost, as Node names them.
+/// `None` for an unknown variant or any parameter set the `argon2` crate
+/// refuses; the TS layer has already applied Node's range checks.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn argon2(
+    variant: &str,
+    message: &[u8],
+    nonce: &[u8],
+    secret: &[u8],
+    associated_data: &[u8],
+    parallelism: u32,
+    tag_length: usize,
+    memory: u32,
+    passes: u32,
+) -> Option<Vec<u8>> {
+    let algorithm = match variant {
+        "argon2d" => argon2::Algorithm::Argon2d,
+        "argon2i" => argon2::Algorithm::Argon2i,
+        "argon2id" => argon2::Algorithm::Argon2id,
+        _ => return None,
+    };
+    let mut builder = argon2::ParamsBuilder::new();
+    builder
+        .m_cost(memory)
+        .t_cost(passes)
+        .p_cost(parallelism)
+        .output_len(tag_length);
+    if !associated_data.is_empty() {
+        builder.data(argon2::AssociatedData::new(associated_data).ok()?);
+    }
+    let params = builder.build().ok()?;
+    let context = if secret.is_empty() {
+        argon2::Argon2::new(algorithm, argon2::Version::V0x13, params)
+    } else {
+        argon2::Argon2::new_with_secret(secret, algorithm, argon2::Version::V0x13, params).ok()?
+    };
+    let mut out = vec![0u8; tag_length];
+    context.hash_password_into(message, nonce, &mut out).ok()?;
+    Some(out)
+}

@@ -946,7 +946,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-crypto:start -->
 ### Node.js v25 `crypto` compatibility
 
-`█████████████████░░░░░░░` **73.9%** — 85 / 115 Node `test-crypto*` tests passing
+`████████████████████░░░░` **85.2%** — 98 / 115 Node `test-crypto*` tests passing
 <!-- node-crypto:end -->
 
 > `crypto` covers the symmetric half of Node's module end to end: `createHash`
@@ -967,29 +967,23 @@ target/debug/zun run /tmp/bundle.ts
 > Rust toolchain; HMAC, PBKDF2 and HKDF are written out over one
 > `Box<dyn DynDigest>` handle table rather than instantiated per digest.
 >
-> The percentage is held down by two things, neither of them the cryptography.
-> **The asymmetric half is not written** — `generateKeyPair`, sign/verify,
-> `publicEncrypt`/`privateDecrypt`, Diffie-Hellman, ECDH, X.509, the
-> post-quantum families — which 72 of the 115 files reach for; every one of those entry
-> points is present and raises `ERR_CRYPTO_UNSUPPORTED_OPERATION` rather than
-> being absent. And **zun#38** again: a typed array is opaque through an `any`
-> binding, so `hash.digest()`, `randomBytes(32)` and `key.export()` reach a test
-> as values whose `.length` reads `undefined` and whose `.toString()` throws —
-> which is what stops `test-crypto-pbkdf2`, `test-crypto-hmac` and
-> `test-crypto-padding` even though their bytes are right. The bytes are
-> verified the way `zlib`'s are instead: 24 Rust tests against the published
-> RFC/NIST/FIPS vectors (SHA/SHA-3/BLAKE2 `abc`, RFC 4231 HMAC, RFC 6070
-> PBKDF2, RFC 5869 HKDF, RFC 7914 scrypt, FIPS 197 AES, SP 800-38A CTR, the
-> NIST GCM cases including a 64-bit IV, RFC 8439 ChaCha20-Poly1305) plus a
-> 165-value differential pass against the installed Node over every path that
-> answers a string, which agrees everywhere. A third blocker was found and
-> worked around: the prelude has a `crypto` of its own, and the checker resolves
-> `crypto.<member>` against it from inside a `function` body even when a user
-> declaration shadows the name — which is
-> [zun#85](https://github.com/UrubuCode/zun/issues/85)'s second half, filed for
-> `console`, landing on a second prelude namespace (standalone repro in the
-> module's test README). The bundler rewrites `crypto` as a receiver to a second
-> name, as it already does for `console` and `performance`. Blocker table:
+> The asymmetric half (keys, sign/verify, RSA encryption, DH/ECDH, X.509,
+> ML-DSA/ML-KEM), Triple DES with `des3-wrap`, AES-CCM and `argon2` are
+> implemented too. Of the 17 files still failing, 10 are engine bugs
+> ([zun#17](https://github.com/UrubuCode/zun/issues/17),
+> [#77](https://github.com/UrubuCode/zun/issues/77),
+> [#92](https://github.com/UrubuCode/zun/issues/92),
+> [#135](https://github.com/UrubuCode/zun/issues/135),
+> [#136](https://github.com/UrubuCode/zun/issues/136),
+> [#206](https://github.com/UrubuCode/zun/issues/206),
+> [#207](https://github.com/UrubuCode/zun/issues/207)) or need a real
+> OpenSSL (FIPS providers, `--openssl-config`, `--expose-gc`); the other 7
+> are library-side — AES-OCB, SLH-DSA (2 files), an EC key over a
+> binary-field curve, a `KeyObject` received through a `MessagePort`, and two
+> not yet narrowed (a CCM stream pipe that times out, one async `sign`
+> callback that gets `null`). The
+> per-test classification and the ranked fix plan are in
+> [`docs/reports/crypto.md`](docs/reports/crypto.md). Blocker table:
 > [`test/crypto/README.md`](test/crypto/README.md); per-test breakdown:
 > [`test/crypto/RESULTS.md`](test/crypto/RESULTS.md).
 

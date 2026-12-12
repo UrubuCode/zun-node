@@ -88,8 +88,12 @@ zun_abi = { path = "../crates/zun_abi" }
 # AES key wrap (RFC 3394/5649) and KMAC (SP 800-185, over `sha3`'s cSHAKE)
 # are a few lines each in cipher.rs / mac.rs.
 #
-# Not here, and absent from the module: the CCM/OCB/XTS modes, 3DES key wrap and the legacy block
-# ciphers (DES, Camellia, ARIA, SM4). See test/crypto/README.md.
+#   * `des` -- the Triple-DES block function behind `des-ede`/`des-ede3`
+#     (ECB, CBC) and the RFC 3217 `des3-wrap`, modes written in cipher.rs.
+#   * `argon2` -- RFC 9106 Argon2d/i/id behind `crypto.argon2`/`argon2Sync`.
+#
+# Not here, and absent from the module: the CCM/OCB/XTS modes and the legacy block
+# ciphers (single DES, Camellia, ARIA, SM4). See test/crypto/README.md.
 digest = { version = "0.10", features = ["std", "mac"] }
 md-5 = { version = "0.10", default-features = false }
 sha1 = { version = "0.10", default-features = false }
@@ -98,7 +102,9 @@ sha3 = { version = "0.10", default-features = false }
 ripemd = { version = "0.1", default-features = false }
 blake2 = { version = "0.10", default-features = false }
 scrypt = { version = "0.11", default-features = false }
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 aes = { version = "0.8", default-features = false }
+des = { version = "0.8", default-features = false }
 ghash = { version = "0.5", default-features = false }
 poly1305 = { version = "0.8", default-features = false }
 chacha20 = { version = "0.9", default-features = false }
