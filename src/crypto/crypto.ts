@@ -4409,3 +4409,6 @@ const __cPreludeCrypto: any = (globalThis as any).crypto;
     return __cPreludeCrypto.randomUUID();
   },
 };
+
+// For `TLSSocket#getPeerX509Certificate` (see src/io/io.ts).
+__libModules.X509Certificate = X509Certificate;

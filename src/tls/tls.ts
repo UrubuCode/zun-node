@@ -346,7 +346,10 @@ class SecureContext {
     // state the engine record is built from, so later sessions see it.
     const state: any = this._tls;
     this.context.addCACert = function (ca: any): void {
-      for (const item of __tlsCollect("ca", ca, false, { value: undefined })) state.ca.push(item);
+      // Added to the store in use: with no `ca` that is the default one, which
+      // keeps applying.
+      const into: any[] = Number(state.ca.length) === 0 ? state.extraCa : state.ca;
+      for (const item of __tlsCollect("ca", ca, false, { value: undefined })) into.push(item);
     };
     this.context.setCert = function (cert: any): void {
       state.cert = __tlsCollect("cert", cert, false, { value: undefined });
@@ -379,6 +382,9 @@ function __tlsCreateSecureContext(options?: any): any {
           " conflicts with secureProtocol " + String(opts.secureProtocol),
       );
     }
+  }
+  if (opts.ecdhCurve !== undefined && opts.ecdhCurve !== null && typeof opts.ecdhCurve !== "string") {
+    throw new ERR_INVALID_ARG_TYPE("options.ecdhCurve", "string", opts.ecdhCurve);
   }
   if (opts.ciphers !== undefined && opts.ciphers !== null && typeof opts.ciphers !== "string") {
     throw new ERR_INVALID_ARG_TYPE("options.ciphers", "string", opts.ciphers);
@@ -952,11 +958,25 @@ class TLSSocket extends Socket {
   }
 
   getPeerX509Certificate(): any {
-    return undefined;
+    const info: any = this._tlsState.info;
+    if (info === null || info === undefined || Number(info.chain.length) === 0) return undefined;
+    return __tlsX509Chain(info.chain);
   }
 
   getX509Certificate(): any {
-    return undefined;
+    const ctx: any = this._tlsState.ctx;
+    if (ctx === null || ctx === undefined || Number(ctx._tls.cert.length) === 0) return undefined;
+    const ders: string = String(__tlsNative.tlsPemToDer(ctx._tls.cert[0]));
+    if (ders.charAt(0) !== "+" || ders === "+") return undefined;
+    return __tlsX509Chain([ders.slice(1).split(__TLS_GS)[0]]);
+  }
+
+  // `tlsSocket.setKeyCert(context)`: which certificate this connection shows.
+  setKeyCert(context: any): void {
+    if (context === undefined || context === null || typeof context !== "object") {
+      throw new ERR_INVALID_ARG_TYPE("context", ["Object", "tls.SecureContext"], context);
+    }
+    this._tlsState.keyCert = context instanceof SecureContext ? context : __tlsCreateSecureContext(context);
   }
 
   getCipher(): any {
@@ -1113,9 +1133,16 @@ function __tlsStart(self: any): void {
       // An `addContext` context is picked there too, so the whole context
       // (its `ca` for client certificates included) applies, not only its
       // certificate and key.
-      if (typeof server._tlsServerState.options.SNICallback === "function" || Number(server._tlsServerState.contexts.length) > 0) {
+      const settings: any = server._tlsServerState.options;
+      if (
+        typeof settings.SNICallback === "function" ||
+        typeof settings.ALPNCallback === "function" ||
+        Number(server._tlsServerState.contexts.length) > 0
+      ) {
         extra.push(["lazy", "1"]);
       }
+    } else if (typeof opts.SNICallback === "function" || typeof opts.ALPNCallback === "function") {
+      extra.push(["lazy", "1"]);
     }
   } else {
     const name: any = opts.servername;
@@ -1176,7 +1203,35 @@ function __tlsFindContext(serverState: any, name: string): any {
 
 // The ClientHello of a lazy server session is in: ask `SNICallback` for the
 // context, then let the handshake continue with it.
-function __tlsOnHello(self: any, name: string): void {
+// `options.ALPNCallback`: the protocol it picks, or a refused handshake.
+// Answers false when the handshake was given up.
+function __tlsAskAlpn(self: any, options: any, name: string, offered: string): boolean {
+  const ask: any = options.ALPNCallback;
+  if (typeof ask !== "function" || offered === "") return true;
+  const protocols: string[] = [];
+  for (const b64 of offered.split(__TLS_GS)) protocols.push(Buffer.from(b64, "base64").toString("latin1"));
+  const chosen: any = __evCallOn(ask, self, [{ servername: name, protocols: protocols }]);
+  // `undefined` refuses every protocol: the client gets `no_application_protocol`.
+  if (chosen === undefined) {
+    self._tlsOptions.ALPNProtocols = ["\u0000"];
+    return true;
+  }
+  if (protocols.indexOf(chosen) === -1) {
+    __tlsHandshakeFailed(
+      self,
+      new NodeTypeError(
+        "ERR_TLS_ALPN_CALLBACK_INVALID_RESULT",
+        "ALPN callback returned a value (" + String(chosen) + ") that did not match any of the client's offered protocols (" +
+          protocols.join(", ") + ")",
+      ),
+    );
+    return false;
+  }
+  self._tlsOptions.ALPNProtocols = [chosen];
+  return true;
+}
+
+function __tlsOnHello(self: any, name: string, offered: string): void {
   const st: any = self._tlsState;
   if (st.helloSeen === true) return;
   st.helloSeen = true;
@@ -1188,7 +1243,9 @@ function __tlsOnHello(self: any, name: string): void {
   // hand), which has no TLS server state; the socket options' SNICallback
   // applies then.
   const serverState: any = server === undefined || server === null ? undefined : server._tlsServerState;
-  const cb: any = serverState === undefined || serverState === null ? self._tlsOptions.SNICallback : serverState.options.SNICallback;
+  const settings: any = serverState === undefined || serverState === null ? self._tlsOptions : serverState.options;
+  const cb: any = settings.SNICallback;
+  if (!__tlsAskAlpn(self, settings, name, offered)) return;
   if (name === "" || typeof cb !== "function") {
     const found: any = serverState === undefined || serverState === null ? null : __tlsFindContext(serverState, name);
     __tlsAcceptWith(self, found === null ? st.ctx : found);
@@ -1215,11 +1272,20 @@ function __tlsOnHello(self: any, name: string): void {
   });
 }
 
+// A copy of `ctx` that presents the certificate of `other`.
+function __tlsWithKeyCert(ctx: any, other: any): any {
+  const out: any = new SecureContext();
+  for (const key of Object.keys(ctx._tls)) out._tls[key] = ctx._tls[key];
+  for (const key of ["key", "cert", "keyPass", "passphrase"]) out._tls[key] = other._tls[key];
+  return out;
+}
+
 function __tlsAcceptWith(self: any, ctx: any): void {
   const st: any = self._tlsState;
   if (Number(st.handle) === 0) return;
-  st.ctx = ctx;
-  const record: string = __tlsContextRecord(ctx, __tlsSessionExtras(self));
+  // `setKeyCert` from inside a callback wins over the context's own.
+  st.ctx = st.keyCert !== undefined && st.keyCert !== null ? __tlsWithKeyCert(ctx, st.keyCert) : ctx;
+  const record: string = __tlsContextRecord(st.ctx, __tlsSessionExtras(self));
   __tlsApply(self, String(__tlsNative.tlsServerAccept(Number(st.handle), record)));
 }
 
@@ -1256,7 +1322,7 @@ function __tlsApply(self: any, result: string): boolean {
   }
   const fields: string[] = result.slice(1).split(__TLS_US);
   if (fields[0] === "H") {
-    __tlsOnHello(self, String(fields[4]));
+    __tlsOnHello(self, String(fields[4]), fields[5] === undefined ? "" : String(fields[5]));
     return true;
   }
   __tlsRawWrite(self, fields[1], null);
@@ -1391,8 +1457,18 @@ function __tlsHandshakeFailed(self: any, err: any): void {
   if (self.destroyed === true) return;
   if (st.isServer === true) {
     const server: any = self._tlsOptions.server;
-    if (server !== undefined && server !== null && st.secured !== true) {
+    const tlsServer: boolean = server !== undefined && server !== null && server._tlsServerState !== undefined && server._tlsServerState !== null;
+    if (tlsServer && st.secured !== true) {
       if (server.listenerCount("tlsClientError") > 0) server.emit("tlsClientError", err, self);
+      self.destroy();
+      return;
+    }
+  }
+  // `_tlsError`: a wrapped socket with no TLS server behind it reports the
+  // failure itself.
+  if (st.isServer === true && st.secured !== true) {
+    self.emit("_tlsError", err);
+    if (Number(self.listenerCount("error")) === 0) {
       self.destroy();
       return;
     }
@@ -1566,6 +1642,22 @@ function __tlsDestroyHook(self: any, err: any, cb: any): void {
   __netTick(__netEmitClose, self, hadError);
 }
 
+// `crypto.X509Certificate` objects, each with its issuer, when `node:crypto` is
+// in the program.
+function __tlsX509Chain(chain: any[]): any {
+  const ctor: any = __libModules.X509Certificate;
+  if (ctor === undefined) return undefined;
+  let issuer: any = undefined;
+  for (let i = Number(chain.length) - 1; i >= 0; i--) {
+    const cert: any = new ctor(Buffer.from(chain[i], "base64"));
+    if (issuer !== undefined) {
+      Object.defineProperty(cert, "issuerCertificate", { value: issuer, enumerable: false, configurable: true });
+    }
+    issuer = cert;
+  }
+  return issuer;
+}
+
 function __tlsGetPeerCertificate(self: any, detailed: boolean): any {
   const st: any = self._tlsState;
   const info: any = st.info;
@@ -1652,7 +1744,7 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
   }
   __tlsWarnAllowUnauthorized();
   if (options.rejectUnauthorized === undefined) options.rejectUnauthorized = __tlsRejectDefault();
-  if (options.checkServerIdentity !== undefined && options.checkServerIdentity !== null && typeof options.checkServerIdentity !== "function") {
+  if (Object.hasOwn(options, "checkServerIdentity") && typeof options.checkServerIdentity !== "function") {
     throw new ERR_INVALID_ARG_TYPE("options.checkServerIdentity", "function", options.checkServerIdentity);
   }
   if (options.servername !== undefined && options.servername !== null && typeof options.servername !== "string") {
@@ -1740,6 +1832,15 @@ function __tlsServerInit(server: any, options: any): void {
     contexts: [],
     ticketKeys: __tlsRandomTicketKeys(),
   };
+  if (opts.ticketKeys !== undefined && opts.ticketKeys !== null) {
+    if (!__tlsIsBytes(opts.ticketKeys)) {
+      throw new ERR_INVALID_ARG_TYPE("options.ticketKeys", ["Buffer", "TypedArray", "DataView"], opts.ticketKeys);
+    }
+    if (Number(opts.ticketKeys.byteLength) !== 48) {
+      throw new ERR_INVALID_ARG_VALUE("options.ticketKeys", Number(opts.ticketKeys.byteLength), "must be exactly 48 bytes");
+    }
+    __tlsServerSetTicketKeys(server, opts.ticketKeys);
+  }
   // `Server.prototype.setSecureContext`: the server's order wins by default.
   if (opts.honorCipherOrder === undefined) server._tlsServerState.ctx._tls.honorCipherOrder = true;
 }
@@ -1872,7 +1973,10 @@ function __tlsConvertALPNProtocols(protocols: any, out: any): void {
       const bytes: Buffer = Buffer.from(__tlsB64(p), "base64");
       const len: number = Number(bytes.length);
       if (len > 255) {
-        throw new ERR_OUT_OF_RANGE("The byte length of the protocol at index " + String(parts.length), "<= 255", len);
+        throw new NodeRangeError(
+          "ERR_OUT_OF_RANGE",
+          "The byte length of the protocol at index " + String(parts.length) + " exceeds the maximum length. It must be <= 255. Received " + String(len),
+        );
       }
       const head: Buffer = Buffer.alloc(1);
       head[0] = len;

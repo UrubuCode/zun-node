@@ -31,6 +31,20 @@ pub(crate) fn self_issued(der: &[u8]) -> bool {
     }
 }
 
+/// Whether the certificate may issue others: `basicConstraints` with `CA:TRUE`.
+pub(crate) fn is_authority(der: &[u8]) -> bool {
+    let Ok(cert) = Certificate::from_der(der) else { return false };
+    matches!(
+        cert.tbs_certificate.get::<x509_cert::ext::pkix::BasicConstraints>(),
+        Ok(Some((_, constraints))) if constraints.ca
+    )
+}
+
+/// Whether this is an X.509 v1 certificate, which carries no extensions.
+pub(crate) fn is_v1(der: &[u8]) -> bool {
+    Certificate::from_der(der).is_ok_and(|cert| cert.tbs_certificate.version == x509_cert::Version::V1)
+}
+
 /// The encoded subject and issuer names.
 pub(crate) fn names(der: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let cert = Certificate::from_der(der).ok()?;

@@ -441,7 +441,7 @@ fn verdict_for(
         Ok(()) => return None,
         Err(e) => e,
     };
-    if let Some(verdict) = verify_v1(provider, raw_roots, end_entity.as_ref()) {
+    if let Some(verdict) = verify_v1(provider, raw_roots, end_entity.as_ref(), intermediates) {
         return verdict;
     }
     let pair = |c: &str, m: &str| Some((c.to_owned(), m.to_owned()));
@@ -527,29 +527,50 @@ fn verify_any(
 }
 
 /// OpenSSL-style chain check for a leaf webpki rejects outright (a v1
-/// certificate): trusted when a CA in the list names its issuer, signed it,
-/// and the leaf is within its validity period.
-fn verify_v1(provider: &CryptoProvider, raw_roots: &[Vec<u8>], leaf: &[u8]) -> Option<Option<(String, String)>> {
-    let (issuer, tbs, sig, from, to) = x509::signed_parts(leaf)?;
+/// certificate): each certificate has to be signed by the next one and be
+/// within its validity period, up to one the context trusts. Only a real
+/// authority may stand in between; what the context lists is trusted as is.
+///
+/// Only for a chain with a v1 certificate at one of its ends, which is what
+/// webpki cannot take: its refusal of any other chain (a constraint, a key
+/// usage) stands.
+fn verify_v1(
+    provider: &CryptoProvider,
+    raw_roots: &[Vec<u8>],
+    leaf: &[u8],
+    intermediates: &[CertificateDer<'_>],
+) -> Option<Option<(String, String)>> {
     let now = UnixTime::now().as_secs() as i64;
-    for root in raw_roots {
-        if x509::subject_der(root).as_deref() != Some(issuer.as_slice()) {
-            continue;
+    let verdict = |code: &str, text: &str| Some(Some((code.to_owned(), text.to_owned())));
+    let mut current = leaf.to_vec();
+    for _ in 0..16 {
+        let (issuer, tbs, sig, from, to) = x509::signed_parts(&current)?;
+        let signed_by = |candidate: &[u8]| {
+            x509::subject_der(candidate).as_deref() == Some(issuer.as_slice())
+                && x509::public_key_bits(candidate).is_some_and(|key| {
+                    let algs = provider.signature_verification_algorithms.all;
+                    algs.iter().any(|alg| alg.verify_signature(&key, &tbs, &sig).is_ok())
+                })
+        };
+        let anchor = raw_roots.iter().find(|root| signed_by(root));
+        let next = if let Some(root) = anchor {
+            if !x509::is_v1(leaf) && !x509::is_v1(root) {
+                return None;
+            }
+            None
+        } else {
+            let sent = intermediates.iter().map(|cert| cert.as_ref());
+            Some(sent.filter(|cert| x509::is_authority(cert)).find(|cert| signed_by(cert))?.to_vec())
+        };
+        if now > to {
+            return verdict("CERT_HAS_EXPIRED", "certificate has expired");
         }
-        let Some(key) = x509::public_key_bits(root) else { continue };
-        let ok = provider
-            .signature_verification_algorithms
-            .all
-            .iter()
-            .any(|alg| alg.verify_signature(&key, &tbs, &sig).is_ok());
-        if ok {
-            if now > to {
-                return Some(Some(("CERT_HAS_EXPIRED".to_owned(), "certificate has expired".to_owned())));
-            }
-            if now < from {
-                return Some(Some(("CERT_NOT_YET_VALID".to_owned(), "certificate is not yet valid".to_owned())));
-            }
-            return Some(None);
+        if now < from {
+            return verdict("CERT_NOT_YET_VALID", "certificate is not yet valid");
+        }
+        match next {
+            None => return Some(None),
+            Some(issuer) => current = issuer,
         }
     }
     None
@@ -903,7 +924,13 @@ fn poll(session: &mut Session) -> String {
         // requested name as a fifth field.
         if let Some(accepted) = &session.accepted {
             let name = accepted.client_hello().server_name().unwrap_or("").to_owned();
-            return format!("+H{US}{US}{US}0{US}{name}");
+            // The protocols the client offers, for `ALPNCallback`.
+            let alpn: Vec<String> = accepted
+                .client_hello()
+                .alpn()
+                .map(|list| list.map(base64::encode).collect())
+                .unwrap_or_default();
+            return format!("+H{US}{US}{US}0{US}{name}{US}{}", alpn.join(&GS.to_string()));
         }
         return format!("+0{US}{US}{US}0");
     };

@@ -126,3 +126,21 @@ fn a_large_feed_is_delivered_whole() {
     let plain = answer.split(US).nth(2).unwrap();
     assert!(base64::decode(plain) == sent);
 }
+
+/// `agent1` is an ordinary certificate of a trusted authority. What its key
+/// signed is worth nothing, even where webpki steps aside for a v1 root.
+#[test]
+fn an_ordinary_certificate_cannot_issue_others() {
+    let forged = parse_certs(include_bytes!("testdata/issued-by-agent1-cert.pem")).unwrap().remove(0);
+    let agent1 = parse_certs(CERT).unwrap().remove(0);
+    let root = parse_certs(CA).unwrap().remove(0).as_ref().to_vec();
+    let provider = rustls_rustcrypto::provider();
+    assert!(!x509::is_authority(agent1.as_ref()));
+    assert_eq!(
+        verify_v1(&provider, &[root.clone()], forged.as_ref(), std::slice::from_ref(&agent1)),
+        None
+    );
+    let mut roots = RootCertStore::empty();
+    let _ = roots.add(CertificateDer::from(root.clone()));
+    assert!(verdict_for(&provider, &roots, &[root], &forged, std::slice::from_ref(&agent1)).is_some());
+}
