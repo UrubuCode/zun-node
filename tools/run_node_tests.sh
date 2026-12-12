@@ -445,10 +445,12 @@ run_one() {
   # forwarded that way (each job is its own subshell, so the export stays in
   # this test). `--dns-result-order` seeds `dns`' default order;
   # `--test-udp-no-try-send` makes `dgram` queue every send;
+  # `--title=<name>` is read by `process.title`; `--insecure-http-parser` makes
+  # `http`'s parser lenient by default;
   # `--[no-]network-family-autoselection[-attempt-timeout=N]` seed `net`'s
   # happy-eyeballs defaults.
   local forwarded
-  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--network-family-autoselection-attempt-timeout=[0-9]*\|--no-network-family-autoselection' | tr '\n' ' ')"
+  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--title=[^ ]*\|--insecure-http-parser\|--network-family-autoselection-attempt-timeout=[0-9]*\|--no-network-family-autoselection' | tr '\n' ' ')"
   if [ -n "$forwarded" ]; then export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$forwarded"; fi
 
   case "$KIND" in

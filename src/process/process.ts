@@ -941,14 +941,76 @@ function __deliverWarning(warning: any): void {
     return;
   }
   const label: any = warning.name;
-  host.stderrWrite(
-    "(zun-node) " +
-      (typeof label === "string" && label !== "" ? label : "Warning") +
-      ": " +
-      String(warning.message) +
-      "\n",
-  );
+  const line: string =
+    (typeof label === "string" && label !== "" ? label : "Warning") + ": " + String(warning.message) + "\n";
+  // `--redirect-warnings=<file>`: Node appends `(node:<pid>) <line>` to the
+  // file instead of writing to stderr, and falls back to stderr when the file
+  // cannot be written.
+  const target: any = __processWarningState.redirect;
+  const ops: any = __procOps();
+  if (typeof target === "string" && target !== "" && ops !== undefined) {
+    const result: any = ops.appendFile(target, "(node:" + String(process.pid) + ") " + line);
+    if (!__procFailed(result)) return;
+  }
+  host.stderrWrite("(zun-node) " + line);
 }
+
+// The printf subset of `util.format` that `_rawDebug` needs, without pulling
+// `node:util` into every bundle: `%s`, `%d`, `%i`, `%f`, `%j` and `%%`, with
+// the remaining arguments appended space-separated. `%o`/`%O`/`%c` consume an
+// argument as `String(value)` (or nothing, for `%c`).
+function __processRawFormat(args: any[]): string {
+  const count: number = Number(args.length);
+  if (count === 0) return "";
+  let next: number = 0;
+  let out: string = "";
+  if (typeof args[0] === "string") {
+    const text: string = args[0];
+    next = 1;
+    let i: number = 0;
+    const length: number = Number(text.length);
+    while (i < length) {
+      const ch: string = text.charAt(i);
+      if (ch !== "%" || i + 1 >= length) {
+        out = out + ch;
+        i = i + 1;
+        continue;
+      }
+      const spec: string = text.charAt(i + 1);
+      if (spec === "%") {
+        out = out + "%";
+        i = i + 2;
+        continue;
+      }
+      if ("sdifjoOc".indexOf(spec) === -1 || next >= count) {
+        out = out + ch;
+        i = i + 1;
+        continue;
+      }
+      const value: any = args[next];
+      next = next + 1;
+      if (spec === "d" || spec === "i") {
+        const n: number = Number(value);
+        out = out + String(spec === "i" ? Math.trunc(n) : n);
+      } else if (spec === "f") {
+        out = out + String(parseFloat(String(value)));
+      } else if (spec === "j") {
+        out = out + JSON.stringify(value);
+      } else if (spec !== "c") {
+        out = out + String(value);
+      }
+      i = i + 2;
+    }
+  }
+  for (let k = next; k < count; k++) {
+    if (out !== "" || k > 0) out = out + " ";
+    out = out + String(args[k]);
+  }
+  return out;
+}
+
+// The `--redirect-warnings=<file>` target, read by `__processApplyNodeOptions`.
+const __processWarningState: any = { redirect: undefined };
 
 // ---------------------------------------------------------------------------
 // Exit
@@ -1561,6 +1623,7 @@ const __PROC_ALLOWED_FLAGS: string[] = [
   "--no-deprecation",
   "--no-warnings",
   "--pending-deprecation",
+  "--redirect-warnings",
   "--throw-deprecation",
   // Read by `src/dgram/dgram.ts` (`__dgramReadNoTrySend`).
   "--test-udp-no-try-send",
@@ -1582,6 +1645,10 @@ function __processApplyNodeOptions(): void {
     }
   }
   for (const word of __processArgvSplit.execArgv) words.push(String(word));
+  // `NODE_REDIRECT_WARNINGS=<file>` is the environment form of
+  // `--redirect-warnings`; a flag below overrides it.
+  const redirect: any = __processEnvGet("NODE_REDIRECT_WARNINGS");
+  if (typeof redirect === "string" && redirect !== "") __processWarningState.redirect = redirect;
   for (const word of words) {
     if (word === "--no-deprecation") {
       process.noDeprecation = true;
@@ -1591,6 +1658,8 @@ function __processApplyNodeOptions(): void {
       process.traceDeprecation = true;
     } else if (word.slice(0, 8) === "--title=") {
       __processTitleSet(word.slice(8));
+    } else if (word.slice(0, 20) === "--redirect-warnings=") {
+      __processWarningState.redirect = word.slice(20);
     }
   }
 }
@@ -1996,11 +2065,13 @@ const process: any = {
   _kill(pid: any, signal: any): any {
     return __processRawKill(pid, signal);
   },
+  // `process._rawDebug(...args)`: `util.format(...args)` written straight to
+  // fd 2 with a newline, bypassing `process.stderr`. Node's `fprintf` goes
+  // through the CRT's text mode on Windows, so the newline is `\r\n` there
+  // (`test-process-raw-debug.js` compares against `os.EOL`).
   _rawDebug(...args: any[]): void {
-    const parts: string[] = [];
-    const count: number = Number(args.length);
-    for (let i = 0; i < count; i++) parts.push(String(args[i]));
-    host.stderrWrite(parts.join(" ") + "\n");
+    const eol: string = process.platform === "win32" ? "\r\n" : "\n";
+    host.stderrWrite(__processRawFormat(args) + eol);
   },
   binding(name?: any): any {
     return __processBinding(name);
@@ -2051,10 +2122,15 @@ const process: any = {
     return __processUncaught.callback !== undefined;
   },
   // `process.getActiveResourcesInfo()` — the provider names of everything
-  // keeping the loop alive. Timers are the only kind of handle this runtime
-  // has, and `src/timers/timers.ts` reports them.
+  // keeping the loop alive: the I/O handles in `__processHandleTable` (by the
+  // provider each owner registered with), then the live timers, which
+  // `src/timers/timers.ts` reports.
   getActiveResourcesInfo(): string[] {
-    return __timerActiveResources();
+    const out: string[] = [];
+    for (const request of __processRequestTable.requests) out.push(String(request.provider));
+    for (const provider of __processHandleTable.providers) out.push(String(provider));
+    for (const name of __timerActiveResources()) out.push(name);
+    return out;
   },
   // `process._getActiveHandles()` — the objects that own an open I/O handle;
   // `node:net` sockets and servers register theirs (`__processHandleOpened`).
@@ -2063,8 +2139,13 @@ const process: any = {
     for (const owner of __processHandleTable.owners) out.push(owner);
     return out;
   },
+  // `process._getActiveRequests()` — the requests issued and not yet
+  // completed; `node:fs` registers each callback-form operation until its
+  // callback is delivered (`__processRequestOpened`).
   _getActiveRequests(): any[] {
-    return [];
+    const out: any[] = [];
+    for (const request of __processRequestTable.requests) out.push(request);
+    return out;
   },
   // `process.ref` / `process.unref`: Node 25's generic refcount hooks, which
   // accept either the `nodejs.ref` symbol protocol or the legacy
@@ -2099,21 +2180,53 @@ Object.setPrototypeOf(process, __processProto);
 // A module whose objects hold a loop handle calls `__processHandleOpened` when
 // the handle is adopted and `__processHandleClosed` when it is released; both
 // are idempotent.
-const __processHandleTable: any = { owners: [] };
+// `providers` runs parallel to `owners`: the libuv provider name Node's
+// `getActiveResourcesInfo()` reports for each (`TCPSocketWrap`,
+// `TCPServerWrap`, `PipeWrap`, ...). A caller that names none is a TCP socket,
+// which is what every `node:net` stream handle is unless it says otherwise.
+const __processHandleTable: any = { owners: [], providers: [] };
 
-function __processHandleOpened(owner: any): void {
+function __processHandleOpened(owner: any, provider?: any): void {
   for (const existing of __processHandleTable.owners) {
     if (existing === owner) return;
   }
   __processHandleTable.owners.push(owner);
+  __processHandleTable.providers.push(provider === undefined ? "TCPSocketWrap" : String(provider));
 }
 
 function __processHandleClosed(owner: any): void {
   const kept: any[] = [];
-  for (const existing of __processHandleTable.owners) {
-    if (existing !== owner) kept.push(existing);
+  const keptProviders: any[] = [];
+  const owners: any[] = __processHandleTable.owners;
+  const count: number = Number(owners.length);
+  for (let i = 0; i < count; i++) {
+    if (owners[i] === owner) continue;
+    kept.push(owners[i]);
+    keptProviders.push(__processHandleTable.providers[i]);
   }
   __processHandleTable.owners = kept;
+  __processHandleTable.providers = keptProviders;
+}
+
+// The in-flight requests `_getActiveRequests()` and `getActiveResourcesInfo()`
+// report: one object per request, carrying the libuv provider name
+// (`FSReqCallback` for `node:fs`). A module calls `__processRequestOpened`
+// when it issues a request and `__processRequestClosed` with the returned
+// object when the request's callback is about to run.
+const __processRequestTable: any = { requests: [] };
+
+function __processRequestOpened(provider: string): any {
+  const request: any = { provider: provider };
+  __processRequestTable.requests.push(request);
+  return request;
+}
+
+function __processRequestClosed(request: any): void {
+  const kept: any[] = [];
+  for (const existing of __processRequestTable.requests) {
+    if (existing !== request) kept.push(existing);
+  }
+  __processRequestTable.requests = kept;
 }
 
 // `process.ref(x)` / `process.unref(x)`.
