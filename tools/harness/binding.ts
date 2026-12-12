@@ -77,6 +77,10 @@ const __node_internal_test_binding: any = {
       if (udpWrap !== undefined && udpWrap !== null) return udpWrap;
     }
     if (name === "timers") return __harnessTimersBinding;
+    if (name === "http2") {
+      const http2Binding: any = (globalThis as any).__zunHttp2Binding;
+      if (http2Binding !== undefined && http2Binding !== null) return http2Binding;
+    }
     // `internalBinding('performance')` — `test-performanceobserver.js` reads
     // `observerCounts`, which src/perf_hooks/perf_hooks.ts publishes.
     if (name === "performance") {

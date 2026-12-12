@@ -58,23 +58,53 @@ function __h2Err(code: string): any {
   return new __H2Error(code, String(__h2Messages[code]));
 }
 
+// `nghttp2_strerror`.
 const __h2ErrnoText: any = {
+  "0": "Success",
+  "-501": "Invalid argument",
+  "-504": "Operation would block",
   "-505": "Protocol error",
+  "-507": "EOF",
+  "-508": "Data transfer deferred",
+  "-509": "No more Stream ID available",
   "-510": "Stream was already closed or invalid",
+  "-515": "Stream was half-closed (local)",
+  "-517": "GOAWAY has already been sent",
+  "-521": "Callback returned a failure code",
   "-522": "The size of the received frame is invalid",
   "-523": "Header compression/decompression error",
   "-524": "Flow control error",
+  "-526": "The user callback function failed",
+  "-531": "Invalid HTTP header field was received",
+  "-532": "Violation in HTTP messaging rule",
+  "-901": "Out of memory",
   "-903": "Received bad client magic byte string",
 };
 
-// Node's `NghttpError`.
+function __h2Strerror(errno: any): string {
+  const text: any = __h2ErrnoText[String(errno)];
+  return text === undefined ? "Unknown error code" : String(text);
+}
+
+// Node's `NghttpError`, also reached through internal/http2/util.
+class __H2NghttpError extends NodeError {
+  errno: any = undefined;
+  constructor(errno: any) {
+    super("ERR_HTTP2_ERROR", __h2Strerror(errno));
+    this.errno = errno;
+  }
+  toString(): string {
+    return "Error [" + String(this.code) + "]: " + String(this.message);
+  }
+}
+
 function __h2Nghttp(errno: number): any {
-  const err: any = new __H2Error("ERR_HTTP2_ERROR", String(__h2ErrnoText[String(errno)]));
-  err.errno = errno;
-  return err;
+  return new __H2NghttpError(errno);
 }
 
 const __h2Sensitive: any = Symbol("sensitiveHeaders");
+// `kSocket` of Node's internal/http2/util: the raw socket of a session.
+const __h2kSocket: any = Symbol("socket");
 
 // ---------------------------------------------------------------------------
 // Validation
@@ -371,7 +401,9 @@ class Http2Session extends EventEmitter {
   goaway(code?: any, lastStreamID?: any, opaqueData?: any): void { __h2Goaway(this, code, lastStreamID, opaqueData); }
   destroy(error?: any, code?: any): void { __h2SessionDestroy(this, error, code); }
   close(callback?: any): void { __h2SessionClose(this, callback); }
-  setTimeout(msecs?: any, callback?: any): any { return __h2SetTimeout(this, msecs, callback); }
+  setTimeout(msecs?: any, callback?: any): any {
+    return __h2SetTimeout(this, msecs, callback);
+  }
   ref(): void { if (this._h2.socket !== undefined) this._h2.socket.ref(); }
   unref(): void { if (this._h2.socket !== undefined) this._h2.socket.unref(); }
 }
@@ -410,6 +442,12 @@ function __h2SessionInit(self: any, type: number, options: any, socket: any): vo
     views: {},
   };
   self._h2 = s;
+  Object.defineProperty(self, __h2kSocket, {
+    configurable: true,
+    get(): any {
+      return s.socket;
+    },
+  });
   socket.on("error", function (error: any): void {
     if (error.code === "ECONNRESET" && s.goawayCode !== null) self.destroy();
     else self.destroy(error);
@@ -1021,7 +1059,7 @@ function __h2Request(self: any, given: any, opts: any): any {
   if (options.waitForTrailers) st.hasTrailers = true;
   const signal: any = options.signal;
   if (signal) {
-    if (typeof signal !== "object" || !("aborted" in signal)) {
+    if (typeof signal !== "object" || typeof signal.aborted !== "boolean") {
       throw new ERR_INVALID_ARG_TYPE("options.signal", "AbortSignal", signal);
     }
     const abort = function (): void {

@@ -34,7 +34,9 @@ class Http2Stream extends Duplex {
 
   sendTrailers(headers?: any): void { __h2StreamTrailers(this, headers); }
   close(code?: any, callback?: any): void { __h2StreamClose(this, code, callback); }
-  setTimeout(msecs?: any, callback?: any): any { return __h2SetTimeout(this, msecs, callback); }
+  setTimeout(msecs?: any, callback?: any): any {
+    return __h2SetTimeout(this, msecs, callback);
+  }
   priority(options?: any): void {
     if (__h2Warned.priority !== true) {
       __h2Warned.priority = true;
@@ -428,8 +430,10 @@ function __h2Respond(self: any, given: any, opts: any): void {
   const prepared: any = __h2ResponseHeaders(given, options);
   const fields: any[] = __h2BuildHeaders(prepared.headers, "response");
   const status: number = Number(prepared.status);
+  // A response that has no payload ends with its headers.
+  if (status === 204 || status === 205 || status === 304 || self.headRequest === true) options.endStream = true;
   __h2SubmitResponse(self, prepared, fields, options);
-  if (!!options.endStream || status === 204 || status === 205 || status === 304 || self.headRequest === true) self.end();
+  if (options.endStream) self.end();
   __dcBuiltinPublish("http2.server.stream.finish", { stream: self, headers: prepared.headers, flags: 0 });
 }
 
@@ -776,7 +780,9 @@ class Http2Server extends Server {
     });
   }
 
-  setTimeout(msecs?: any, callback?: any): any { return __h2ServerTimeout(this, msecs, callback); }
+  setTimeout(msecs?: any, callback?: any): any {
+    return __h2ServerTimeout(this, msecs, callback);
+  }
   updateSettings(settings?: any): void { __h2UpdateSettings(this, settings); }
   close(callback?: any): any {
     const out: any = super.close(callback);
@@ -803,7 +809,9 @@ class Http2SecureServer extends __TlsServer {
     });
   }
 
-  setTimeout(msecs?: any, callback?: any): any { return __h2ServerTimeout(this, msecs, callback); }
+  setTimeout(msecs?: any, callback?: any): any {
+    return __h2ServerTimeout(this, msecs, callback);
+  }
   updateSettings(settings?: any): void { __h2UpdateSettings(this, settings); }
   close(callback?: any): any {
     const out: any = super.close(callback);
@@ -922,3 +930,51 @@ const __node_http2: any = {
   Http2ServerRequest: Http2ServerRequest,
   Http2ServerResponse: Http2ServerResponse,
 };
+
+// ---------------------------------------------------------------------------
+// `--expose-internals`: what Node's own http2 tests reach for
+// ---------------------------------------------------------------------------
+
+const __node_internal_http2_core: any = {
+  ServerHttp2Session: ServerHttp2Session,
+  ClientHttp2Session: ClientHttp2Session,
+};
+
+const __node_internal_http2_util: any = {
+  kSocket: __h2kSocket,
+  NghttpError: __H2NghttpError,
+  getAuthority: __h2Authority,
+  assertIsObject: __h2AssertObject,
+  assertIsArray(value: any, name: any, types?: any): void {
+    if (value !== undefined && !Array.isArray(value)) {
+      throw new ERR_INVALID_ARG_TYPE(name, types === undefined ? "Array" : types, value);
+    }
+  },
+  assertWithinRange(name: any, value: any, min?: any, max?: any): void {
+    __h2CheckRange(name, value, min === undefined ? 0 : min, max === undefined ? Infinity : max);
+  },
+  sessionName(type: any): string {
+    return type === 0 ? "server" : type === 1 ? "client" : "<invalid>";
+  },
+  // The binding's own spelling of a header list: NUL-separated, flag last.
+  buildNgHeaderString(headers: any): any {
+    const fields: any[] = __h2BuildHeaders(headers, "any");
+    let out = "";
+    for (let i = 0; i < Number(fields.length); i += 3) {
+      out += String(fields[i]) + "\0" + String(fields[i + 1]) + "\0" + (fields[i + 2] === true ? "\x01" : "\0");
+    }
+    return [out, Number(fields.length) / 3];
+  },
+  toHeaderObject(headers: any, sensitive?: any): any {
+    const fields: any[] = [];
+    for (let i = 0; i < Number(headers.length); i += 2) fields.push(headers[i], headers[i + 1], false);
+    const out: any = __h2ToObject(fields);
+    out[__h2Sensitive] = sensitive;
+    return out;
+  },
+};
+
+{
+  const g: any = globalThis;
+  g.__zunHttp2Binding = { constants: __h2Constants, nghttp2ErrorString: __h2Strerror, Http2Session: Http2Session, Http2Stream: Http2Stream };
+}

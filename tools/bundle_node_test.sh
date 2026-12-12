@@ -375,6 +375,8 @@ _tls_common __node_tls -
 _tls_wrap __node_tls -
 https __node_https -
 http2 __node_http2 Http2ServerRequest,Http2ServerResponse
+internal/http2/util __node_internal_http2_util -
+internal/http2/core __node_internal_http2_core -
 dgram __node_dgram -
 internal/dgram __node_internal_dgram -
 cluster __node_cluster -
@@ -741,6 +743,38 @@ http2 src/http2/protocol.ts
 http2 src/http2/session.ts
 http2 src/http2/http2.ts
 http2 src/http2/compat.ts
+internal/http2/util src/buffer/buffer.ts
+internal/http2/util src/string_decoder/string_decoder.ts
+internal/http2/util src/stream/stream.ts
+internal/http2/util src/fs/fs.ts
+internal/http2/util src/fs/streams.ts
+internal/http2/util src/fs/watchers.ts
+internal/http2/util src/net/net.ts
+internal/http2/util src/http/http.ts
+internal/http2/util src/crypto/crypto.ts
+internal/http2/util src/tls/tls.ts
+internal/http2/util src/http2/constants.ts
+internal/http2/util src/http2/hpack.ts
+internal/http2/util src/http2/protocol.ts
+internal/http2/util src/http2/session.ts
+internal/http2/util src/http2/http2.ts
+internal/http2/util src/http2/compat.ts
+internal/http2/core src/buffer/buffer.ts
+internal/http2/core src/string_decoder/string_decoder.ts
+internal/http2/core src/stream/stream.ts
+internal/http2/core src/fs/fs.ts
+internal/http2/core src/fs/streams.ts
+internal/http2/core src/fs/watchers.ts
+internal/http2/core src/net/net.ts
+internal/http2/core src/http/http.ts
+internal/http2/core src/crypto/crypto.ts
+internal/http2/core src/tls/tls.ts
+internal/http2/core src/http2/constants.ts
+internal/http2/core src/http2/hpack.ts
+internal/http2/core src/http2/protocol.ts
+internal/http2/core src/http2/session.ts
+internal/http2/core src/http2/http2.ts
+internal/http2/core src/http2/compat.ts
 dgram src/buffer/buffer.ts
 dgram src/string_decoder/string_decoder.ts
 dgram src/stream/stream.ts
