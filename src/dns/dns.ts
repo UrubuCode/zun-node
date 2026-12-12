@@ -1561,6 +1561,41 @@ function __dnsParseLookupOptions(options: any): any {
 // shared functions that read the request through `this`; they take the request
 // as a parameter here, because an assigned function does not keep its receiver
 // (see the header).
+// The `'dns'` performance entries: `__dnsPerfStart` marks a request when it is
+// issued, and a request that succeeds publishes one entry.
+function __dnsPerfStart(req: any): void {
+  if (__perfBuiltinWanted(__PERF_TYPE_DNS)) req.perfStart = performance.now();
+}
+
+function __dnsPerfLookupStart(req: any, parsed: any): void {
+  __dnsPerfStart(req);
+  req.hints = parsed.hints;
+  req.order = parsed.dnsOrder;
+}
+
+function __dnsPerfStop(req: any, name: string, detail: any): void {
+  if (req.perfStart !== undefined) __perfBuiltinPublish(__PERF_TYPE_DNS, name, req.perfStart, detail);
+}
+
+function __dnsPerfLookup(req: any, addresses: any): void {
+  __dnsPerfStop(req, "lookup", {
+    hostname: req.hostname,
+    family: Number(req.family),
+    hints: Number(req.hints),
+    verbatim: req.order === "verbatim",
+    order: String(req.order),
+    addresses: addresses,
+  });
+}
+
+function __dnsPerfService(req: any, hostname: any, service: any): void {
+  __dnsPerfStop(req, "lookupService", { host: req.hostname, port: req.port, hostname: hostname, service: service });
+}
+
+function __dnsPerfQuery(req: any, result: any): void {
+  __dnsPerfStop(req, String(req.bindingName), { host: req.hostname, ttl: req.ttl === true, result: result });
+}
+
 function __dnsOnLookup(req: any, err: any, addresses: any): void {
   if (__dnsTruthy(err)) {
     __evCall(req.callback, [new DNSException(err, "getaddrinfo", req.hostname)]);
@@ -1571,6 +1606,7 @@ function __dnsOnLookup(req: any, err: any, addresses: any): void {
     addresses[0],
     Number(req.family) || __dnsIsIP(addresses[0]),
   ]);
+  __dnsPerfLookup(req, addresses);
 }
 
 function __dnsOnLookupAll(req: any, err: any, addresses: any): void {
@@ -1585,6 +1621,7 @@ function __dnsOnLookupAll(req: any, err: any, addresses: any): void {
     out.push({ address: addresses[i], family: Number(family) || __dnsIsIP(addresses[i]) });
   }
   __evCall(req.callback, [null, out]);
+  __dnsPerfLookup(req, addresses);
 }
 
 // `dns.lookup(hostname[, options], callback)`.
@@ -1646,6 +1683,7 @@ function __dnsLookup(hostname: any, rest: any[]): any {
     else __dnsOnLookup(req, err, addresses);
   };
 
+  __dnsPerfLookupStart(req, parsed);
   const err: any = __evCall(__dnsCares.getaddrinfo, [
     req,
     hostname,
@@ -1706,7 +1744,8 @@ function __dnsLookupPromise(hostname: any, options: any): any {
       else __dnsOnLookupPromise(req, err, addresses);
     };
 
-    const err: any = __evCall(__dnsCares.getaddrinfo, [
+    __dnsPerfLookupStart(req, parsed);
+  const err: any = __evCall(__dnsCares.getaddrinfo, [
       req,
       hostname,
       parsed.family,
@@ -1724,6 +1763,7 @@ function __dnsOnLookupPromise(req: any, err: any, addresses: any): void {
   }
   const family: number = Number(req.family) || __dnsIsIP(addresses[0]);
   __evCall(req.resolve, [{ address: addresses[0], family: family }]);
+  __dnsPerfLookup(req, addresses);
 }
 
 function __dnsOnLookupAllPromise(req: any, err: any, addresses: any): void {
@@ -1738,6 +1778,7 @@ function __dnsOnLookupAllPromise(req: any, err: any, addresses: any): void {
     out.push({ address: addresses[i], family: Number(family) || __dnsIsIP(addresses[i]) });
   }
   __evCall(req.resolve, [out]);
+  __dnsPerfLookup(req, addresses);
 }
 
 // ---------------------------------------------------------------------------
@@ -1767,8 +1808,10 @@ function __dnsLookupService(args: any[]): any {
       return;
     }
     __evCall(req.callback, [null, hostname, service]);
+    __dnsPerfService(req, hostname, service);
   };
 
+  __dnsPerfStart(req);
   const err: any = __evCall(__dnsCares.getnameinfo, [req, address, Number(port)]);
   if (__dnsTruthy(err)) throw new DNSException(err, "getnameinfo", address);
   return req;
@@ -1795,7 +1838,9 @@ function __dnsLookupServicePromise(args: any[]): any {
         return;
       }
       __evCall(req.resolve, [{ hostname: hostname, service: service }]);
+      __dnsPerfService(req, hostname, service);
     };
+    __dnsPerfStart(req);
     const err: any = __evCall(__dnsCares.getnameinfo, [req, address, Number(port)]);
     if (__dnsTruthy(err)) reject(new DNSException(err, "getnameinfo", address));
   });
@@ -1835,6 +1880,7 @@ function __dnsQueryCallback(resolver: any, bindingName: string, name: any, rest:
   };
 
   const handle: any = resolver._handle;
+  __dnsPerfStart(req);
   const err: any = __evCall(handle[bindingName], [req, name]);
   if (__dnsTruthy(err)) throw new DNSException(err, bindingName, name);
   return req;
@@ -1848,6 +1894,7 @@ function __dnsOnResolve(req: any, err: any, result: any, ttls: any): void {
     return;
   }
   __evCall(req.callback, [null, value]);
+  __dnsPerfQuery(req, result);
 }
 
 function __dnsWithTtls(addresses: any, ttls: any): any {
@@ -1877,8 +1924,10 @@ function __dnsQueryPromise(resolver: any, bindingName: string, name: any, option
       let value: any = result;
       if (__dnsTruthy(ttls) && req.ttl === true) value = __dnsWithTtls(result, ttls);
       __evCall(req.resolve, [value]);
+      __dnsPerfQuery(req, result);
     };
     const handle: any = resolver._handle;
+    __dnsPerfStart(req);
     const err: any = __evCall(handle[bindingName], [req, name]);
     if (__dnsTruthy(err)) reject(new DNSException(err, bindingName, name));
   });

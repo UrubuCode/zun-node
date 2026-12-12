@@ -512,6 +512,7 @@ function __dcBuiltinPublish(name: string, message: any): void {
 const __PERF_TYPE_HTTP2: number = 1;
 const __PERF_TYPE_HTTP: number = 2;
 const __PERF_TYPE_NET: number = 3;
+const __PERF_TYPE_DNS: number = 4;
 
 function __perfBuiltinWanted(type: number): boolean {
   const binding: any = (globalThis as any).__zunPerfBinding;
