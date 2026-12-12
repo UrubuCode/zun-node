@@ -63,6 +63,7 @@ use crate::fs::base64;
 use crate::Descriptor;
 use zun_abi::ZunTy::{Bool, I64, Str};
 
+pub(crate) mod pkcs12;
 pub(crate) mod x509;
 
 #[cfg(test)]
@@ -219,33 +220,38 @@ fn pem_body(text: &str, label: &str) -> Option<Vec<u8>> {
     Some(base64::decode(&b64))
 }
 
+/// The suites `ciphers` names, as Node splits the list: the TLS 1.3 names
+/// configure TLS 1.3, the rest is an OpenSSL TLS 1.2 list.
 fn provider_for(options: &Options) -> Arc<CryptoProvider> {
     let mut provider = rustls_rustcrypto::provider();
     if let Some(list) = options.get("ciphers") {
-        let wanted: Vec<String> = list.split(':').map(|s| s.trim().to_owned()).collect();
-        let kept: Vec<_> = provider
-            .cipher_suites
-            .iter()
-            .copied()
-            .filter(|suite| {
-                let (name, standard, _) = cipher_names(suite.suite());
-                wanted.iter().any(|w| w == name || w == standard)
-            })
-            .collect();
-        // A list that names nothing rustls has (Node's corpus asks for CBC and
-        // DHE suites) keeps the defaults rather than making every handshake
-        // fail; a TLS 1.3 suite is always kept, as in OpenSSL, where `ciphers`
-        // configures TLS 1.2 only.
-        if kept.iter().any(|s| s.version() == &rustls::version::TLS12) {
-            let mut suites: Vec<_> = provider
-                .cipher_suites
-                .iter()
-                .copied()
-                .filter(|s| s.version() == &rustls::version::TLS13)
-                .collect();
-            suites.extend(kept.into_iter().filter(|s| s.version() == &rustls::version::TLS12));
-            provider.cipher_suites = suites;
-        }
+        let wanted: Vec<&str> = list.split(':').map(str::trim).collect();
+        // The list is in preference order.
+        let named = |version: &'static rustls::SupportedProtocolVersion| -> Vec<_> {
+            let of_version = || provider.cipher_suites.iter().copied().filter(move |s| s.version() == version);
+            let mut kept = Vec::new();
+            for name in &wanted {
+                kept.extend(of_version().filter(|suite| {
+                    let (openssl, standard, _) = cipher_names(suite.suite());
+                    *name == openssl || *name == standard
+                }));
+            }
+            // A list that names nothing rustls has (Node's corpus asks for CBC
+            // and DHE suites, or for keywords) keeps the defaults rather than
+            // making every handshake fail.
+            if kept.is_empty() {
+                kept.extend(of_version());
+            }
+            kept
+        };
+        let mut suites = named(&rustls::version::TLS13);
+        suites.extend(named(&rustls::version::TLS12));
+        provider.cipher_suites = suites;
+    }
+    // rustls offers the suites of a version the configuration excludes too, and
+    // a server then takes the client for one that can use any certificate.
+    if let Ok(versions) = versions_for(options) {
+        provider.cipher_suites.retain(|suite| versions.contains(&suite.version()));
     }
     Arc::new(provider)
 }
@@ -260,8 +266,21 @@ fn versions_for(options: &Options) -> Result<Vec<&'static rustls::SupportedProto
             _ => 0,
         }
     };
-    let min = options.get("minVersion").map(rank).unwrap_or(12);
-    let max = options.get("maxVersion").map(rank).unwrap_or(13);
+    let mut min = options.get("minVersion").map(rank).unwrap_or(12);
+    let mut max = options.get("maxVersion").map(rank).unwrap_or(13);
+    // `configSecureContext`: a list with no TLS 1.3 suite turns TLS 1.3 off,
+    // and one with nothing else turns TLS 1.2 off.
+    if let Some(list) = options.get("ciphers") {
+        let names = || list.split(':').map(str::trim).filter(|n| !n.is_empty());
+        let has_tls13 = names().any(|n| n.starts_with("TLS_"));
+        let has_others = names().any(|n| !n.starts_with("TLS_"));
+        if !has_tls13 && has_others && max > 12 && min < 13 {
+            max = 12;
+        }
+        if has_tls13 && !has_others && min < 13 && max > 12 {
+            min = 13;
+        }
+    }
     let mut out = Vec::new();
     if min <= 12 && max >= 12 {
         out.push(&rustls::version::TLS12);
@@ -327,6 +346,40 @@ fn certified_key(
     }
     let ck = CertifiedKey::new(chain, signing);
     Ok(ck)
+}
+
+/// Every certificate of the options with its private key. Certificates and
+/// keys are listed apart and in any order (`key: [rsa, ec], cert: [ec, rsa]`),
+/// so a certificate takes the key at its own position when that one fits, and
+/// otherwise the first that does.
+fn certified_keys(provider: &CryptoProvider, options: &Options) -> Result<Vec<Arc<CertifiedKey>>, String> {
+    let certs: Vec<&str> = options.all("cert").collect();
+    let keys: Vec<&str> = options.all("key").collect();
+    let mut passphrases: Vec<Option<&str>> = options.all("keyPassphrase").map(Some).collect();
+    passphrases.resize(keys.len(), options.get("passphrase"));
+    let mut out = Vec::new();
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    for (index, cert) in certs.iter().enumerate() {
+        let own = index.min(keys.len() - 1);
+        let fitting = std::iter::once(own)
+            .chain((0..keys.len()).filter(|&i| i != own))
+            .find(|&i| key_fits(cert, keys[i], passphrases[i]))
+            .unwrap_or(own);
+        out.push(Arc::new(certified_key(provider, cert, keys[fitting], passphrases[fitting])?));
+    }
+    Ok(out)
+}
+
+/// Whether the key can belong to the certificate at all (same algorithm, and
+/// the same modulus for RSA).
+fn key_fits(cert: &str, key: &str, passphrase: Option<&str>) -> bool {
+    let Ok(chain) = parse_certs(&base64::decode(cert)) else { return false };
+    let Ok(key) = parse_key(&base64::decode(key), passphrase) else { return false };
+    let Some(leaf) = chain.first() else { return false };
+    let key = key.secret_der();
+    x509::is_rsa(leaf.as_ref()) == x509::is_rsa_key(key) && x509::rsa_key_matches(leaf.as_ref(), key)
 }
 
 // ---------------------------------------------------------------------------
@@ -559,7 +612,8 @@ impl ClientCertVerifier for Verifier {
 /// per-host-name keys (`*.example.com` wildcards included).
 #[derive(Debug)]
 struct Resolver {
-    default: Option<Arc<CertifiedKey>>,
+    /// The context's own certificates, at most one per key algorithm in use.
+    default: Vec<Arc<CertifiedKey>>,
     by_name: Vec<(String, Arc<CertifiedKey>)>,
 }
 
@@ -585,7 +639,12 @@ impl ResolvesServerCert for Resolver {
                 }
             }
         }
-        self.default.clone()
+        // The first certificate the client can verify a signature of.
+        self.default
+            .iter()
+            .find(|key| key.key.choose_scheme(hello.signature_schemes()).is_some())
+            .or(self.default.first())
+            .cloned()
     }
 }
 
@@ -634,6 +693,7 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
             .with_custom_certificate_verifier(verifier);
         let mut config = match (options.get("cert"), options.get("key")) {
             (Some(c), Some(k)) => {
+                let passphrase = options.get("keyPassphrase").or(passphrase);
                 let ck = certified_key(&provider, c, k, passphrase)?;
                 builder
                     .with_client_auth_cert(ck.cert.clone(), parse_key(&base64::decode(k), passphrase).map_err(|(c, m)| fail(&c, &m))?)
@@ -679,10 +739,7 @@ fn server_config(options: &Options, verdict: Verdict) -> Result<ServerConfig, St
         verdict,
         request: options.flag("requestCert"),
     });
-    let default = match (options.get("cert"), options.get("key")) {
-        (Some(c), Some(k)) => Some(Arc::new(certified_key(&provider, c, k, passphrase)?)),
-        _ => None,
-    };
+    let default = certified_keys(&provider, options)?;
     let mut by_name = Vec::new();
     for entry in options.all("sni") {
         let parts: Vec<&str> = entry.split(GS).collect();
@@ -1131,7 +1188,32 @@ unsafe extern "C" fn pem_to_der(args: *const ZunValue, n: usize, out: *mut ZunVa
     unsafe { ret_str(out, &payload) }
 }
 
+/// `tlsParsePfx(pfx, passphrase)` → `+ key(PKCS#8 DER, b64) US cert(DER, b64)
+/// US other GS other ...`.
+unsafe extern "C" fn parse_pfx(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    let file = base64::decode(str_arg!(args, n, 0));
+    let passphrase = str_arg!(args, n, 1);
+    let payload = match pkcs12::parse(&file, passphrase) {
+        Ok(pfx) => {
+            let others: Vec<String> = pfx.others.iter().map(|der| base64::encode(der)).collect();
+            format!(
+                "+{}{US}{}{US}{}",
+                base64::encode(&pfx.key),
+                base64::encode(&pfx.certificate),
+                others.join(&GS.to_string())
+            )
+        }
+        Err(pkcs12::Pkcs12Error::Malformed) => fail("", "not enough data"),
+        Err(pkcs12::Pkcs12Error::Mac) => fail("", "mac verify failure"),
+        Err(pkcs12::Pkcs12Error::Unsupported) => fail("ERR_CRYPTO_UNSUPPORTED_OPERATION", "Unsupported PKCS12 PFX data"),
+        Err(pkcs12::Pkcs12Error::NoKey) => fail("", "Unable to load private key from PFX data"),
+        Err(pkcs12::Pkcs12Error::NoCertificate) => fail("", "Unable to load certificate from PFX data"),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
 pub(crate) const DESCRIPTORS: &[Descriptor] = &[
+    Descriptor { key: b"tlsParsePfx\0", params: &[Str, Str], ret: Str, invoke: parse_pfx },
     Descriptor { key: b"tlsSessionNew\0", params: &[Bool, Str], ret: Str, invoke: session_new },
     Descriptor { key: b"tlsCheckOptions\0", params: &[Bool, Str], ret: Str, invoke: check_options },
     Descriptor { key: b"tlsFeed\0", params: &[I64, Str], ret: Str, invoke: feed },

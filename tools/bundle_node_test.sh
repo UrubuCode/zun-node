@@ -242,7 +242,8 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|proce
         # fixture leaves function declarations of the body reading the names
         # below as undefined (an engine capture bug, not yet minimized).
         my $out = "//\@\@zun-prelude-begin\nconst $tmp: any = $r;\n//\@\@zun-prelude-end";
-        for my $n (grep { length } map { s/^\s+|\s+$//gr } split(/,/, $names)) { $out .= "\nconst $n = $tmp.$n;"; }
+        # `assert` is the module itself, which the bundle declares already.
+        for my $n (grep { length && $_ ne "assert" } map { s/^\s+|\s+$//gr } split(/,/, $names)) { $out .= "\nconst $n = $tmp.$n;"; }
         $out;
       } else { $& }
     }gme;

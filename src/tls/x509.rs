@@ -256,6 +256,20 @@ pub(crate) fn rsa_key_matches(cert_der: &[u8], key_der: &[u8]) -> bool {
     }
 }
 
+/// Whether the certificate's public key is an RSA one.
+pub(crate) fn is_rsa(cert_der: &[u8]) -> bool {
+    Certificate::from_der(cert_der)
+        .map(|cert| cert.tbs_certificate.subject_public_key_info.algorithm.oid.to_string() == OID_RSA)
+        .unwrap_or(false)
+}
+
+/// Whether a PKCS#1 or PKCS#8 private key is an RSA one.
+pub(crate) fn is_rsa_key(key_der: &[u8]) -> bool {
+    use rsa::pkcs1::DecodeRsaPrivateKey;
+    use rsa::pkcs8::DecodePrivateKey;
+    rsa::RsaPrivateKey::from_pkcs1_der(key_der).is_ok() || rsa::RsaPrivateKey::from_pkcs8_der(key_der).is_ok()
+}
+
 /// The `subjectPublicKey` bit string contents: what a webpki signature
 /// algorithm takes as the public key.
 pub(crate) fn public_key_bits(der: &[u8]) -> Option<Vec<u8>> {

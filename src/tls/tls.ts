@@ -136,8 +136,13 @@ function __tlsValidateKeyish(name: string, value: any): void {
 
 // `options.key` / `cert` / `ca` as a list of base64 entries. A `key` entry may
 // be `{ pem, passphrase }`.
+//
+// `passOut.each` receives the passphrase of every entry, and `passOut.value`
+// is the one of the options record: what an entry without its own uses.
 function __tlsCollect(name: string, value: any, allowObject: boolean, passOut: any): string[] {
   const out: string[] = [];
+  const each: any[] = [];
+  passOut.each = each;
   if (value === undefined || value === null || value === false) return out;
   const isList: boolean = Array.isArray(value);
   const items: any[] = isList ? value : [value];
@@ -146,14 +151,43 @@ function __tlsCollect(name: string, value: any, allowObject: boolean, passOut: a
     if (allowObject && isList && item !== null && typeof item === "object" && !__tlsIsBytes(item)) {
       const pem: any = item.pem;
       __tlsValidateKeyish(name, pem);
-      if (item.passphrase !== undefined && item.passphrase !== null) passOut.value = String(item.passphrase);
+      each.push(item.passphrase !== undefined && item.passphrase !== null ? String(item.passphrase) : passOut.value);
       out.push(__tlsB64(pem));
       continue;
     }
     __tlsValidateKeyish(name, item);
+    each.push(passOut.value);
     out.push(__tlsB64(item));
   }
   return out;
+}
+
+// `options.pfx`: one file, or a list of files and `{ buf, passphrase }`. Each
+// one adds its key and certificate to the context, and its other certificates
+// to what the context trusts.
+function __tlsLoadPfx(state: any, value: any, passphrase: any): void {
+  const items: any[] = Array.isArray(value) ? value : [value];
+  for (const item of items) {
+    const wrapped: boolean = item !== null && typeof item === "object" && !__tlsIsBytes(item) && item.buf !== undefined;
+    const file: any = wrapped ? item.buf : item;
+    let pass: any = wrapped && item.passphrase ? item.passphrase : passphrase;
+    if (pass === undefined || pass === null) pass = "";
+    if (typeof file !== "string" && !__tlsIsBytes(file)) {
+      throw new ERR_INVALID_ARG_TYPE("options.pfx", ["string", "Buffer", "TypedArray", "DataView"], file);
+    }
+    const result: string = String(__tlsNative.tlsParsePfx(__tlsB64(file), String(pass)));
+    if (result.charAt(0) !== "+") {
+      const code: string = String(__tlsNative.tlsErrorCode());
+      const err: any = new Error(String(__tlsNative.tlsErrorMessage()));
+      if (code !== "") err.code = code;
+      throw err;
+    }
+    const fields: string[] = result.slice(1).split(__TLS_US);
+    state.key.push(fields[0]);
+    state.keyPass.push(undefined);
+    state.cert.push(fields[1]);
+    for (const other of fields[2].split(__TLS_GS)) if (other !== "") state.extraCa.push(other);
+  }
 }
 
 const __TLS_VERSIONS: string[] = ["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"];
@@ -253,7 +287,11 @@ class SecureContext {
       minVersion: minVersion === undefined ? undefined : minVersion,
       maxVersion: maxVersion === undefined ? undefined : maxVersion,
       honorCipherOrder: false,
-      pfx: false,
+      // Of the `key` at the same position.
+      keyPass: [],
+      // Certificates a `pfx` carried besides its own: trusted on top of `ca`
+      // or of the default store.
+      extraCa: [],
     };
     // Node's `context` is the native `SecureContext` binding; tests reach into
     // it to add material after creation. Each mutator edits the same option
@@ -268,6 +306,7 @@ class SecureContext {
     this.context.setKey = function (key: any, passphrase?: any): void {
       const pass: any = { value: passphrase === undefined || passphrase === null ? undefined : String(passphrase) };
       state.key = __tlsCollect("key", key, true, pass);
+      state.keyPass = pass.each;
       state.passphrase = pass.value;
     };
     this.context.setCiphers = function (ciphers: any): void {
@@ -331,10 +370,11 @@ function __tlsCreateSecureContext(options?: any): any {
   state.ca = __tlsCollect("options.ca", opts.ca, false, pass);
   state.cert = __tlsCollect("options.cert", opts.cert, false, pass);
   state.key = __tlsCollect("options.key", opts.key, true, pass);
+  state.keyPass = pass.each;
   state.passphrase = pass.value;
   state.ciphers = opts.ciphers;
   state.honorCipherOrder = opts.honorCipherOrder === true;
-  if (opts.pfx !== undefined && opts.pfx !== null) state.pfx = true;
+  if (opts.pfx !== undefined && opts.pfx !== null) __tlsLoadPfx(state, opts.pfx, opts.passphrase);
   if (opts.secureProtocol !== undefined && opts.secureProtocol !== null) {
     const proto: string = String(opts.secureProtocol);
     if (proto.indexOf("TLSv1_3") === 0) {
@@ -451,15 +491,20 @@ function __tlsRecord(pairs: any[]): string {
 function __tlsContextRecord(ctx: any, extra: any[]): string {
   const state: any = ctx._tls;
   const pairs: any[] = [];
-  if (Number(state.cert.length) > 0) pairs.push(["cert", state.cert[0]]);
-  if (Number(state.key.length) > 0) pairs.push(["key", state.key[0]]);
+  for (const cert of state.cert) pairs.push(["cert", cert]);
+  for (let i = 0; i < Number(state.key.length); i++) {
+    pairs.push(["key", state.key[i]]);
+    const pass: any = state.keyPass[i];
+    pairs.push(["keyPassphrase", pass === undefined || pass === null ? "" : pass]);
+  }
   for (const ca of state.ca) pairs.push(["ca", ca]);
+  for (const ca of state.extraCa) pairs.push(["ca", ca]);
   // A context without its own `ca` trusts the default store.
   if (Number(state.ca.length) === 0 && __tlsCaStore.certs !== null) {
     for (const pem of __tlsCaStore.certs) pairs.push(["ca", __tlsB64(pem)]);
   }
   if (state.passphrase !== undefined) pairs.push(["passphrase", state.passphrase]);
-  if (state.ciphers !== undefined && state.ciphers !== null) pairs.push(["ciphers", state.ciphers]);
+  pairs.push(["ciphers", state.ciphers !== undefined && state.ciphers !== null ? state.ciphers : __node_tls.DEFAULT_CIPHERS]);
   const minV: any = state.minVersion !== undefined && state.minVersion !== null ? state.minVersion : __tlsDefaults.minVersion;
   const maxV: any = state.maxVersion !== undefined && state.maxVersion !== null ? state.maxVersion : __tlsDefaults.maxVersion;
   pairs.push(["minVersion", minV]);
@@ -768,8 +813,9 @@ class TLSSocket extends Socket {
     __sSetOptFn(self, "destroy", function (err: any, cb: any): void {
       __tlsDestroyHook(self, err, cb);
     });
-    this.connecting = raw.connecting === true;
-    if (raw.connecting === true) {
+    const idle: boolean = !ownsRaw && __tlsRawIdle(raw);
+    this.connecting = raw.connecting === true || idle;
+    if (this.connecting === true) {
       raw.once("connect", function (): void {
         __tlsOnRawConnect(self);
       });
@@ -972,6 +1018,14 @@ function __tlsCopyAddresses(self: any): void {
   }
 }
 
+// A `net.Socket` that nobody has told to connect yet. `tls.connect({ socket })`
+// takes one, and the handshake waits for its `connect()`.
+function __tlsRawIdle(raw: any): boolean {
+  const state: any = raw._sockState;
+  return state !== undefined && state !== null && Number(state.handle) === 0 &&
+    raw.connecting !== true && raw.destroyed !== true && raw.writable === true;
+}
+
 function __tlsOnRawConnect(self: any): void {
   __tlsCopyAddresses(self);
   self.connecting = false;
@@ -1113,6 +1167,12 @@ function __tlsAcceptWith(self: any, ctx: any): void {
 
 function __tlsRawWrite(self: any, b64: string, cb: any): void {
   const raw: any = self._tlsState.raw;
+  if (__tlsRawIdle(raw)) {
+    raw.once("connect", function (): void {
+      __tlsRawWrite(self, b64, cb);
+    });
+    return;
+  }
   if (b64 === "") {
     if (cb !== undefined && cb !== null) cb(null);
     return;
@@ -1608,6 +1668,8 @@ function __tlsServerInit(server: any, options: any): void {
     contexts: [],
     ticketKeys: __tlsRandomTicketKeys(),
   };
+  // `Server.prototype.setSecureContext`: the server's order wins by default.
+  if (opts.honorCipherOrder === undefined) server._tlsServerState.ctx._tls.honorCipherOrder = true;
 }
 
 function __tlsRandomTicketKeys(): Buffer {
