@@ -735,22 +735,32 @@ function __drainTicks(): void {
     // the stack, so the hook owns the whole invocation. Both slots are `null`
     // unless `src/domain/domain.ts` is in the bundle (see `__domainHooks` in
     // ../events/events.ts).
-    const scheduledIn: any = entry.domain;
-    const hook: any = __domainHooks.callback;
-    if (
-      scheduledIn !== null &&
-      scheduledIn !== undefined &&
-      hook !== null &&
-      hook !== undefined
-    ) {
-      __evCall(hook, [scheduledIn, entry.fn, entry.args]);
-      continue;
+    const context: any = entry.context;
+    if (context !== null) {
+      __asyncScope.run(context, () => { __runTick(entry); });
+      __asyncScope.destroyed(context);
+    } else {
+      __runTick(entry);
     }
-    try {
-      __evCall(entry.fn, entry.args);
-    } catch (error) {
-      __processReportUncaught(error);
-    }
+  }
+}
+
+function __runTick(entry: any): void {
+  const scheduledIn: any = entry.domain;
+  const hook: any = __domainHooks.callback;
+  if (
+    scheduledIn !== null &&
+    scheduledIn !== undefined &&
+    hook !== null &&
+    hook !== undefined
+  ) {
+    __evCall(hook, [scheduledIn, entry.fn, entry.args]);
+    return;
+  }
+  try {
+    __evCall(entry.fn, entry.args);
+  } catch (error) {
+    __processReportUncaught(error);
   }
 }
 
@@ -766,7 +776,8 @@ function __processNextTick(fn: any, ...args: any[]): void {
   // `domain` is the active domain at *schedule* time, which is what makes a
   // tick re-enter it when it runs; `null` whenever `node:domain` is not in the
   // bundle.
-  const entry: any = { args: passed, domain: __domainHooks.active, fn: fn };
+  const entry: any = { args: passed, domain: __domainHooks.active, fn: fn, context: null };
+  if (__asyncScope.capture !== null) entry.context = __asyncCapture("TickObject", entry);
   __tickQueue.items.push(entry);
   if (!__tickQueue.scheduled) {
     __tickQueue.scheduled = true;

@@ -326,7 +326,7 @@ timers/promises __node_timers_promises -
 child_process __node_child_process -
 internal/child_process __node_internal_child_process -
 diagnostics_channel __node_diagnostics_channel Channel,TracingChannel
-async_hooks __node_async_hooks AsyncLocalStorage
+async_hooks __node_async_hooks AsyncLocalStorage,AsyncResource
 console __node_console Console
 internal/util/debuglog __node_internal_util_debuglog -
 [.][.]/common/hijackstdio __node_harness_hijackstdio -

@@ -619,6 +619,20 @@ function __evEmitWarning(warning: any): void {
   console.error(String(warning.name) + ": " + String(warning.message));
 }
 
+// The seam `src/async_hooks/async_hooks.ts` fills. Whoever schedules a callback
+// captures a record when the operation is created and runs the callback inside
+// it: `AsyncLocalStorage` stores and async ids follow the operation that way.
+// `capture(type, resource)` announces a resource (`type` is `null` for an
+// operation that only inherits its creator's context); `later` is how `destroy`
+// events reach a later turn (src/timers/timers.ts). Every slot stays `null`
+// without that module, which costs a null check per callback.
+const __asyncScope: any = { capture: null, run: null, destroyed: null, later: null };
+
+function __asyncCapture(type: any, resource: any): any {
+  const capture: any = __asyncScope.capture;
+  return capture === null ? null : capture(type, resource);
+}
+
 // ---------------------------------------------------------------------------
 // The `node:domain` integration slot
 // ---------------------------------------------------------------------------

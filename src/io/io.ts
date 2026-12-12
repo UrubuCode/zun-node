@@ -233,7 +233,8 @@ function __ioLastError(): any {
 function __ioRegister(id: number, handler: any): void {
   const key: string = String(id);
   if (__ioState.handles[key] !== undefined) return;
-  __ioState.handles[key] = { id: id, handler: handler, interest: 0, ref: true };
+  // Its events run in the context that registered it.
+  __ioState.handles[key] = { id: id, handler: handler, interest: 0, ref: true, context: __asyncCapture(null, null) };
   __ioState.ids.push(id);
   __ioState.refs = Number(__ioState.refs) + 1;
 }
@@ -427,6 +428,15 @@ function __ioPumpOnce(): boolean {
 // is still registered.
 function __ioDeliver(id: number, revents: number): void {
   __ioActivity.events = Number(__ioActivity.events) + 1;
+  const target: any = __ioState.handles[String(id)];
+  if (target !== undefined && target.context !== null) {
+    __asyncScope.run(target.context, () => { __ioDeliverNow(id, revents); });
+    return;
+  }
+  __ioDeliverNow(id, revents);
+}
+
+function __ioDeliverNow(id: number, revents: number): void {
   const key: string = String(id);
   let entry: any = __ioState.handles[key];
   if (entry === undefined) return;

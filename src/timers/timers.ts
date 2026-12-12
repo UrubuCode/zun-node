@@ -214,7 +214,7 @@ class Timeout {
   // implementation's `_`-prefix instead. It stays `null` whenever `node:domain`
   // is not in the bundle.
   // The `AsyncLocalStorage` stores current when the timer was created, restored
-  // around its callback; see `__timerContextHooks`.
+  // around its callback; see `__asyncScope`.
   _asyncContext: any;
   _domain: any;
 
@@ -241,7 +241,7 @@ class Timeout {
     this._handle = -1;
     this._enrolled = false;
     this._domain = __domainHooks.active;
-    this._asyncContext = __timerCaptureContext();
+    this._asyncContext = __asyncCapture("Timeout", this);
   }
 
   // `refresh()` restarts the countdown from now. Node routes it through
@@ -339,7 +339,7 @@ class Immediate {
     this._handle = -1;
     this._enrolled = false;
     this._domain = __domainHooks.active;
-    this._asyncContext = __timerCaptureContext();
+    this._asyncContext = __asyncCapture("Immediate", this);
   }
 
   ref(): any {
@@ -416,6 +416,11 @@ function __timerArmImmediate(immediate: any): void {
 
 const __timerImmediates: any[] = [];
 
+// A turn of the loop that is no timer of the program's.
+__asyncScope.later = function (fn: any): void {
+  __timerCore.setImmediate(fn);
+};
+
 function __timerRunImmediate(): void {
   const immediate: any = __timerImmediates.shift();
   if (immediate !== undefined) __timerFireImmediate(immediate._id);
@@ -438,6 +443,7 @@ function __timerMarkDestroyed(timer: any): void {
   __timerDelist(timer);
   if (timer._destroyed) return;
   timer._destroyed = true;
+  if (timer._asyncContext !== null) __asyncScope.destroyed(timer._asyncContext);
   if (timer._hasPrimitive) {
     const known: any = __timerState.known;
     delete known[String(timer._id)];
@@ -467,25 +473,12 @@ function __timerUnenrol(timer: any): void {
 // `__domainHooks` in ../events/events.ts).
 // `receiver` is the Timeout/Immediate itself: Node calls the callback with the
 // timer as `this` (test-timers-this.js).
-// `AsyncLocalStorage` propagation. Node's timers are async resources: the
-// context frame current when a timer is created is the one its callback runs
-// in (test-timers-clearImmediate-als.js). `src/async_hooks/async_hooks.ts`
-// fills these two hooks when it is in the bundle: `capture()` snapshots every
-// live store, `run(snapshot, fn)` runs `fn` inside it and restores afterwards.
-// Both stay `null` otherwise, and a timer then carries `null`.
-const __timerContextHooks: any = { capture: null, run: null };
-
-function __timerCaptureContext(): any {
-  const capture: any = __timerContextHooks.capture;
-  if (capture === null || capture === undefined) return null;
-  return __evCall(capture, []);
-}
-
+// The timer is an async resource: its callback runs in the record captured when
+// it was created (`__asyncScope` in ../events/events.ts).
 function __timerInvoke(callback: any, args: any, domain: any, receiver?: any): void {
   const context: any = receiver === undefined || receiver === null ? null : receiver._asyncContext;
-  const run: any = __timerContextHooks.run;
-  if (context !== null && context !== undefined && run !== null && run !== undefined) {
-    __evCall(run, [context, () => { __timerInvokeInner(callback, args, domain, receiver); }]);
+  if (context !== null && context !== undefined) {
+    __asyncScope.run(context, () => { __timerInvokeInner(callback, args, domain, receiver); });
     return;
   }
   __timerInvokeInner(callback, args, domain, receiver);
@@ -870,6 +863,9 @@ function __timerClearImmediate(immediate: any): void {
   if (callback === undefined || callback === null || callback === false) return;
   if (immediate._destroyed) return;
   immediate._destroyed = true;
+  if (immediate._asyncContext !== null && immediate._asyncContext !== undefined) {
+    __asyncScope.destroyed(immediate._asyncContext);
+  }
   if (Number(immediate._handle) >= 0) {
     const index: number = __timerImmediates.indexOf(immediate);
     if (index >= 0) __timerImmediates.splice(index, 1);
