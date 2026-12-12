@@ -54,7 +54,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-zlib-object-write.js` | ✅ pass | |
 | `test-zlib-params.js` | ✅ pass | |
 | `test-zlib-premature-end.js` | ✅ pass | |
-| `test-zlib-random-byte-pipes.js` | ❌ type error | bundles/test-zlib-random-byte-pipes.ts:36756:10: error: [SEM0001] no field or setter '_process' on this type |
+| `test-zlib-random-byte-pipes.js` | ❌ type error | bundles/test-zlib-random-byte-pipes.ts:36884:10: error: [SEM0001] no field or setter '_process' on this type |
 | `test-zlib-reset-before-write.js` | ✅ pass | |
 | `test-zlib-sync-no-event.js` | ✅ pass | |
 | `test-zlib-truncated.js` | ✅ pass | |

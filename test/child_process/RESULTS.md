@@ -59,7 +59,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-fork-getconnections.js` | ❌ assertion | AssertionError [==]: undefined == true |
 | `test-child-process-fork-net-server.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'on') |
 | `test-child-process-fork-net-socket.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'end') |
-| `test-child-process-fork-net.js` | ❌ parse | Mismatched function call: <anonymous> called 5 times, expected exactly 4 |
+| `test-child-process-fork-net.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 4 |
 | `test-child-process-fork-no-shell.js` | ✅ pass | |
 | `test-child-process-fork-ref.js` | ✅ pass | |
 | `test-child-process-fork-ref2.js` | ✅ pass | |

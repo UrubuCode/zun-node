@@ -18,7 +18,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-v8-collect-gc-profile.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-v8-collect-gc-profile.js: |
 | `test-v8-coverage.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-v8-coverage.js: |
 | `test-v8-cpu-profile.js` | ✅ pass | |
-| `test-v8-deserialize-buffer.js` | ❌ runtime | zun: runtime error: unhandled exception: Any(Any { tag: Object, payload: 132905414423992 }) |
+| `test-v8-deserialize-buffer.js` | ❌ runtime | zun: runtime error: unhandled exception: Any(Any { tag: Object, payload: 134579119833936 }) |
 | `test-v8-flag-pool-size-0.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: gc is not a function |
 | `test-v8-flag-type-check.js` | ✅ pass | |
 | `test-v8-flags.js` | ❌ assertion | AssertionError [==]: undefined == true |

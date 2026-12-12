@@ -13,14 +13,14 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-util.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Class constructor cannot be invoked without 'new' |
+| `test-util.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Class constructor Array cannot be invoked without 'new' |
 | `test-util-callbackify.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: invalid argument to built-in function |
 | `test-util-deprecate.js` | ✅ pass | |
 | `test-util-deprecate-invalid-code.js` | ✅ pass | |
 | `test-util-emit-experimental-warning.js` | ✅ pass | |
 | `test-util-format.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-getcallsites.js` | ❌ assertion | AssertionError [==]: false == true |
-| `test-util-inherits.js` | ❌ type error | bundles/test-util-inherits.ts:23703:22: error: [SEM0001] no method 'getValue' on this type |
+| `test-util-inherits.js` | ❌ type error | bundles/test-util-inherits.ts:23774:22: error: [SEM0001] no method 'getValue' on this type |
 | `test-util-inspect.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-util-inspect.js: |
 | `test-util-inspect-getters-accessing-this.js` | ✅ pass | |
 | `test-util-inspect-long-running.js` | ❌ timeout |  |

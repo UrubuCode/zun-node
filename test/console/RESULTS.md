@@ -25,12 +25,12 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-console-log-stdio-broken-dest.js` | ✅ pass | |
 | `test-console-log-throw-primitive.js` | ✅ pass | |
 | `test-console-methods.js` | ✅ pass | |
-| `test-console-no-swallow-stack-overflow.js` | ❌ runtime | thread '<unknown>' (3965917) has overflowed its stack |
+| `test-console-no-swallow-stack-overflow.js` | ❌ runtime | thread '<unknown>' (1340553) has overflowed its stack |
 | `test-console-not-call-toString.js` | ✅ pass | |
 | `test-console-self-assign.js` | ✅ pass | |
 | `test-console-stdio-setters.js` | ✅ pass | |
 | `test-console-sync-write-error.js` | ✅ pass | |
-| `test-console-table.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: trimLeft is not a function |
+| `test-console-table.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-console-tty-colors-per-stream.js` | ✅ pass | |
 | `test-console-tty-colors.js` | ✅ pass | |
 | `test-console-with-frozen-intrinsics.js` | ✅ pass | |

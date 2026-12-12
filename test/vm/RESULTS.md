@@ -20,7 +20,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-vm-cached-data.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-vm-codegen.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'Module') |
 | `test-vm-context-async-script.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-vm-context-dont-contextify.js` | ❌ unsupported import/require | bundles/test-vm-context-dont-contextify.ts:26669:36: error: [SEM0001] import() specifier must be a string |
+| `test-vm-context-dont-contextify.js` | ❌ unsupported import/require | bundles/test-vm-context-dont-contextify.ts:26740:36: error: [SEM0001] import() specifier must be a string |
 | `test-vm-context-property-forwarding.js` | ✅ pass | |
 | `test-vm-context.js` | ❌ assertion | AssertionError [match]: The input did not match the regular expression /expected-filename/. Input: |
 | `test-vm-create-and-run-in-context.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: gc is not a function |

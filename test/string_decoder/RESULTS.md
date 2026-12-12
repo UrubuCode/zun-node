@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-string-decoder*.js`. Generated
 <!-- node-string_decoder:start -->
 ### Node.js v25 `string_decoder` compatibility
 
-`████████████████░░░░░░░░` **66.6%** — 2 / 3 Node `test-string-decoder*` tests passing
+`████████░░░░░░░░░░░░░░░░` **33.3%** — 1 / 3 Node `test-string-decoder*` tests passing
 <!-- node-string_decoder:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -14,5 +14,5 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | Test | Result | Why |
 |---|---|---|
 | `test-string-decoder-end.js` | ✅ pass | |
-| `test-string-decoder-fuzz.js` | ✅ pass | |
-| `test-string-decoder.js` | ❌ type error | bundles/test-string-decoder.ts:24888:35: error: [SEM0001] no field or getter '__proto__' on this type |
+| `test-string-decoder-fuzz.js` | ❌ assertion | AssertionError [strictEqual]: Mismatch: |
+| `test-string-decoder.js` | ❌ type error | bundles/test-string-decoder.ts:24956:35: error: [SEM0001] no field or getter '__proto__' on this type |

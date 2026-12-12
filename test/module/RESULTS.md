@@ -17,7 +17,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-module-cache.js` | ✅ pass | |
 | `test-module-children.js` | ✅ pass | |
 | `test-module-circular-dependency-warning.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: __ModuleNotFoundError: Cannot find module 'test/fixtures/cycles/warni |
-| `test-module-circular-symlinks.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.413958 |
+| `test-module-circular-symlinks.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.151409 |
 | `test-module-create-require-multibyte.js` | ✅ pass | |
 | `test-module-create-require.js` | ✅ pass | |
 | `test-module-globalpaths-nodepath.js` | ✅ pass | |
@@ -28,27 +28,27 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-module-main-extension-lookup.js` | ❌ unsupported import/require | node:internal/modules/cjs/loader:1386 |
 | `test-module-main-fail.js` | ✅ pass | |
 | `test-module-main-preserve-symlinks-fail.js` | ✅ pass | |
-| `test-module-multi-extensions.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.402490 |
+| `test-module-multi-extensions.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.130815 |
 | `test-module-nodemodulepaths.js` | ✅ pass | |
 | `test-module-parent-deprecation.js` | ✅ pass | |
 | `test-module-parent-setter-deprecation.js` | ✅ pass | |
 | `test-module-print-timing.mjs` | ❌ unsupported import/require | zun: runtime error: unhandled exception: __ModuleNotFoundError: Cannot find module '../common/child_process.js |
-| `test-module-prototype-mutation.js` | ❌ unsupported import/require | bundles/test-module-prototype-mutation.ts:31022:8: error: [SEM0001] import() specifier must be a string |
+| `test-module-prototype-mutation.js` | ❌ unsupported import/require | bundles/test-module-prototype-mutation.ts:31093:8: error: [SEM0001] import() specifier must be a string |
 | `test-module-readonly.js` | ✅ pass | |
 | `test-module-relative-lookup.js` | ✅ pass | |
 | `test-module-run-main-monkey-patch.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-module-setsourcemapssupport.js` | ✅ pass | |
 | `test-module-stat.js` | ✅ pass | |
 | `test-module-strip-types.js` | ✅ pass | |
-| `test-module-symlinked-peer-modules.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.402528 |
+| `test-module-symlinked-peer-modules.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.130827 |
 | `test-module-version.js` | ✅ pass | |
 | `test-module-wrap.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ChildProcessError: Command failed: target/release/zun-node-run test/f |
 | `test-module-wrapper.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ChildProcessError: Command failed: target/release/zun-node-run test/f |
 | `test-require-cache.js` | ✅ pass | |
-| `test-require-delete-array-iterator.js` | ❌ runtime | thread '<unknown>' (4144134) has overflowed its stack |
+| `test-require-delete-array-iterator.js` | ❌ runtime | thread '<unknown>' (1518613) has overflowed its stack |
 | `test-require-dot.js` | ✅ pass | |
 | `test-require-empty-main.js` | ✅ pass | |
-| `test-require-enoent-dir.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.402751 |
+| `test-require-enoent-dir.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.131058 |
 | `test-require-exceptions.js` | ✅ pass | |
 | `test-require-extension-over-directory.js` | ✅ pass | |
 | `test-require-extensions-main.js` | ✅ pass | |
@@ -66,4 +66,4 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-require-resolve-opts-paths-relative.js` | ✅ pass | |
 | `test-require-resolve.js` | ✅ pass | |
 | `test-require-symlink.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: __FsUvError: ENOENT: no such file or directory, scandir 'test/fixture |
-| `test-require-unicode.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.403000 |
+| `test-require-unicode.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.131311 |

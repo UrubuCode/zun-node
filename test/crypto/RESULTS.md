@@ -56,7 +56,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-hash.js` | ✅ pass | |
 | `test-crypto-hkdf.js` | ✅ pass | |
 | `test-crypto-hmac.js` | ✅ pass | |
-| `test-crypto-key-objects-messageport.js` | ❌ parse | Uncaught TypeError: export is not a function |
+| `test-crypto-key-objects-messageport.js` | ❌ parse | TypeError: export is not a function |
 | `test-crypto-key-objects-to-crypto-key.js` | ✅ pass | |
 | `test-crypto-key-objects.js` | ❌ parse | bundles/test-crypto-key-objects.ts: error: parse error: "Expected ',' or ']' but found 'Identifier'", labels:  |
 | `test-crypto-keygen-async-dsa-key-object.js` | ✅ pass | |
@@ -115,7 +115,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-randomfillsync-regression.js` | ✅ pass | |
 | `test-crypto-randomuuid.js` | ✅ pass | |
 | `test-crypto-rsa-dsa.js` | ✅ pass | |
-| `test-crypto-scrypt.js` | ❌ type error | bundles/test-crypto-scrypt.ts:35282:39: error: [SEM0001] computed getter/setter keys in object literals are no |
+| `test-crypto-scrypt.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_CRYPTO_INVALID_SCRYPT_PARAMS: Invalid scrypt params |
 | `test-crypto-sec-level.js` | ✅ pass | |
 | `test-crypto-secret-keygen.js` | ✅ pass | |
 | `test-crypto-secure-heap.js` | ❌ assertion | AssertionError [match]: The input did not match the regular expression /--secure-heap must be a power of 2/. I |

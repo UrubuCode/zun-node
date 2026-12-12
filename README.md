@@ -185,7 +185,7 @@ passes. The percentages below are that measurement — they climb as the library
 grows.
 
 The percentages below were last regenerated on **Linux**, all modules in one run,
-with the engine at `2c39cb76`: **2034 of 2769** files pass. The prose under each module may quote older measurements; the blocks with the bars are the current ones.
+with the engine at `9f950742`: **2071 of 2769** files pass. The prose under each module may quote older measurements; the blocks with the bars are the current ones.
 
 [`tools/select_tests.sh`](tools/select_tests.sh) runs any part of it -- modules,
 a name pattern, only the failures, only what changed, or one shard per machine --
@@ -209,7 +209,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-fs:start -->
 ### Node.js v25 `fs` compatibility
 
-`███████████████████░░░░░` **79.7%** — 181 / 227 Node `test-fs-*` tests passing
+`███████████████████░░░░░` **80.1%** — 182 / 227 Node `test-fs-*` tests passing
 <!-- node-fs:end -->
 
 > `fs` is implemented as **TS over natives**, the `os` kind: `src/fs/*.rs` holds
@@ -460,7 +460,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-string_decoder:start -->
 ### Node.js v25 `string_decoder` compatibility
 
-`████████████████░░░░░░░░` **66.6%** — 2 / 3 Node `test-string-decoder*` tests passing
+`████████░░░░░░░░░░░░░░░░` **33.3%** — 1 / 3 Node `test-string-decoder*` tests passing
 <!-- node-string_decoder:end -->
 
 > `StringDecoder` is implemented end to end over the global `Buffer` —
@@ -645,7 +645,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-process:start -->
 ### Node.js v25 `process` compatibility
 
-`██████████████░░░░░░░░░░` **58.3%** — 56 / 96 Node `test-process-*` tests passing
+`██████████████░░░░░░░░░░` **59.3%** — 57 / 96 Node `test-process-*` tests passing
 <!-- node-process:end -->
 
 > `process` is the module every other bundle in this library stands on, and the
@@ -704,7 +704,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-stream:start -->
 ### Node.js v25 `stream` compatibility
 
-`███████████████████░░░░░` **80.8%** — 165 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
+`███████████████████░░░░░` **81.3%** — 166 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
 <!-- node-stream:end -->
 
 > `stream` is the largest module here by a wide margin — 204 Node files against
@@ -997,7 +997,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-dns:start -->
 ### Node.js v25 `dns` compatibility
 
-`███████████████████████░` **96.2%** — 26 / 27 Node `test-dns*` tests passing
+`████████████████████████` **100.0%** — 27 / 27 Node `test-dns*` tests passing
 <!-- node-dns:end -->
 
 > `dns` is the sixth module written as Zun TypeScript over Rust natives, and the
@@ -1255,7 +1255,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-worker_threads:start -->
 ### Node.js v25 `worker_threads` compatibility
 
-`███████████░░░░░░░░░░░░░` **48.9%** — 69 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
+`██████████████░░░░░░░░░░` **58.8%** — 83 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
 <!-- node-worker_threads:end -->
 
 > `node:worker_threads` is two things wearing one name, and the split decides
@@ -1339,7 +1339,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-http:start -->
 ### Node.js v25 `http` compatibility
 
-`██████████████████░░░░░░` **75.4%** — 286 / 379 Node `test-http-*` tests passing
+`███████████████████░░░░░` **80.4%** — 305 / 379 Node `test-http-*` tests passing
 <!-- node-http:end -->
 
 > `http` is **Zun TypeScript over `net`**, with no natives of its own:
@@ -1388,7 +1388,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-tls:start -->
 ### Node.js v25 `tls` compatibility
 
-`█████████████░░░░░░░░░░░` **55.0%** — 115 / 209 Node `test-tls-*` tests passing
+`█████████████░░░░░░░░░░░` **55.5%** — 116 / 209 Node `test-tls-*` tests passing
 <!-- node-tls:end -->
 
 > `tls` is **Zun TypeScript over `net` and a rustls engine**: the session is a
@@ -1402,7 +1402,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-https:start -->
 ### Node.js v25 `https` compatibility
 
-`█████████████████░░░░░░░` **74.1%** — 46 / 62 Node `test-https-*` tests passing
+`██████████████████░░░░░░` **75.8%** — 47 / 62 Node `test-https-*` tests passing
 <!-- node-https:end -->
 
 > `https` is `http` over `tls` ([`src/https/https.ts`](src/https/https.ts)),
@@ -1412,5 +1412,5 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-http2:start -->
 ### Node.js v25 `http2` compatibility
 
-`████████████████████░░░░` **86.7%** — 230 / 265 Node `test-http2-*` tests passing
+`████████████████████░░░░` **86.4%** — 229 / 265 Node `test-http2-*` tests passing
 <!-- node-http2:end -->

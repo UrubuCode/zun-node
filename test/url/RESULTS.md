@@ -38,7 +38,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-whatwg-url-custom-parsing.js` | ✅ pass | |
 | `test-whatwg-url-custom-properties.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-whatwg-url-custom-searchparams-append.js` | ✅ pass | |
-| `test-whatwg-url-custom-searchparams-constructor.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot convert undefined or null to object |
+| `test-whatwg-url-custom-searchparams-constructor.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: value is not iterable |
 | `test-whatwg-url-custom-searchparams-delete.js` | ✅ pass | |
 | `test-whatwg-url-custom-searchparams-entries.js` | ✅ pass | |
 | `test-whatwg-url-custom-searchparams-foreach.js` | ✅ pass | |

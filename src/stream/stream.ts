@@ -307,29 +307,7 @@ function __sIsView(value: any): boolean {
 // answer, computed here so the accounting matches Node even though the chunk
 // stays a string.
 function __sUtf8Len(text: string): number {
-  let total = 0;
-  const count = Number(text.length);
-  let i = 0;
-  while (i < count) {
-    const code = text.charCodeAt(i);
-    if (code < 0x80) {
-      total = total + 1;
-    } else if (code < 0x800) {
-      total = total + 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < count) {
-      const next = text.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        total = total + 4;
-        i = i + 2;
-        continue;
-      }
-      total = total + 3;
-    } else {
-      total = total + 3;
-    }
-    i = i + 1;
-  }
-  return total;
+  return Number(Buffer.byteLength(text, "utf8"));
 }
 
 // The number `state.length` is charged for one chunk.

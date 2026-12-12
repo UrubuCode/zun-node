@@ -32,7 +32,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-net-buffersize.js` | ✅ pass | |
 | `test-net-bytes-read.js` | ✅ pass | |
 | `test-net-bytes-stats.js` | ❌ assertion | listening |
-| `test-net-bytes-written-large.js` | ✅ pass | |
+| `test-net-bytes-written-large.js` | ❌ timeout |  |
 | `test-net-can-reset-timeout.js` | ✅ pass | |
 | `test-net-child-process-connect-reset.js` | ✅ pass | |
 | `test-net-client-bind-twice.js` | ✅ pass | |
@@ -49,7 +49,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-net-connect-memleak.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-net-connect-memleak.js: |
 | `test-net-connect-no-arg.js` | ✅ pass | |
 | `test-net-connect-nodelay.js` | ✅ pass | |
-| `test-net-connect-options-allowhalfopen.js` | ❌ parse | zun: runtime error: toString: expected a number at <closure@1297022:serverOnClose> [1297249..1297266] |
+| `test-net-connect-options-allowhalfopen.js` | ❌ parse | zun: runtime error: toString: expected a number at <closure@1301830:serverOnClose> [1302057..1302074] |
 | `test-net-connect-options-fd.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: pipe_wrap is not served by the harness |
 | `test-net-connect-options-invalid.js` | ✅ pass | |
 | `test-net-connect-options-ipv6.js` | ✅ pass | |
@@ -99,7 +99,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-net-persistent-ref-unref.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: tcp_wrap is not served by the harness |
 | `test-net-pingpong.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-net-pipe-connect-errors.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'refresh') |
-| `test-net-pipe-with-long-path.js` | ❌ assertion | AssertionError [==]: connect ENOENT /tmp/.tmp.zun-node.4157991/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |
+| `test-net-pipe-with-long-path.js` | ❌ assertion | AssertionError [==]: connect ENOENT /tmp/.tmp.zun-node.1532609/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |
 | `test-net-reconnect.js` | ✅ pass | |
 | `test-net-remote-address-port.js` | ✅ pass | |
 | `test-net-remote-address.js` | ✅ pass | |
@@ -147,7 +147,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-net-socket-setnodelay.js` | ✅ pass | |
 | `test-net-socket-timeout-unref.js` | ✅ pass | |
 | `test-net-socket-timeout.js` | ✅ pass | |
-| `test-net-socket-write-after-close.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |
+| `test-net-socket-write-after-close.js` | ✅ pass | |
 | `test-net-socket-write-error.js` | ✅ pass | |
 | `test-net-stream.js` | ✅ pass | |
 | `test-net-sync-cork.js` | ✅ pass | |
@@ -160,5 +160,5 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-net-write-cb-on-destroy-before-connect.js` | ✅ pass | |
 | `test-net-write-connect-write.js` | ✅ pass | |
 | `test-net-write-fully-async-buffer.js` | ❌ runtime | Uncaught TypeError: gc is not a function |
-| `test-net-write-fully-async-hex-string.js` | ❌ runtime | Uncaught TypeError: gc is not a function |
+| `test-net-write-fully-async-hex-string.js` | ❌ timeout | Uncaught TypeError: gc is not a function |
 | `test-net-write-slow.js` | ✅ pass | |

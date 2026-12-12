@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-stream-*|test-stream2-*|test-s
 <!-- node-stream:start -->
 ### Node.js v25 `stream` compatibility
 
-`███████████████████░░░░░` **80.8%** — 165 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
+`███████████████████░░░░░` **81.3%** — 166 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
 <!-- node-stream:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -34,7 +34,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-consumers.js` | ❌ assertion | AssertionError [rejects]: Expected values to be strictly deep-equal: |
 | `test-stream-decoder-objectmode.js` | ✅ pass | |
 | `test-stream-destroy-event-order.js` | ✅ pass | |
-| `test-stream-destroy.js` | ❌ parse | Error [ERR_STREAM_DESTROYED]: Cannot call write after a stream was destroyed |
+| `test-stream-destroy.js` | ❌ parse | Error: socket hang up |
 | `test-stream-drop-take.js` | ✅ pass | |
 | `test-stream-duplex-destroy.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read private member #_readableState from an object  |
 | `test-stream-duplex-end.js` | ✅ pass | |
@@ -50,9 +50,9 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-err-multiple-callback-construction.js` | ✅ pass | |
 | `test-stream-error-once.js` | ✅ pass | |
 | `test-stream-event-names.js` | ✅ pass | |
-| `test-stream-events-prepend.js` | ❌ type error | bundles/test-stream-events-prepend.ts:30576:10: error: [SEM0001] no field or setter 'prependListener' on this  |
+| `test-stream-events-prepend.js` | ❌ type error | bundles/test-stream-events-prepend.ts:30704:10: error: [SEM0001] no field or setter 'prependListener' on this  |
 | `test-stream-filter.js` | ✅ pass | |
-| `test-stream-finished.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "iterable" argument must be an instance of  |
+| `test-stream-finished.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: value is not a constructor |
 | `test-stream-flatMap.js` | ✅ pass | |
 | `test-stream-forEach.js` | ✅ pass | |
 | `test-stream-inheritance.js` | ❌ assertion | AssertionError [==]: false == true |
@@ -84,11 +84,11 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-pipeline-duplex.js` | ✅ pass | |
 | `test-stream-pipeline-http2.js` | ❌ timeout |  |
 | `test-stream-pipeline-listeners.js` | ✅ pass | |
-| `test-stream-pipeline-process.js` | ❌ parse | Mismatched function call: mustSucceed received an error: Command failed: echo hello \| "${ESCAPED_0}" "${ESCAP |
+| `test-stream-pipeline-process.js` | ✅ pass | |
 | `test-stream-pipeline-queued-end-in-destroy.js` | ✅ pass | |
 | `test-stream-pipeline-uncaught.js` | ✅ pass | |
 | `test-stream-pipeline-with-empty-string.js` | ✅ pass | |
-| `test-stream-pipeline.js` | ❌ engine panic | thread '<unnamed>' (4082350) panicked at crates/zun_interp/src/value.rs:233:22: |
+| `test-stream-pipeline.js` | ❌ engine panic | thread '<unnamed>' (1365384) panicked at crates/zun_interp/src/value.rs:233:22: |
 | `test-stream-preprocess.js` | ✅ pass | |
 | `test-stream-promises.js` | ✅ pass | |
 | `test-stream-push-order.js` | ✅ pass | |
