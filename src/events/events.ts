@@ -1519,6 +1519,12 @@ const __evProtoMethods: any = {
     return __evMaxListenersOf(this);
   },
   emit(type: any, ...args: any[]): boolean {
+    // This entry replaces the class's own `emit`, so it takes the same
+    // `node:domain` route.
+    const route: any = __domainHooks.emit;
+    if (route !== null && route !== undefined) {
+      return __evCall(route, [this, type, args]) === true;
+    }
     return __evEmit(this, type, args);
   },
   addListener(type: any, listener: any): any {
@@ -1608,7 +1614,7 @@ __evPrototype.off = __evPrototype.removeListener;
 // ---------------------------------------------------------------------------
 
 function __eventsListenerCount(emitter: any, type: any): number {
-  if (__eventsIsEmitterLike(emitter)) {
+  if (__eventsIsEmitterLike(emitter) && typeof emitter.listenerCount === "function") {
     return Number(emitter.listenerCount(type));
   }
   return __evCountOf(emitter, type);
