@@ -1397,6 +1397,20 @@ src/worker_threads/worker_threads.ts
   esac
 fi
 
+# The script of a worker (`ZUN_NODE_WORKER` set by `new Worker` in the parent)
+# may never mention worker_threads, but it is the module that connects back to
+# the parent: without it the worker is not `'online'` until it exits.
+if [ -n "${ZUN_NODE_EXT:-}" ] && [ -n "${ZUN_NODE_WORKER:-}" ]; then
+  case "
+$FILES" in
+    *"
+src/worker_threads/worker_threads.ts
+"*) ;;
+    *) FILES="${FILES}src/worker_threads/worker_threads.ts
+";;
+  esac
+fi
+
 # A real `Worker` is a child Zun process started through `child_process.spawn`
 # (see "The Worker process" in src/worker_threads/worker_threads.ts), so a
 # bundle that carries worker_threads and runs with the native extension also

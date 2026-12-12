@@ -1851,6 +1851,41 @@ const __processStderr: any = {
   },
 };
 
+// `process.stdout` and `process.stderr` are the plain objects above until
+// `src/stream/stream.ts` is in the bundle, which installs real streams here.
+// Whoever kept one of the objects (the global console) is told through `moved`.
+const __processStdio: any = { out: __processStdout, err: __processStderr, moved: [] };
+
+function __processInstallStdio(out: any, err: any): void {
+  for (const pair of [[out, __processStdout], [err, __processStderr]]) {
+    for (const key of ["isTTY", "columns", "rows"]) pair[0][key] = pair[1][key];
+  }
+  __processStdio.out = out;
+  __processStdio.err = err;
+  for (const hook of __processStdio.moved) hook(out, err);
+}
+
+// Write one chunk to a standard descriptor. Text goes through the engine's
+// writer; bytes that are not text go out as they are.
+function __processStdioWrite(fd: number, chunk: any, encoding: any): void {
+  let text: string = "";
+  const plain: boolean =
+    encoding === undefined || encoding === null || encoding === "buffer" || encoding === "utf8" || encoding === "utf-8";
+  if (typeof chunk === "string" && plain) {
+    text = chunk;
+  } else {
+    const bytes: any = typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk;
+    text = bytes.toString("utf8");
+    const ops: any = __procOps();
+    if (ops !== undefined && text.indexOf("\ufffd") !== -1) {
+      ops.writeFd(fd, bytes.toString("base64"));
+      return;
+    }
+  }
+  if (fd === 2) host.stderrWrite(text);
+  else host.stdoutWrite(text);
+}
+
 // `process.stdin` without an extension. `host.stdinLine()` is the one input
 // primitive the runtime exposes, so `read()` answers a line at a time and the
 // event interface is inert. A bundle that names `process.stdin` and runs with
@@ -2116,6 +2151,11 @@ const process: any = {
   kill(pid: any, signal?: any): boolean {
     return __processKill(pid, signal);
   },
+  // Report `error` as uncaught; answers whether somebody handled it.
+  _fatalException(error: any): boolean {
+    __processReportUncaught(error);
+    return true;
+  },
   _kill(pid: any, signal: any): any {
     return __processRawKill(pid, signal);
   },
@@ -2211,8 +2251,18 @@ const process: any = {
     __processRefOrUnref(maybe, false);
   },
 
-  stdout: __processStdout,
-  stderr: __processStderr,
+  get stdout(): any {
+    return __processStdio.out;
+  },
+  set stdout(value: any) {
+    __processStdio.out = value;
+  },
+  get stderr(): any {
+    return __processStdio.err;
+  },
+  set stderr(value: any) {
+    __processStdio.err = value;
+  },
   get stdin(): any {
     return __processGetStdin();
   },

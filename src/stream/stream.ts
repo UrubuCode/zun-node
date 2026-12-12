@@ -5646,3 +5646,60 @@ const __node_stream: any = {
   const finishedFn: any = __node_stream.finished;
   finishedFn[custom] = __node_stream_promises.finished;
 }
+
+// ---------------------------------------------------------------------------
+// process.stdout / process.stderr
+// ---------------------------------------------------------------------------
+
+// `getStdout`/`getStderr` of `lib/internal/bootstrap/switches/is_main_thread.js`:
+// a stream over a standard descriptor. Writes are synchronous, and destroying
+// it reports `'close'` but leaves the descriptor usable.
+class __SStdio extends Writable {
+  fd: any = 1;
+  _isStdio: any = true;
+  isTTY: any = false;
+  columns: any = undefined;
+  rows: any = undefined;
+  // Node's are sockets or terminals whose readable side is off.
+  readable: any = false;
+
+  constructor(fd: number) {
+    super({ decodeStrings: false, emitClose: false });
+    this.fd = fd;
+    const self: any = this;
+    __sSetOptFn(self, "write", function (chunk: any, encoding: any, cb: any): void {
+      __processStdioWrite(fd, chunk, encoding);
+      __sInvoke(cb, [null]);
+    });
+    __sSetOptFn(self, "destroy", function (err: any, cb: any): void {
+      __sInvoke(cb, [err]);
+      const state: any = self._writableState;
+      state.destroyed = false;
+      state.closed = false;
+      state.errored = null;
+      __sTick(__sEmitCloseAlways, self);
+    });
+  }
+
+  destroySoon(err?: any): any {
+    return this.destroy(err);
+  }
+
+  setEncoding(encoding?: any): any {
+    return this;
+  }
+
+  ref(): any {
+    return this;
+  }
+
+  unref(): any {
+    return this;
+  }
+}
+
+function __sEmitCloseAlways(stream: any): void {
+  stream.emit("close");
+}
+
+__processInstallStdio(new __SStdio(1), new __SStdio(2));

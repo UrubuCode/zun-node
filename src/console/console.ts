@@ -1133,6 +1133,11 @@ const __node_console: any = new Console({
   stderr: process.stderr,
 });
 __node_console.Console = Console;
+// The standard streams become real ones once `node:stream` is in the bundle.
+__processStdio.moved.push(function (out: any, err: any): void {
+  __node_console._stdout = out;
+  __node_console._stderr = err;
+});
 
 // `internal/util/debuglog`'s `formatTime`, which `test-console-formatTime.js`
 // requires directly. The rest of that file is `util.debuglog`, which lives in

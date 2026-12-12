@@ -395,6 +395,7 @@ fn bundle(bundler: &str, source: &Path) -> Result<PathBuf, String> {
     // `ZUN_NODE_IPC` rule in tools/bundle_node_test.sh), so it is a different
     // bundle of the same script.
     variable("ZUN_NODE_IPC").is_some().hash(&mut hasher);
+    variable("ZUN_NODE_WORKER").is_some().hash(&mut hasher);
     variable("ZUN_NODE_TEST_FS").is_some().hash(&mut hasher);
     let key = hasher.finish();
 

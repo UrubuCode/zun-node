@@ -2121,6 +2121,9 @@ class Worker extends EventEmitter {
       }
       const child: any = link.child;
       if (child !== null && child !== undefined) child.kill();
+      // A worker busy in a loop never looks at the link, and as a grandchild it
+      // survives the launcher: it is killed by the pid it reported.
+      if (Number(link.workerPid) > 0) __processRawKill(Number(link.workerPid), 9);
     }
     return promise;
   }
@@ -2252,6 +2255,8 @@ function __wtLinkNew(owner: any): any {
     hasError: false,
     exited: false,
     exitCode: undefined,
+    // The worker process itself; `child` may be its launcher.
+    workerPid: 0,
     terminated: false,
     forwardStderr: true,
     ports: {},
@@ -2679,6 +2684,10 @@ function __wtLinkSyncRef(link: any): void {
 }
 
 function __wtLinkFrame(link: any, frame: any): void {
+  if (frame.t === "pid") {
+    link.workerPid = Number(frame.pid);
+    return;
+  }
   const type: string = String(frame.t);
   if (type === "pm") {
     const entry: any = link.ports[String(frame.id)];
@@ -2846,10 +2855,12 @@ function __wtSpawnWorker(link: any, host: any, opts: any, code: any, script: str
   // and `worker.stderr` are readable in the parent, and unless the worker was
   // created with `stdout: true` / `stderr: true` what arrives on them is also
   // written to the parent's own stream.
-  const stdio: any[] = ["ignore", "pipe", "pipe"];
+  // `process.stdin` of a worker is empty unless the parent asked to feed it.
+  const stdio: any[] = [opts.stdin === true ? "pipe" : "ignore", "pipe", "pipe"];
   const child: any = host.spawn(file, argv, { env: env, stdio: stdio, windowsHide: true });
   __ioPatience.holders = Number(__ioPatience.holders) + 1;
   link.child = child;
+  if (opts.stdin === true) link.owner.stdin = child.stdin;
   link.stdout = child.stdout;
   link.stderr = child.stderr;
   link.forwardStderr = opts.stderr !== true;
@@ -2922,6 +2933,14 @@ function __wtOnStderr(link: any, text: string, final: boolean): void {
         break;
       }
     }
+    // The script did not compile: `<bundle>.ts: error: ...`.
+    const syntax: any = fatal || link.hasError === true ? null : /\.ts(?::\d+:\d+)?: error: (.*)$/.exec(line);
+    if (syntax !== null) {
+      const detail: any = /message: "([^"]*)"/.exec(String(syntax[1]));
+      link.error = __wtMakeError("SyntaxError", detail === null ? String(syntax[1]) : String(detail[1]));
+      link.hasError = true;
+      fatal = true;
+    }
     if (!fatal && link.forwardStderr === true) process.stderr.write(line + "\n");
   }
 }
@@ -2978,13 +2997,14 @@ function __wtOnClose(link: any, exitCode: any, signal: any): void {
   // `threadName` null from then on.
   worker.threadId = -1;
   worker.threadName = null;
-  worker.emit("exit", code);
+  // Armed first, so that it runs ahead of anything an `'exit'` listener arms.
   if (handle !== null && handle !== undefined) {
     setImmediate((): void => {
       handle.closed = true;
       __wtAsyncDestroy(handle.asyncId);
     });
   }
+  worker.emit("exit", code);
 }
 
 // The `WORKER` async resource: Node hands hooks the C++ `Worker` handle, whose
@@ -3089,6 +3109,10 @@ function __wtBootWorker(module: any): void {
   } else {
     __ioWant(Number(link.id), __IO_WRITE);
   }
+  // The script may post and then never return to the loop, so the link is
+  // brought up before it starts. Nothing else is registered yet.
+  for (let turn = 0; turn < 50 && link.connected !== true && link.closed !== true; turn++) __ioPumpOnce();
+  __wtLinkSend(link, { t: "pid", pid: Number(process.pid) });
   __processWorkerHook.target = {
     uncaught(error: any): void {
       __wtLinkSend(link, { t: "e", e: __wtEncode(error) });

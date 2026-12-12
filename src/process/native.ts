@@ -34,6 +34,9 @@ __processInstallNative({
   appendFile(path: string, text: string): string {
     return __procNative.procAppendFile(path, text);
   },
+  writeFd(fd: number, base64: string): string {
+    return __procNative.procWriteFd(fd, base64);
+  },
   credentials(): string {
     return __procNative.procCredentials();
   },

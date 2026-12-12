@@ -204,6 +204,9 @@ function __evCall(listener: any, args: any[]): any {
 // emitter.
 function __evCallOn(listener: any, receiver: any, args: any[]): any {
   const fn: any = __evUnbox(listener);
+  // A method read off a module object (`console.log`) may come without
+  // `Function.prototype` in this engine; it wants no receiver either.
+  if (fn !== null && fn !== undefined && fn.apply === undefined) return fn(...args);
   return fn.apply(receiver, args);
 }
 

@@ -548,6 +548,32 @@ pub(crate) unsafe extern "C" fn proc_set_title(
     unsafe { ret_str(out, &payload) }
 }
 
+/// `procWriteFd(fd, base64)`: the bytes a program writes to its standard output
+/// (1) or error (2) that are not text; the engine's own writer takes only text.
+pub(crate) unsafe extern "C" fn proc_write_fd(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    use std::io::Write;
+    // SAFETY: the host marshalled `n` arguments per this function's descriptor.
+    let fd = unsafe { crate::abi::arg_i64(args, n, 0) };
+    // SAFETY: as above.
+    let payload = match unsafe { arg_str(args, n, 1) } {
+        Ok(text) => {
+            let bytes = crate::fs::base64::decode(text);
+            let written = if fd == 2 {
+                std::io::stderr().write_all(&bytes)
+            } else {
+                let mut stdout = std::io::stdout();
+                stdout.write_all(&bytes).and_then(|()| stdout.flush())
+            };
+            match written {
+                Ok(()) => ok(),
+                Err(err) => fail_io_paths("write", &err, "", ""),
+            }
+        }
+        Err(_) => fail_code("write", "EINVAL", "", ""),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
 /// `procAppendFile(path, text)` — append `text` to the file at `path`,
 /// creating it. This is the sink of `--redirect-warnings=<file>`, which Node
 /// writes from its own warning handler with no `node:fs` involved, so the
@@ -657,6 +683,7 @@ pub(crate) const DESCRIPTORS: &[Descriptor] = &[
     },
     // standard descriptors
     Descriptor { key: b"procIsTty\0", params: &[I64], ret: Bool, invoke: proc_is_tty },
+    Descriptor { key: b"procWriteFd\0", params: &[I64, Str], ret: Str, invoke: proc_write_fd },
     Descriptor {
         key: b"procAppendFile\0",
         params: &[Str, Str],
