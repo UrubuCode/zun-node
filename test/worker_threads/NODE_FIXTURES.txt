@@ -6,3 +6,4 @@ test/fixtures/worker-script.ts
 test/fixtures/printA.js
 test/fixtures/syntax/bad_syntax.js
 test/fixtures/es-modules/import-process-exit.mjs
+test/common/process-exit-code-cases.js

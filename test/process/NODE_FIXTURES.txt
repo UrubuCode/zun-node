@@ -1,1 +1,2 @@
 test/fixtures/warnings.js
+test/common/process-exit-code-cases.js

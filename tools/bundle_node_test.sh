@@ -182,12 +182,13 @@ fi
 # therefore spliced in here, before anything else, as an IIFE returning its
 # `module.exports`; its requires are then rewritten like the test's own.
 #
-# `require('../common/tls')` is Node's own `test/common/tls.js` (a module
+# `require('../common/tls')` (and `process-exit-code-cases`) is Node's own
+# `test/common/tls.js` (a module
 # list `NODE_FIXTURES.txt` downloads next to the test), spliced in the same way:
 # it is plain code over `crypto`/`net`/`assert`, so no Zun port is needed.
 JS_FIXTURE_DIR="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
 PRE_SPLICE_SRC="$SRC"
-if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')\|require('\./test-[A-Za-z0-9._-]*\.js')" "$SRC" 2>/dev/null; then
+if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|process-exit-code-cases\)')\|require('\./test-[A-Za-z0-9._-]*\.js')" "$SRC" 2>/dev/null; then
   FIX_SRC="$(mktemp)"
   FIXTURE_DIR="$JS_FIXTURE_DIR" TEST_DIR="$(cd "$SRC_DIR" && pwd)" perl -0pe '
     sub __codefix {
@@ -223,7 +224,7 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')\|requi
     # how tests import tls-connect. It becomes one plain `const` per name.
     my $__n = 0;
     # `const { assertEqualCerts } = require(\x27../common/tls\x27)` likewise.
-    s{^const\s*\{([\w\s,]+)\}\s*=\s*require\((?:fixtures\.path\(\x27([^\x27.]*)\x27\)|\x27(\.\./common/tls)\x27)\);}{
+    s{^const\s*\{([\w\s,]+)\}\s*=\s*require\((?:fixtures\.path\(\x27([^\x27.]*)\x27\)|\x27(\.\./common/(?:tls|process-exit-code-cases))\x27)\);}{
       my ($names, $fix) = ($1, defined $2 ? $2 : $3);
       my $r = __codefix($fix);
       if (defined $r) {
@@ -238,7 +239,7 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')\|requi
       } else { $& }
     }gme;
     s{require\(fixtures\.path\(\x27([^\x27.]*)\x27\)\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
-    s{require\(\x27(\.\./common/tls)\x27\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
+    s{require\(\x27(\.\./common/(?:tls|process-exit-code-cases))\x27\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
   ' "$SRC" > "$FIX_SRC"
   SRC="$FIX_SRC"
 fi
@@ -310,6 +311,7 @@ internal/url __node_internal_url -
 fs __node_fs BigIntStats,Dirent,Dir,StatsFs,FSWatcher,StatWatcher
 internal/fs/utils __node_internal_fs_utils -
 fs/promises __node_fs_promises -
+internal/fs/promises __node_internal_fs_promises -
 timers __node_timers setTimeout
 timers/promises __node_timers_promises -
 child_process __node_child_process -
@@ -321,6 +323,7 @@ internal/util/debuglog __node_internal_util_debuglog -
 [.][.]/common/hijackstdio __node_harness_hijackstdio -
 domain __node_domain Domain
 stream __node_stream Stream,Readable,Writable,Duplex,Transform,PassThrough
+internal/streams/state __node_stream -
 stream/promises __node_stream_promises -
 stream/web __node_stream_web -
 stream/consumers __node_stream_consumers -
@@ -511,6 +514,9 @@ string_decoder src/string_decoder/string_decoder.ts
 stream src/buffer/buffer.ts
 stream src/string_decoder/string_decoder.ts
 stream src/stream/stream.ts
+internal/streams/state src/buffer/buffer.ts
+internal/streams/state src/string_decoder/string_decoder.ts
+internal/streams/state src/stream/stream.ts
 stream/promises src/buffer/buffer.ts
 stream/promises src/string_decoder/string_decoder.ts
 stream/promises src/stream/stream.ts
@@ -568,6 +574,12 @@ internal/fs/utils src/fs/fs.ts
 internal/fs/utils src/fs/streams.ts
 internal/fs/utils src/fs/watchers.ts
 internal/fs/utils src/fs/internal.ts
+internal/fs/promises src/buffer/buffer.ts
+internal/fs/promises src/string_decoder/string_decoder.ts
+internal/fs/promises src/stream/stream.ts
+internal/fs/promises src/fs/fs.ts
+internal/fs/promises src/fs/streams.ts
+internal/fs/promises src/fs/watchers.ts
 fs/promises src/buffer/buffer.ts
 fs/promises src/string_decoder/string_decoder.ts
 fs/promises src/stream/stream.ts
@@ -1402,9 +1414,9 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   printf "s#^\\(const\\|let\\|var\\)[[:space:]]\\{1,\\}common[[:space:]]*=[[:space:]]*require('\\.\\./common')[[:space:]]*;[[:space:]]*\$##\n"
   # `fixtures` is spelled with any relative prefix, as `tmpdir` is below:
   # `test-util-parse-env.js` reaches it as `../../test/common/fixtures`.
-  printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}fixtures[[:space:]]*=[[:space:]]*require('[^']*common/fixtures\(\.js\)\{0,1\}')[[:space:]]*;[[:space:]]*\$##\n"
+  printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}fixtures[[:space:]]*=[[:space:]]*require('[^']*common/fixtures\(\.m\{0,1\}js\)\{0,1\}')[[:space:]]*;[[:space:]]*\$##\n"
   printf "s|^require('\\.\\./common')[[:space:]]*;[[:space:]]*\$||\n"
-  printf "s|require('[^']*common/fixtures\(\.js\)\{0,1\}')|fixtures|g\n"
+  printf "s|require('[^']*common/fixtures\(\.m\{0,1\}js\)\{0,1\}')|fixtures|g\n"
   printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}tmpdir[[:space:]]*=[[:space:]]*require('[^']*common/tmpdir\(\.js\)\{0,1\}')[[:space:]]*;[[:space:]]*\$##\n"
   printf "s|require('[^']*common/tmpdir\(\.js\)\{0,1\}')|tmpdir|g\n"
   printf "s|require('\\.\\./common')|common|g\n"
@@ -2030,6 +2042,37 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
 # corpus is written almost entirely in that shape. A name that more than one
 # top-level block declares therefore gets a block-unique spelling inside each
 # block (`r__zb3`); quoted text, member reads and object keys are left alone.
+# The test is untyped JavaScript, and the checker infers closed types from it.
+# Three shapes a JavaScript program is free to use are spelled so that it keeps
+# that freedom; line numbers do not move:
+#   * a variable holding `new X(...)` (or `Object(...)`) that later gets a
+#     member written (`err.code = 404`), and a `let` later assigned again
+#     (`data = data.join(...)`), are declared `any`;
+#   * a plain parameter after one with a default (`f(a, code = 0, data)`) gets
+#     `= undefined`, which is what it is when omitted;
+#   * an async method declares the `Promise` it returns.
+LOOSEN_TYPES="$(cat <<'EOF_LOOSE'
+local $/; my $src = <STDIN>;
+my (%written, %assigned);
+$written{$1} = 1 while $src =~ /(?<![.\w\$])([A-Za-z_\$][\w\$]*)\.[A-Za-z_\$][\w\$]*\s*=(?![=>])/g;
+$assigned{$1} = 1 while $src =~ /(?:^|[;{)]|=>)\s*([A-Za-z_\$][\w\$]*)\s*=(?![=>])/mg;
+$src =~ s{^(\s*(?:const|let|var)\s+)([A-Za-z_\$][\w\$]*)(\s*=\s*(?:new\s|Object\())}{$written{$2} ? "$1$2: any$3" : $&}gme;
+$src =~ s{^(\s*(?:let|var)\s+)([A-Za-z_\$][\w\$]*)(\s*=(?!=))(?!\s*-?\d[\d_.]*\s*;)}{$assigned{$2} ? "$1$2: any$3" : $&}gme;
+$src =~ s{\bfunction(\s*\*?\s*[\w\$]*\s*)\(([^(){}\n]*=[^(){}\n]*)\)(\s*\{)}{
+  my ($name, $params, $end, $seen) = ($1, $2, $3, 0);
+  my @out;
+  for my $p (split /,/, $params) {
+    if ($p =~ /=/) { $seen = 1; }
+    elsif ($seen && $p =~ /^\s*[A-Za-z_\$][\w\$]*\s*$/) { $p =~ s/\s*$/ = undefined/; }
+    push @out, $p;
+  }
+  "function$name(" . join(',', @out) . ")$end";
+}ge;
+$src =~ s{^(\s+(?:static\s+)?async\s+(?!function\b)[A-Za-z_\$][\w\$]*\s*\([^(){}\n]*\))(\s*\{\s*)$}{$1: Promise<any>$2}gm;
+print $src;
+EOF_LOOSE
+)"
+
 RENAME_BLOCK_LOCALS="$(cat <<'EOF_BLOCKS'
 local $/; my $src = <STDIN>;
 my @lines = split /\n/, $src, -1;
@@ -2056,15 +2099,26 @@ if (%alias) {
 # with the module's: "duplicate class", or the module reading the test's
 # `const` in its temporal dead zone.
 my %taken = map { $_ => 1 } split ' ', ($ENV{TOP_DECLS} // '');
+# Names some function of the inlined modules declares locally. A top-level `let`
+# of the test that is reassigned, or a top-level function, that shares such a
+# name corrupts that function in this engine: `let max = 1; max = 2;` or
+# `function read() {}` is enough for `events` to die on "Cannot access
+# 'errorMonitor' before initialization".
+my %local = map { $_ => 1 } split ' ', ($ENV{LOCAL_DECLS} // '');
+# `const Writable = stream.Writable;` has become `const Writable = Writable;`
+# once the require rules spelled the member as the class itself.
+for my $l (@lines) { $l = '' if $l =~ /^\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*\1\s*;\s*$/; }
 # Pass 1: top-level blocks (a line that is exactly `{` .. exactly `}`), and the
 # names each declares at its own indentation; and the top-level names.
-my (@blocks, %count, $cur, %top);
+my (@blocks, %count, $cur, %top, %mutable);
 for my $i (0 .. $#lines) {
   my $l = $lines[$i];
   if (!defined $cur && $l =~ /^\{\s*$/) { $cur = { from => $i, names => {} }; next; }
   if (defined $cur && $l =~ /^\}\s*$/) { $cur->{to} = $i; push @blocks, $cur; $count{$_}++ for keys %{$cur->{names}}; undef $cur; next; }
   if (defined $cur && $l =~ /^  (?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\(|class\s+([A-Za-z_\$][\w\$]*))/) { $cur->{names}{$1 // $2 // $3} = 1; }
   if (!defined $cur && $l =~ /^(?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=;]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\(|class\s+([A-Za-z_\$][\w\$]*))/) { $top{$1 // $2 // $3} = 1; }
+  if (!defined $cur && $l =~ /^(?:let|var)\s+([^=;]+)/) { my $list = $1; $list =~ s/:.*//; $mutable{$_} = 1 for $list =~ /[A-Za-z_\$][\w\$]*/g; }
+  if (!defined $cur && $l =~ /^(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)/) { $mutable{$1} = 1; }
 }
 # Give every name of @$names a suffix in lines $from..$to. Quoted text, regular
 # expressions, template text (not its `${...}` holes), member reads and object
@@ -2102,7 +2156,7 @@ sub rename_names {
       if ($line =~ /\G[A-Za-z_\$][\w\$]*/gc) {
         my $word = $&;
         my $rest = substr($line, pos($line));
-        if ($word =~ /^(?:$alt)$/ && !($before eq '.' && $out !~ /\.\.\.\s*$/) && $rest !~ /^\s*:(?!:)/) {
+        if ($word =~ /^(?:$alt)$/ && !($before eq '.' && $out !~ /\.\.\.\s*$/) && ($before eq 'decl' || $rest !~ /^\s*:(?!:)/)) {
           # Between `{` or `,` and `,` or `}`; the closing brace may be on the
           # next line.
           my $short = @open && $open[-1] eq '{' && $before =~ /^[{,]$/
@@ -2112,7 +2166,8 @@ sub rename_names {
           # `cond ? name : other`.
           $out .= "$prefix$word$suffix";
         } else { $out .= $word; }
-        $before = $word eq 'return' ? 'return' : 'x';
+        # `const r: any = ...` is a declaration, not a key.
+        $before = $word eq 'return' ? 'return' : $word =~ /^(?:const|let|var)$/ ? 'decl' : 'x';
         next;
       }
       $line =~ /\G./gcs; my $c = $&; $out .= $c; $before = $c;
@@ -2133,7 +2188,7 @@ for my $b (@blocks) {
   rename_names($b->{from} + 1, $b->{to} - 1, \@names, "__zb$n") if @names;
 }
 # Pass 3: the test's own top-level names that an inlined module declares.
-my @mine = sort grep { $taken{$_} } keys %top;
+my @mine = do { my %all = (%top, %mutable); sort grep { $taken{$_} || $mutable{$_} && $local{$_} } keys %all };
 rename_names(0, $#lines, \@mine, '__zt') if @mine && !$ENV{WRAP_BODY};
 # Pass 4: the prelude owns the bare names of these classes (or has none), while
 # the module's own are what its ports and channels are instances of.
@@ -2248,6 +2303,7 @@ $obj
   # (`name,` or `name: name,`); see SELF_EXPORTS.
   top_decls="$(grep -hoE '^(function|const|let|class) [A-Za-z_$][A-Za-z0-9_$]*' "$@" \
     | sed -E 's/^[a-z]+ //' | sort -u)"
+  local_decls="$(grep -hoE '^[[:space:]]+(const|let|var) [A-Za-z_$][A-Za-z0-9_$]*' "$@" | sed -E 's/^ *[a-z]+ //' | sort -u)"
   self_exports=" $(grep -hoE '^[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*(: [A-Za-z_$][A-Za-z0-9_$]*)?,?[[:space:]]*$' "$@" \
     | sed -E 's/^[[:space:]]+//; s/,?[[:space:]]*$//' \
     | awk -F': ' 'NF == 1 || $1 == $2 { print $1 }' | sort -u \
@@ -2279,7 +2335,8 @@ $obj
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t =~ s#__zunRequire(?!\()#require#g; $t/ge' \
     | awk -v selfx="$self_exports" -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$HOIST_FORWARD_CONSTS" \
-    | TOP_DECLS="$(tr '\n' ' ' <<< "$top_decls")" WRAP_BODY="${WRAP_BODY#0}" WORKER_CLASSES="${WANTS_WORKER_THREADS#no}" perl -e "$RENAME_BLOCK_LOCALS" > "$BODY_OUT"
+    | TOP_DECLS="$(tr '\n' ' ' <<< "$top_decls")" LOCAL_DECLS="$(tr '\n' ' ' <<< "$local_decls")" WRAP_BODY="${WRAP_BODY#0}" WORKER_CLASSES="${WANTS_WORKER_THREADS#no}" perl -e "$RENAME_BLOCK_LOCALS" \
+    | perl -e "$LOOSEN_TYPES" > "$BODY_OUT"
   # A code fixture the pre-pass marked as a prelude (a destructured
   # `require(fixtures.path(...))`) is written at module level, before the
   # body and its wrapper, already rewritten like the body.

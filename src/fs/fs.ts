@@ -3286,3 +3286,7 @@ __node_fs.exists[__promisifyCustomSymbol] = function (path: any): any {
   });
 };
 const __node_fs_promises: any = __fsPromises;
+
+// `require('internal/fs/promises')` (`--expose-internals`), reduced to the class
+// Node's own file-handle tests reach it for.
+const __node_internal_fs_promises: any = { FileHandle: FileHandle };
