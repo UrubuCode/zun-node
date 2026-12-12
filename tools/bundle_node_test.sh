@@ -164,6 +164,14 @@ case "$SRC" in
     SRC="$ESM_SRC";;
 esac
 
+# The source of an eval worker (`new Worker(`...`, { eval: true })`) is another
+# program: the worker bundles it by itself, so nothing below may rewrite it. Its
+# `require(` and `console` are masked here and put back once this bundle is done.
+if grep -q 'new Worker(`' "$SRC"; then
+  EVAL_SRC="$(mktemp)"
+  perl -0pe 's{(new Worker\(`)((?:[^`\\]|\\.)*)`}{ my ($head, $text) = ($1, $2); $text =~ s/\brequire\(/__zunEvalRequire(/g; $text =~ s/\bconsole\b/__zunEvalConsole/g; "$head$text`" }ges' "$SRC" > "$EVAL_SRC"
+  SRC="$EVAL_SRC"
+fi
 # Transpiler output (esbuild's `var import_node_test = require("node:test");`,
 # e.g. fixtures/test-runner/coverage/stdin.test.js) spells the specifier in
 # double quotes, which every rule below, written for Node's own style, misses.
@@ -2530,4 +2538,7 @@ if [ -n "$(unresolved_requires)" ]; then
   echo "bundle_node_test.sh: unresolved require() in $(basename "$SRC"):" >&2
   unresolved_requires >&2 || true
   exit 1
+fi
+if [ -n "${EVAL_SRC:-}" ]; then
+  perl -pi -e 's/__zunEvalRequire\(/require(/g; s/__zunEvalConsole/console/g' "$OUT"
 fi
