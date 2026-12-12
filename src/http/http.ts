@@ -259,6 +259,14 @@ class __HttpSocketError extends NodeError {
   }
 }
 
+// Node's `connResetException`: a plain `Error`, whose constructor the corpus
+// reads (test-http-client-close-event.js).
+function __httpConnReset(message: string): any {
+  const err: any = new Error(message);
+  err.code = "ECONNRESET";
+  return err;
+}
+
 // `ERR_INVALID_HTTP_TOKEN`, `Header name must be a valid HTTP token ["x"]`.
 function __httpBadToken(label: string, value: any): any {
   return new __HttpTypeError(
@@ -2307,15 +2315,7 @@ function __httpServerAbortIncoming(conn: any): void {
   if (req === null || req === undefined) return;
   conn.req = null;
   if (req.complete !== true && req.destroyed !== true) {
-    req.destroy(new __HttpConnReset("aborted"));
-  }
-}
-
-class __HttpConnReset extends NodeError {
-  errno: any = "ECONNRESET";
-  syscall: any = undefined;
-  constructor(message: string) {
-    super("ECONNRESET", message);
+    req.destroy(__httpConnReset("aborted"));
   }
 }
 
@@ -3006,11 +3006,13 @@ function __httpClientListenTimeout(req: any): void {
   else req.once("socket", arm);
 }
 
-class __HttpClientConnReset extends NodeError {
-  errno: any = "ECONNRESET";
-  syscall: any = undefined;
-  constructor(message: string) {
-    super("ECONNRESET", message);
+// The host of a special-scheme URL is percent-decoded by the URL parser.
+function __httpDecodeHost(host: string): string {
+  if (Number(host.indexOf("%")) === -1) return host;
+  try {
+    return decodeURIComponent(host);
+  } catch (_) {
+    return host;
   }
 }
 
@@ -3056,7 +3058,7 @@ function __httpUrlToOptions(input: any): any {
       }
     }
     if (host === "") throw new __HttpTypeError("ERR_INVALID_URL", "Invalid URL");
-    out.hostname = host.toLowerCase();
+    out.hostname = __httpDecodeHost(host).toLowerCase();
     if (port !== "") out.port = Number(port);
     out.path = path;
     out.href = text;
@@ -3349,7 +3351,7 @@ function __httpClientOnSocketNT(req: any, socket: any, err: any): void {
     let error: any = err;
     if (error === undefined || error === null) error = req._destroyErr;
     if ((error === undefined || error === null) && req.aborted !== true) {
-      error = new __HttpClientConnReset("socket hang up");
+      error = __httpConnReset("socket hang up");
     }
     if (error !== undefined && error !== null) {
       req._errored = true;
@@ -3449,7 +3451,7 @@ function __httpClientOnSocketEnd(cs: any): void {
   if ((req.res === null || req.res === undefined) && socket._hadError !== true) {
     socket._hadError = true;
     req._errored = true;
-    __httpClientEmitError(req, new __HttpClientConnReset("socket hang up"));
+    __httpClientEmitError(req, __httpConnReset("socket hang up"));
   }
   __httpParserEof(cs.parser);
   socket.destroy();
@@ -3466,7 +3468,7 @@ function __httpClientOnSocketClose(cs: any): void {
   if (cs.released === true) return;
   if (res !== null && res !== undefined) {
     if (res.complete !== true) {
-      res.destroy(new __HttpClientConnReset("aborted"));
+      res.destroy(__httpConnReset("aborted"));
     }
     req._closed = true;
     req.emit("close");
@@ -3475,7 +3477,7 @@ function __httpClientOnSocketClose(cs: any): void {
     if (socket._hadError !== true && req.aborted !== true) {
       socket._hadError = true;
       req._errored = true;
-      __httpClientEmitError(req, new __HttpClientConnReset("socket hang up"));
+      __httpClientEmitError(req, __httpConnReset("socket hang up"));
     }
     req._closed = true;
     req.emit("close");
