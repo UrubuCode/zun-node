@@ -58,7 +58,7 @@ function __h2OptionOr(value: any, fallback: number, min: number): number {
 // `hooks`: write(text), headers(id, category, flags, fields), data(id, text),
 // end(id), streamClose(id, code), wantTrailers(id), settings(), goaway(code,
 // lastId, opaque), ping(payload), altsvc(id, origin, value), origin(list),
-// rejected(), error(errno). Any of them may call back into this layer.
+// rejected(), frameError(id, type, code), error(errno, tooMany). Any of them may call back into this layer.
 function __h2NewHandle(server: boolean, hooks: any, options: any): any {
   return {
     server: server,
@@ -76,7 +76,13 @@ function __h2NewHandle(server: boolean, hooks: any, options: any): any {
     maxPings: __h2OptionOr(options.maxOutstandingPings, 10, 0),
     maxSettings: __h2OptionOr(options.maxOutstandingSettings, 10, 1),
     maxPairs: __h2OptionOr(options.maxHeaderListPairs, 128, server ? 4 : 1),
-    maxSendHeaders: options.maxSendHeaderBlockLength,
+    maxSendHeaders: __h2OptionOr(options.maxSendHeaderBlockLength, 65536, 0),
+    // Pushed streams whose response has not begun.
+    reserved: 0,
+    maxReserved: __h2OptionOr(options.maxReservedRemoteStreams, 200, 0),
+    invalid: 0,
+    maxInvalid: __h2OptionOr(options.maxSessionInvalidFrames, 1000, 0),
+    goawayLast: 4294967295,
     // Entries accepted in one SETTINGS frame.
     maxEntries: __h2OptionOr(options.maxSettings, 32, 1),
     strictSpace: options.strictFieldWhitespaceValidation !== false,
@@ -164,6 +170,13 @@ function __h2PackSettings(settings: any): string {
 }
 
 function __h2SendHeaders(h: any, r: any, fields: any[], end: boolean): void {
+  // Over the limit the frame is reported instead of sent.
+  let size = 0;
+  for (const field of fields) size += typeof field === "string" ? Number(field.length) : 0;
+  if (size > Number(h.maxSendHeaders)) {
+    h.hooks.frameError(r.id, 1, 6);
+    return;
+  }
   r.sentHeaders = true;
   if (end) r.sentEnd = true;
   __h2SendBlock(h, 1, end ? 1 : 0, Number(r.id), "", __h2EncodeHeaders(h.enc, fields));
@@ -501,6 +514,12 @@ function __h2OnGoaway(h: any, payload: string): void {
     return;
   }
   const last = __h2ReadU32(payload, 0) % 2147483648;
+  // It names one of our streams, and never a later one than before.
+  if ((last > 0 && last % 2 === (h.server === true ? 1 : 0)) || last > Number(h.goawayLast)) {
+    __h2ProtocolError(h);
+    return;
+  }
+  h.goawayLast = last;
   // Streams of ours the peer never processed are refused.
   const open: any[] = Array.from(h.streams.values());
   for (const r of open) {
@@ -542,6 +561,16 @@ function __h2OnData(h: any, flags: number, id: number, payload: string, size: nu
     return;
   }
   const end = (flags & 1) !== 0;
+  if (size === 0 && !end) {
+    // Legal and pointless: Node counts them against `maxSessionInvalidFrames`.
+    h.invalid = Number(h.invalid) + 1;
+    if (Number(h.invalid) > Number(h.maxInvalid)) {
+      __h2SendGoaway(h, 11, 0, "");
+      h.dead = true;
+      h.hooks.error(__H2_ERR_PROTO, true);
+    }
+    return;
+  }
   if (Number(r.expect) >= 0) {
     r.expect = Number(r.expect) - Number(payload.length);
     if (Number(r.expect) < 0 || (end && Number(r.expect) !== 0)) {
@@ -684,6 +713,11 @@ function __h2OnBlock(h: any): void {
       return;
     }
     h.lastPeerId = promised;
+    if (Number(h.reserved) >= Number(h.maxReserved)) {
+      __h2Frame(h, 3, 0, promised, __h2U32(8));
+      return;
+    }
+    h.reserved = Number(h.reserved) + 1;
     const pushed: any = __h2NewStream(h, promised);
     pushed.sentHeaders = true;
     pushed.sentEnd = true;
@@ -694,7 +728,8 @@ function __h2OnBlock(h: any): void {
   let category = 3;
   if (r === undefined) {
     if (h.server !== true || id % 2 === 0) {
-      if (id % 2 === 0 || __h2IsIdle(h, id)) __h2ProtocolError(h);
+      // A block may still arrive for a stream that was just reset.
+      if (h.server === true || __h2IsIdle(h, id)) __h2ProtocolError(h);
       return;
     }
     if (id <= Number(h.lastPeerId)) {
@@ -714,6 +749,7 @@ function __h2OnBlock(h: any): void {
     return;
   } else if (r.gotHeaders !== true) {
     category = id % 2 === 0 ? 2 : 1;
+    if (category === 2) h.reserved = Number(h.reserved) - 1;
   }
   const verdict = __h2CheckFields(h, r, fields, category, end);
   if (verdict !== 0) {

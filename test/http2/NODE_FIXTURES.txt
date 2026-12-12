@@ -238,3 +238,5 @@ test/fixtures/keys/x448_private.pem
 test/fixtures/keys/x448_public.pem
 test/fixtures/person-large.jpg
 test/fixtures/printA.js
+test/fixtures/a.js
+test/common/http2.js

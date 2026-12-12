@@ -408,7 +408,8 @@ function __h2ResponseHeaders(given: any, options: any): any {
     }
     if (status === 0) {
       status = 200;
-      headers.unshift(":status", status);
+      headers = [":status", status].concat(given);
+      if (given[__h2Sensitive] !== undefined) headers[__h2Sensitive] = given[__h2Sensitive];
     }
     if (!dated && options.sendDate !== false) headers.push("date", new Date().toUTCString());
   } else {
@@ -801,9 +802,49 @@ class Http2Server extends Server {
   }
 }
 
+// What `__httpServerAttach` reads off a server: with `allowHTTP1` the secure
+// server also is an HTTP/1 one, with Node's defaults.
+function __h2SetupHttp1(server: any, options: any): void {
+  server.keepAliveTimeout = 5000;
+  server.keepAliveTimeoutBuffer = 1000;
+  server.headersTimeout = 60000;
+  server.requestTimeout = 300000;
+  server.connectionsCheckingInterval = 30000;
+  server.maxHeadersCount = null;
+  server.maxRequestsPerSocket = 0;
+  server.requireHostHeader = true;
+  server._httpState = {
+    conns: [],
+    checkTimer: null,
+    uniqueHeaders: __httpParseUniqueHeaders(undefined),
+    joinDuplicateHeaders: false,
+    rejectNonStandardBodyWrites: false,
+    insecureHTTPParser: __httpInsecureDefault,
+    maxHeaderSize: __HTTP_MAX_HEADER_SIZE,
+    incoming: options.Http1IncomingMessage === undefined ? null : options.Http1IncomingMessage,
+    response: options.Http1ServerResponse === undefined ? null : options.Http1ServerResponse,
+  };
+}
+
+function __h2CloseIdleHttp1(server: any): void {
+  if (server._httpState === null || server._httpState === undefined) return;
+  for (const conn of Array.from(server._httpState.conns) as any[]) {
+    if (conn.current === null && conn.req === null) conn.socket.destroy();
+  }
+}
+
 class Http2SecureServer extends __TlsServer {
   _h2Options: any = null;
   _h2Sessions: any = null;
+  _httpState: any = null;
+  keepAliveTimeout: any = undefined;
+  keepAliveTimeoutBuffer: any = undefined;
+  headersTimeout: any = undefined;
+  requestTimeout: any = undefined;
+  connectionsCheckingInterval: any = undefined;
+  maxHeadersCount: any = undefined;
+  maxRequestsPerSocket: any = undefined;
+  requireHostHeader: any = undefined;
   timeout: any = 0;
 
   constructor(options?: any, requestListener?: any) {
@@ -815,8 +856,9 @@ class Http2SecureServer extends __TlsServer {
       __h2ServerConnection(self, socket);
     });
     self.on("tlsClientError", function (error: any, socket: any): void {
-      if (self.emit("clientError", error, socket) !== true) socket.destroy(error);
+      if (self.emit("clientError", error, socket) !== true) socket.destroy();
     });
+    if (opts.allowHTTP1 === true) __h2SetupHttp1(self, opts);
   }
 
   setTimeout(msecs?: any, callback?: any): any {
@@ -825,9 +867,11 @@ class Http2SecureServer extends __TlsServer {
   updateSettings(settings?: any): void { __h2UpdateSettings(this, settings); }
   close(callback?: any): any {
     const out: any = super.close(callback);
+    __h2CloseIdleHttp1(this);
     __h2CloseSessions(this);
     return out;
   }
+  closeIdleConnections(): void { __h2CloseIdleHttp1(this); }
 }
 
 function __h2CreateServer(options?: any, handler?: any): any {
@@ -926,6 +970,20 @@ function __h2PerformServerHandshake(socket: any, options?: any): any {
   return new ServerHttp2Session(__h2InitOptions(options === undefined ? {} : options), socket, undefined);
 }
 
+// `util.promisify(http2.connect)` resolves with the session once it connects.
+{
+  const connectFn: any = __h2Connect;
+  connectFn[Symbol.for("nodejs.util.promisify.custom")] = function (authority: any, options?: any): any {
+    return new Promise(function (resolve: any, reject: any): void {
+      const session: any = __h2Connect(authority, options, function (): void {
+        session.removeListener("error", reject);
+        resolve(session);
+      });
+      session.once("error", reject);
+    });
+  };
+}
+
 const __node_http2: any = {
   connect: __h2Connect,
   constants: __h2Constants,
@@ -939,6 +997,64 @@ const __node_http2: any = {
   Http2ServerRequest: Http2ServerRequest,
   Http2ServerResponse: Http2ServerResponse,
 };
+
+// Symbol-keyed methods go on the prototypes here, because a class computed key
+// must be a well-known symbol the checker recognises (zun#31).
+{
+  const custom: any = Symbol.for("nodejs.util.inspect.custom");
+  const rejection: any = Symbol.for("nodejs.rejection");
+  (Http2Stream as any).prototype[custom] = function (depth: any, options: any, inspect: any): any {
+    const self: any = this;
+    if (typeof depth === "number" && depth < 0) return self;
+    return "Http2Stream " + __node_util.format({
+      id: self.id === undefined ? "<pending>" : self.id,
+      closed: self.closed,
+      destroyed: self.destroyed,
+      state: self.state,
+      readableState: self._readableState,
+      writableState: self._writableState,
+    });
+  };
+  (Http2Session as any).prototype[custom] = function (depth: any, options: any, inspect: any): any {
+    const self: any = this;
+    if (typeof depth === "number" && depth < 0) return self;
+    return "Http2Session " + __node_util.format({
+      type: self.type,
+      closed: self.closed,
+      destroyed: self.destroyed,
+      state: self.state,
+      localSettings: self.localSettings,
+      remoteSettings: self.remoteSettings,
+    });
+  };
+  (Http2Session as any).prototype[rejection] = function (err: any, event: any, ...args: any[]): void {
+    const self: any = this;
+    if (event === "stream") args[0].destroy(err);
+    else self.destroy(err);
+  };
+  const serverRejection = function (err: any, event: any, ...args: any[]): void {
+    if (event === "stream") {
+      const stream: any = args[0];
+      if (stream.sentHeaders) stream.destroy(err);
+      else {
+        stream.respond({ ":status": 500 });
+        stream.end();
+      }
+      return;
+    }
+    if (event !== "request") return;
+    const res: any = args[1];
+    if (res.headersSent === true || res.finished === true) {
+      res.destroy();
+      return;
+    }
+    for (const name of res.getHeaderNames()) res.removeHeader(name);
+    res.statusCode = 500;
+    res.end("Internal Server Error");
+  };
+  (Http2Server as any).prototype[rejection] = serverRejection;
+  (Http2SecureServer as any).prototype[rejection] = serverRejection;
+}
 
 // ---------------------------------------------------------------------------
 // `--expose-internals`: what Node's own http2 tests reach for

@@ -188,7 +188,7 @@ fi
 # it is plain code over `crypto`/`net`/`assert`, so no Zun port is needed.
 JS_FIXTURE_DIR="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
 PRE_SPLICE_SRC="$SRC"
-if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|process-exit-code-cases\)')\|require('\./test-[A-Za-z0-9._-]*\.js')" "$SRC" 2>/dev/null; then
+if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|process-exit-code-cases\|http2\)')\|require('\./test-[A-Za-z0-9._-]*\.js')" "$SRC" 2>/dev/null; then
   FIX_SRC="$(mktemp)"
   FIXTURE_DIR="$JS_FIXTURE_DIR" TEST_DIR="$(cd "$SRC_DIR" && pwd)" perl -0pe '
     sub __codefix {
@@ -224,7 +224,7 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|proce
     # how tests import tls-connect. It becomes one plain `const` per name.
     my $__n = 0;
     # `const { assertEqualCerts } = require(\x27../common/tls\x27)` likewise.
-    s{^const\s*\{([\w\s,]+)\}\s*=\s*require\((?:fixtures\.path\(\x27([^\x27.]*)\x27\)|\x27(\.\./common/(?:tls|process-exit-code-cases))\x27)\);}{
+    s{^const\s*\{([\w\s,]+)\}\s*=\s*require\((?:fixtures\.path\(\x27([^\x27.]*)\x27\)|\x27(\.\./common/(?:tls|process-exit-code-cases|http2))\x27)\);}{
       my ($names, $fix) = ($1, defined $2 ? $2 : $3);
       my $r = __codefix($fix);
       if (defined $r) {
@@ -239,7 +239,7 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|proce
       } else { $& }
     }gme;
     s{require\(fixtures\.path\(\x27([^\x27.]*)\x27\)\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
-    s{require\(\x27(\.\./common/(?:tls|process-exit-code-cases))\x27\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
+    s{require\(\x27(\.\./common/(?:tls|process-exit-code-cases|http2))\x27\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
   ' "$SRC" > "$FIX_SRC"
   SRC="$FIX_SRC"
 fi

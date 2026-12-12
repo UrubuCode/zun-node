@@ -98,6 +98,12 @@ class __H2NghttpError extends NodeError {
   }
 }
 
+function __h2TooManyInvalid(errno: number): any {
+  const err: any = new __H2Error("ERR_HTTP2_TOO_MANY_INVALID_FRAMES", "Too many invalid HTTP/2 frames");
+  err.errno = errno;
+  return err;
+}
+
 function __h2Nghttp(errno: number): any {
   return new __H2NghttpError(errno);
 }
@@ -595,8 +601,22 @@ function __h2Hooks(self: any): any {
       const limit = s.options.maxSessionRejectedStreams === undefined ? 100 : Number(s.options.maxSessionRejectedStreams);
       if (Number(s.rejected) > limit) self.destroy(__h2Nghttp(-505), 11);
     },
-    error(errno: any): void {
-      if (s.destroyed !== true) self.destroy(__h2Nghttp(Number(errno)));
+    frameError(id: any, type: any, code: any): void {
+      process.nextTick(function (): void {
+        if (s.destroyed === true) return;
+        const stream: any = s.streams.get(id);
+        const emitter: any = stream === undefined ? self : stream;
+        __h2Touch(emitter);
+        emitter.emit("frameError", type, code, id);
+        setImmediate(function (): void {
+          if (stream !== undefined) stream.close(code);
+          self.close();
+        });
+      });
+    },
+    error(errno: any, tooMany: any): void {
+      if (s.destroyed === true) return;
+      self.destroy(tooMany === true ? __h2TooManyInvalid(Number(errno)) : __h2Nghttp(Number(errno)));
     },
   };
 }
@@ -1127,22 +1147,9 @@ function __h2SubmitRequest(self: any, stream: any, prepared: any, options: any, 
   const record: any = __h2NewStream(h, id);
   record.head = prepared.method === "HEAD";
   record.trailers = st.hasTrailers === true && options.endStream !== true;
-  let size = 0;
-  for (const field of prepared.fields) size += typeof field === "string" ? Number(field.length) : 0;
-  const tooLong: boolean = h.maxSendHeaders !== undefined && size > Number(h.maxSendHeaders);
   __h2StreamReady(stream, record, function (): void {
-    if (!tooLong) __h2SendHeaders(h, record, prepared.fields, options.endStream === true);
+    __h2SendHeaders(h, record, prepared.fields, options.endStream === true);
   });
-  if (tooLong) {
-    // NGHTTP2_ERR_FRAME_SIZE_ERROR: reported instead of sent.
-    process.nextTick(function (): void {
-      stream.emit("frameError", 1, -522, id);
-      setImmediate(function (): void {
-        stream.close(6);
-        self.close();
-      });
-    });
-  }
   __dcBuiltinPublish("http2.client.stream.start", { stream: stream, headers: st.sentHeaders });
 }
 
