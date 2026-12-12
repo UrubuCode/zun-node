@@ -271,7 +271,12 @@ import { timers as __harnessTimers } from "zun:core";
 //
 // `lastBeforeExit` is set when a `'beforeExit'` listener left nothing but ticks
 // behind: they are drained, and the run then ends without a second event.
-const __harnessLoop: any = { idle: 0, rounds: 0, deadline: 0, seen: 0, lastBeforeExit: false, timers: 0 };
+const __harnessLoop: any = { idle: 0, rounds: 0, deadline: 0, seen: 0, lastBeforeExit: false, timers: 0, started: false };
+
+// A test that throws at its top level never reaches the epilogue.
+__processResumeHooks.push(function (): void {
+  __zunHarnessFinish();
+});
 
 // Read once: a test may replace `globalThis.process`
 // (test-timers-process-tampering.js), and the loop must outlive it.
@@ -416,6 +421,8 @@ function __zunHarnessArm(): void {
 }
 
 function __zunHarnessFinish(): void {
+  if (__harnessLoop.started === true) return;
+  __harnessLoop.started = true;
   __zunHarnessArm();
 }
 

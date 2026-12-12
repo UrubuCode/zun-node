@@ -121,7 +121,7 @@
 //     constructor calls it. Nothing in this file can work around a gap in the
 //     test's own code; it is recorded in ../../test/process/README.md.
 
-import { host } from "zun:core";
+import { host, hostHooks as __processHostHooks } from "zun:core";
 
 // ---------------------------------------------------------------------------
 // The native bridge
@@ -814,9 +814,10 @@ function __processDieInHandler(error: any): void {
   process.exit(7);
 }
 
-function __processReportUncaught(error: any): void {
+function __processReportUncaught(error: any, from?: any): void {
+  const origin: string = from === undefined ? "uncaughtException" : String(from);
   if (Number(__processEmitter.listenerCount("uncaughtExceptionMonitor")) > 0) {
-    __evEmit(__processEmitter, "uncaughtExceptionMonitor", [error, "uncaughtException"]);
+    __evEmit(__processEmitter, "uncaughtExceptionMonitor", [error, origin]);
   }
   // A throw out of the handler itself -- the capture callback (a domain's
   // `'error'` listener reaches here) or an `'uncaughtException'` listener --
@@ -833,7 +834,7 @@ function __processReportUncaught(error: any): void {
   }
   if (Number(__processEmitter.listenerCount("uncaughtException")) > 0) {
     try {
-      __evEmit(__processEmitter, "uncaughtException", [error, "uncaughtException"]);
+      __evEmit(__processEmitter, "uncaughtException", [error, origin]);
     } catch (inner) {
       __processDieInHandler(inner);
     }
@@ -868,6 +869,93 @@ function __processReportUncaught(error: any): void {
   }
   process.exit(1);
 }
+
+// ---------------------------------------------------------------------------
+// What escapes to the engine
+// ---------------------------------------------------------------------------
+
+// Run after an exception that ended the module's own evaluation was handled by
+// the program: the test harness arms its loop here, which its epilogue, never
+// reached, would have done.
+const __processResumeHooks: any[] = [];
+
+// An exception nothing in the program caught: out of the module itself, a
+// timer or a microtask. Answering `true` keeps the engine going; with nobody
+// listening `__processReportUncaught` has already ended the process.
+__processHostHooks.onUncaughtException((error: any): boolean => {
+  __processReportUncaught(error);
+  for (const hook of __processResumeHooks) hook();
+  return true;
+});
+
+class __UnhandledRejectionError extends NodeError {
+  constructor(reason: any) {
+    super(
+      "ERR_UNHANDLED_REJECTION",
+      "This error originated either by throwing inside of an async function without a catch block, or by rejecting a " +
+        "promise which was not handled with .catch(). The promise rejected with the reason \"" + __processReasonText(reason) + "\".",
+    );
+    Object.defineProperty(this, "name", { value: "UnhandledPromiseRejection", writable: true, configurable: true });
+  }
+  toString(): string {
+    return "Error: " + this.message;
+  }
+}
+
+function __processReasonText(reason: any): string {
+  if (typeof reason === "string") return reason;
+  // A hostile object (a proxy that throws) must not replace the report.
+  try {
+    return __evInspect(reason);
+  } catch (ignored) {
+    return "#<Object>";
+  }
+}
+
+// `count` numbers the warnings; `mode` is `--unhandled-rejections`, `throw`
+// unless the command line or `NODE_OPTIONS` says otherwise.
+const __processRejections: any = { count: 0, mode: "throw" };
+
+// `emitUnhandledRejectionWarning`.
+function __processRejectionWarning(reason: any, uid: number): void {
+  // `isErrorLike`: anything with a stack of its own.
+  const like: boolean = reason instanceof Error || (typeof reason === "object" && reason !== null && Object.hasOwn(reason, "stack"));
+  const text: string = like ? String(reason.stack) : __processReasonText(reason);
+  process.emitWarning(text, "UnhandledPromiseRejectionWarning");
+  process.emitWarning(
+    "Unhandled promise rejection. This error originated either by throwing inside of an async function without a catch " +
+      "block, or by rejecting a promise which was not handled with .catch(). To terminate the node process on unhandled " +
+      "promise rejection, use the CLI flag `--unhandled-rejections=strict` (see " +
+      "https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode). (rejection id: " + String(uid) + ")",
+    "UnhandledPromiseRejectionWarning",
+  );
+}
+
+// `processPromiseRejections` (`lib/internal/process/promises.js`) for one
+// rejection nobody handled by the time the microtasks ran out.
+__processHostHooks.onUnhandledRejection((reason: any, promise: any): boolean => {
+  const uid: number = Number(__processRejections.count) + 1;
+  __processRejections.count = uid;
+  const mode: string = String(__processRejections.mode);
+  const fatal: any = reason instanceof Error ? reason : new __UnhandledRejectionError(reason);
+  if (mode === "strict") {
+    __processReportUncaught(fatal, "unhandledRejection");
+    if (!__evEmit(__processEmitter, "unhandledRejection", [reason, promise])) __processRejectionWarning(reason, uid);
+    return true;
+  }
+  const handled: boolean = __evEmit(__processEmitter, "unhandledRejection", [reason, promise]) === true;
+  if (mode === "warn") {
+    __processRejectionWarning(reason, uid);
+  } else if (mode === "warn-with-error-codes") {
+    if (!handled) {
+      __processRejectionWarning(reason, uid);
+      process.exitCode = 1;
+    }
+  } else if (mode !== "none" && !handled) {
+    __processReportUncaught(fatal, "unhandledRejection");
+  }
+  return true;
+});
 
 // ---------------------------------------------------------------------------
 // process.emitWarning
@@ -1692,6 +1780,8 @@ function __processApplyNodeOptions(): void {
       process.traceDeprecation = true;
     } else if (word.slice(0, 8) === "--title=") {
       __processTitleSet(word.slice(8));
+    } else if (word.slice(0, 23) === "--unhandled-rejections=") {
+      __processRejections.mode = word.slice(23);
     } else if (word.slice(0, 20) === "--redirect-warnings=") {
       __processWarningState.redirect = word.slice(20);
     }

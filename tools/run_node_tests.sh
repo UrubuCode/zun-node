@@ -300,6 +300,14 @@ case "$MODULE" in
   worker_threads)
           KIND="zun-ts+ext"; PATTERNS="test-worker test-messagechannel test-messageport test-broadcastchannel";
           PATTERN="test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel";;
+  # Four corpora that belong to no module of Node's library: the files are
+  # named after a feature, so `NODE_TESTS.txt` is the selection. `web` is what
+  # browsers share (events, streams, blobs, URLs), `core` the runtime itself
+  # (promises, microtasks, standard streams, errors, globals).
+  async_hooks) KIND="zun-ts+ext"; PATTERNS="test-a";                      PATTERN="async hooks";;
+  webcrypto)   KIND="zun-ts+ext"; PATTERNS="test-webcrypto";              PATTERN="test-webcrypto-";;
+  web)         KIND="zun-ts+ext"; PATTERNS="test-";                       PATTERN="web platform";;
+  core)        KIND="zun-ts+ext"; PATTERNS="test-";                       PATTERN="runtime";;
   *)      KIND="extension";  PATTERNS="test-$MODULE-";                    PATTERN="test-$MODULE-";;
 esac
 
@@ -524,7 +532,7 @@ run_one() {
   # `--[no-]network-family-autoselection[-attempt-timeout=N]` seed `net`'s
   # happy-eyeballs defaults.
   local forwarded
-  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--title=[^ ]*\|--pending-deprecation\|--insecure-http-parser\|--network-family-autoselection-attempt-timeout=[0-9]*\|--no-network-family-autoselection' | tr '\n' ' ')"
+  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--title=[^ ]*\|--pending-deprecation\|--insecure-http-parser\|--unhandled-rejections=[a-z-]*\|--network-family-autoselection-attempt-timeout=[0-9]*\|--no-network-family-autoselection' | tr '\n' ' ')"
   if [ -n "$forwarded" ]; then export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$forwarded"; fi
 
   case "$KIND" in
