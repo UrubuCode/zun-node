@@ -277,7 +277,7 @@ class StringDecoder {
 // never a crash. The same trade-off is made in `src/buffer/buffer.ts`'s
 // `isUtf8`/`isAscii`.
 function __sdValidateView(buf: any): void {
-  if (!Buffer.isBuffer(buf)) {
+  if (!(buf instanceof Uint8Array)) {
     throw new ERR_INVALID_ARG_TYPE("buf", ["Buffer", "TypedArray", "DataView"], buf);
   }
 }

@@ -300,7 +300,7 @@ function __sViewLen(view: Buffer): number {
 function __sIsView(value: any): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value !== "object") return false;
-  return Buffer.isBuffer(value) === true;
+  return (value instanceof Uint8Array) === true;
 }
 
 // The UTF-8 byte length of a string: what `Buffer.byteLength(s, 'utf8')` would

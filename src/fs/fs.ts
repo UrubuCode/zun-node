@@ -474,7 +474,7 @@ function __fsGetValidatedPath(value: any, name?: string): string {
   let text: any = value;
   if (__fsIsUrl(value)) {
     text = __fsUrlToPath(value);
-  } else if (Buffer.isBuffer(value)) {
+  } else if ((value instanceof Uint8Array)) {
     text = value.toString("utf8");
   } else if (typeof value !== "string") {
     throw new ERR_INVALID_ARG_TYPE(label, ["string", "Buffer", "URL"], value);
@@ -1065,7 +1065,7 @@ function __fsBufferOf(base64: string): Buffer {
 // unreadable through `any`.
 function __fsIsUint8Array(value: any): boolean {
   if (value === null || value === undefined) return false;
-  return Buffer.isBuffer(value);
+  return (value instanceof Uint8Array);
 }
 
 // The data argument of a write as base64, accepting everything Node accepts: a

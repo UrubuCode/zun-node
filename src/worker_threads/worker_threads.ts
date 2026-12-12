@@ -218,7 +218,7 @@ function __wtInspectShort(value: any): string {
   return String(value);
 }
 
-class MessageEvent extends Event {
+class __WtMessageEvent extends Event {
   data: any = null;
   origin: string = "";
   lastEventId: string = "";
@@ -241,7 +241,7 @@ class MessageEvent extends Event {
     if (lastEventId !== undefined) this.lastEventId = String(lastEventId);
     const source: any = init.source;
     if (source !== undefined && source !== null) {
-      if (!(source instanceof MessagePort)) {
+      if (!(source instanceof __WtMessagePort)) {
         throw new TypeError(
           "MessageEvent constructor: Expected eventInitDict.source (\"" +
             __wtInspectShort(source) +
@@ -262,7 +262,7 @@ class MessageEvent extends Event {
       }
       const collected: any[] = [];
       for (const port of list) {
-        if (!(port instanceof MessagePort)) {
+        if (!(port instanceof __WtMessagePort)) {
           throw new TypeError(
             "MessageEvent constructor: Expected eventInitDict.ports[" +
               String(Number(collected.length)) +
@@ -443,7 +443,7 @@ function __wtCreateEvent(target: any, nodeValue: any, type: string): any {
   if (type === "message" || type === "messageerror") {
     const ports: any[] = target.__wtReceivingPorts === null ? [] : target.__wtReceivingPorts;
     target.__wtReceivingPorts = null;
-    return new MessageEvent(type, { data: nodeValue, ports: ports });
+    return new __WtMessageEvent(type, { data: nodeValue, ports: ports });
   }
   return new CustomEvent(type, { detail: nodeValue });
 }
@@ -665,7 +665,7 @@ function __wtCloneValue(value: any, moved: any[], replacements: any[], seen: any
   const movedIndex = Number(moved.indexOf(value));
   if (movedIndex !== -1) return replacements[movedIndex];
 
-  if (value instanceof MessagePort) {
+  if (value instanceof __WtMessagePort) {
     throw __wtDataCloneError(
       "Object that needs transfer was found in message but not listed in transferList",
     );
@@ -708,7 +708,7 @@ function __wtCloneValue(value: any, moved: any[], replacements: any[], seen: any
     clones.push(copy);
     return copy;
   }
-  if (Buffer.isBuffer(value)) {
+  if ((value instanceof Uint8Array)) {
     // A byte view is copied, not shared. The copy goes through a `number[]`:
     // `Buffer.from(aBuffer)` is rejected by the checker ("expects a string,
     // array or ArrayBuffer, found BufferView(U8)"), so the bytes are read out
@@ -829,7 +829,7 @@ function __wtIsArrayBufferLike(value: any): boolean {
   if (!__wtIsObjectLike(value)) return false;
   if (typeof value !== "object") return false;
   if (Array.isArray(value)) return false;
-  if (value instanceof MessagePort) return false;
+  if (value instanceof __WtMessagePort) return false;
   if (ArrayBuffer.isView(value) === true) return false;
   // Newer engines expose a real `ArrayBuffer`; older ones only leave the
   // `constructor === undefined` fingerprint described above.
@@ -837,7 +837,7 @@ function __wtIsArrayBufferLike(value: any): boolean {
   return value.constructor === undefined;
 }
 
-class MessagePort extends EventTarget {
+class __WtMessagePort extends EventTarget {
   // The listener list and the two event-handler slots, shared with
   // `BroadcastChannel` through the `__wt*` free functions above.
   __wtEntries: any[] = [];
@@ -1044,7 +1044,7 @@ class MessagePort extends EventTarget {
 const __WT_PORT_GUARD: any = { token: "zun-node:MessagePort" };
 
 function __wtNewPort(): any {
-  const port: any = new MessagePort(__WT_PORT_GUARD);
+  const port: any = new __WtMessagePort(__WT_PORT_GUARD);
   port.__wtAsyncId = __wtAsyncInit("MESSAGEPORT", port);
   return port;
 }
@@ -1077,7 +1077,7 @@ function __wtAsyncDestroy(id: any): void {
 function __wtListenerAdded(target: any, type: string, countBefore: number): void {
   if (type !== "message") return;
   if (countBefore !== 0) return;
-  if (!(target instanceof MessagePort)) return;
+  if (!(target instanceof __WtMessagePort)) return;
   const port: any = target;
   port.__wtRefed = true;
   if (port.__wtDetached !== true) {
@@ -1094,7 +1094,7 @@ function __wtListenerAdded(target: any, type: string, countBefore: number): void
 function __wtListenerRemoved(target: any, type: string, countAfter: number): void {
   if (type !== "message") return;
   if (countAfter !== 0) return;
-  if (!(target instanceof MessagePort)) return;
+  if (!(target instanceof __WtMessagePort)) return;
   const port: any = target;
   port.__wtStarted = false;
   port.__wtRefed = false;
@@ -1189,7 +1189,7 @@ function __wtReceiveMessage(port: any): any {
   const entry: any = queue.shift();
   // A `BroadcastChannel` queues the cloned value itself; a port queues an
   // entry carrying it (and the ports that travelled with it).
-  if (port instanceof BroadcastChannel) return { message: entry };
+  if (port instanceof __WtBroadcastChannel) return { message: entry };
   return { message: entry.data };
 }
 
@@ -1225,7 +1225,7 @@ function __wtPrepareTransfer(port: any, list: any[]): any[] {
   const ports: any[] = [];
   const buffers: any[] = [];
   for (const item of list) {
-    if (item instanceof MessagePort) {
+    if (item instanceof __WtMessagePort) {
       if (item === port) throw __wtDataCloneError("Transfer list contains source port");
       if (Number(ports.indexOf(item)) !== -1) {
         throw __wtDataCloneError("Transfer list contains duplicate MessagePort");
@@ -1367,7 +1367,7 @@ function __wtPortPostMessage(port: any, value: any, options: any): void {
 
   const delivered: any[] = [];
   for (const replacement of replacements) {
-    if (replacement instanceof MessagePort) delivered.push(replacement);
+    if (replacement instanceof __WtMessagePort) delivered.push(replacement);
   }
   target.__wtQueue.push({ data: data, ports: delivered });
   __wtArmDrain(target);
@@ -1460,7 +1460,7 @@ class __zunMessageChannel {
 // *is* this module's own is the pre-flight check: a closed port cannot be
 // moved, and Node reports that before it ever looks at the context.
 function __wtMoveMessagePortToContext(port: any, context: any): any {
-  if (!(port instanceof MessagePort)) {
+  if (!(port instanceof __WtMessagePort)) {
     throw new ERR_INVALID_ARG_TYPE("port", "MessagePort", port);
   }
   if (port.__wtDetached === true) {
@@ -1493,7 +1493,7 @@ function __wtBroadcastList(name: string): any[] {
   return list;
 }
 
-class BroadcastChannel extends EventTarget {
+class __WtBroadcastChannel extends EventTarget {
   __wtEntries: any[] = [];
   __wtHandlers: any = {};
   // `any`, and the default is written in the constructor rather than here:
@@ -1661,7 +1661,7 @@ const __WT_INSPECT_CUSTOM: any = Symbol.for("nodejs.util.inspect.custom");
 // (`MessagePort [EventTarget]`, from `EventTarget.prototype[Symbol.toStringTag]`).
 function __wtPortInspect(this: any, depth: any, options: any, inspectFn: any): any {
   const self: any = this;
-  if (!(self instanceof MessagePort)) return self;
+  if (!(self instanceof __WtMessagePort)) return self;
   const body: any = {};
   if (self.__wtActive !== true) {
     body.active = false;
@@ -1677,7 +1677,7 @@ function __wtPortInspect(this: any, depth: any, options: any, inspectFn: any): a
 // `BroadcastChannel.prototype[kInspect]`.
 function __wtBroadcastInspect(this: any, depth: any, options: any, inspectFn: any): any {
   const self: any = this;
-  if (!(self instanceof BroadcastChannel)) {
+  if (!(self instanceof __WtBroadcastChannel)) {
     throw new NodeTypeError("ERR_INVALID_THIS", 'Value of "this" must be of type BroadcastChannel');
   }
   if (depth !== null && depth !== undefined && Number(depth) < 0) return "BroadcastChannel";
@@ -1690,8 +1690,8 @@ function __wtBroadcastInspect(this: any, depth: any, options: any, inspectFn: an
   return "BroadcastChannel " + inspector(body, opts);
 }
 
-(MessagePort as any).prototype[__WT_INSPECT_CUSTOM] = __wtPortInspect;
-(BroadcastChannel as any).prototype[__WT_INSPECT_CUSTOM] = __wtBroadcastInspect;
+(__WtMessagePort as any).prototype[__WT_INSPECT_CUSTOM] = __wtPortInspect;
+(__WtBroadcastChannel as any).prototype[__WT_INSPECT_CUSTOM] = __wtBroadcastInspect;
 
 function __wtBroadcastPost(channel: any, message: any): void {
   const data: any = __wtClone(message, [], []);
@@ -2339,7 +2339,7 @@ function __wtEncodeValue(value: any, seen: any[], link: any): any {
   const id = Number(seen.length);
   seen.push(value);
 
-  if (value instanceof MessagePort) {
+  if (value instanceof __WtMessagePort) {
     if (link !== null && link !== undefined && value.__wtActive === true) {
       return { $: "p", i: id, k: __wtExportPort(value, link) };
     }
@@ -2362,7 +2362,7 @@ function __wtEncodeValue(value: any, seen: any[], link: any): any {
       p: props,
     };
   }
-  if (Buffer.isBuffer(value)) return { $: "b", i: id, v: __wtBytesOf(value) };
+  if (value instanceof Uint8Array) return { $: "b", i: id, v: __wtBytesOf(value) };
   if (value instanceof ArrayBuffer) {
     const all: any = new Uint8Array(value);
     return { $: "ab", i: id, v: __wtBytesOf(all) };
@@ -3149,9 +3149,9 @@ const __node_worker_threads: any = {
   isInternalThread: false,
   threadId: 0,
   threadName: "MainThread",
-  MessagePort: MessagePort,
+  MessagePort: __WtMessagePort,
   MessageChannel: __zunMessageChannel,
-  BroadcastChannel: BroadcastChannel,
+  BroadcastChannel: __WtBroadcastChannel,
   Worker: Worker,
   parentPort: null,
   workerData: null,
@@ -3165,7 +3165,7 @@ const __node_worker_threads: any = {
   setEnvironmentData: __wtSetEnvironmentData,
   getEnvironmentData: __wtGetEnvironmentData,
   receiveMessageOnPort(port: any): any {
-    if (!(port instanceof MessagePort) && !(port instanceof BroadcastChannel)) {
+    if (!(port instanceof __WtMessagePort) && !(port instanceof __WtBroadcastChannel)) {
       throw ERR_INVALID_ARG_TYPE_MESSAGE(
         'The "port" argument must be a MessagePort instance',
       );

@@ -271,7 +271,7 @@ function __v8AsBuffer(value: any): Buffer {
 // object — so it is both the test and the only one available.
 function __v8IsReadableView(value: any): boolean {
   if (value === null || value === undefined) return false;
-  return Buffer.isBuffer(value);
+  return (value instanceof Uint8Array);
 }
 
 // Is this value *some* `ArrayBufferView`? True for every typed array and for

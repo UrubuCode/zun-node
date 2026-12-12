@@ -1265,7 +1265,7 @@ function __utilFormatValue(ctx: any, value: any, recurseTimes: number): string {
   // floor, so `Buffer.isBuffer` cannot tell the two apart and a real
   // `Uint8Array` inspects as a `Buffer` here; Node prints
   // `Uint8Array(2) [ 1, 2 ]` for that one. No engine predicate separates them.
-  if (Buffer.isBuffer(value)) {
+  if ((value instanceof Uint8Array)) {
     return __utilFormatByteView(ctx, value, recurseTimes);
   }
 
@@ -2943,7 +2943,7 @@ const __utilTypes: any = {
     return false;
   },
   isUint8Array(value: any): boolean {
-    return Buffer.isBuffer(value);
+    return (value instanceof Uint8Array);
   },
   isUint8ClampedArray(value: any): boolean {
     return false;

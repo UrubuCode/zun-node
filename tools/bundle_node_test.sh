@@ -937,6 +937,17 @@ HOIST_FORWARD_CONSTS='
   print @l;
 '
 
+# SELF_EXPORTS. A bundle is one program, so a test's top-level
+# `const spawn = __node_child_process.spawn;` lands in the same scope as the
+# inlined `function spawn` that `__node_child_process` exports as `spawn` (or
+# `spawn: spawn`). The engine resolves both to the one binding, the `const`,
+# and the module object literal built earlier in the file then reads it inside
+# its temporal dead zone (`Cannot access 'spawn' before initialization`). When
+# the name is one the inlined modules declare at top level and export as
+# themselves (`selfx`, computed at emit time) and the binding reads that same
+# key off a `__node_*` object, the two are the same value, so the test's
+# binding is dropped and the inlined declaration serves it. The line is kept
+# (blank) so every later line keeps its number.
 UNPACK_MODULE_DESTRUCTURING='
 # A pattern that spans lines (`const {` ... `} = os.constants.priority;`) is
 # buffered and joined; the rewrite is printed on its first line and every
@@ -962,17 +973,30 @@ pending_n > 0 {
   pending_n = 1; pending[1] = $0; next;
 }
 {
+  if (selfalias($0)) { print ""; next; }
   r = unpack($0);
   if (r != "") print r; else print $0;
 }
 END { flush_pending(); }
-function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, name) {
+function selfexported(name, obj) {
+  return obj ~ /^__node_[A-Za-z0-9_]*$/ && index(selfx, " " name " ") > 0;
+}
+# `const spawn = __node_child_process.spawn;` for a self-exported `spawn`.
+function selfalias(line,   lhs, rhs, robj, rkey) {
+  if (line !~ /^[[:space:]]*(const|let|var)[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*=[[:space:]]*__node_[A-Za-z0-9_]*\.[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*;[[:space:]]*$/) return 0;
+  lhs = line; sub(/^[[:space:]]*(const|let|var)[[:space:]]+/, "", lhs); sub(/[[:space:]]*=.*$/, "", lhs);
+  rhs = line; sub(/^.*=[[:space:]]*/, "", rhs); sub(/[[:space:]]*;[[:space:]]*$/, "", rhs);
+  robj = rhs; sub(/\..*$/, "", robj);
+  rkey = rhs; sub(/^[^.]*\./, "", rkey);
+  return lhs == rkey && selfexported(lhs, robj);
+}
+function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, name, dropped) {
   if (line ~ /^[[:space:]]*(const|let|var)[[:space:]]*\{[^{}]*\}[[:space:]]*=[[:space:]]*[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z0-9_$]+)*[[:space:]]*;[[:space:]]*$/) {
     kw = line; sub(/^[[:space:]]*/, "", kw); sub(/[[:space:]].*$/, "", kw);
     obj = line; sub(/^.*=[[:space:]]*/, "", obj); sub(/[[:space:]]*;[[:space:]]*$/, "", obj);
     inner = line; sub(/^[^{]*\{/, "", inner); sub(/\}[^}]*$/, "", inner);
     count = split(inner, parts, ",");
-    out = ""; ok = 1;
+    out = ""; ok = 1; dropped = 0;
     for (i = 1; i <= count; i++) {
       entry = parts[i];
       gsub(/^[[:space:]]+/, "", entry); gsub(/[[:space:]]+$/, "", entry);
@@ -984,6 +1008,7 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
         # one-line spelling is dropped by the require rewrite; this is the
         # same rule for a pattern that spans lines.
         if (index("," canon_of(obj) ",", "," entry ",") > 0) { out = out ";"; continue; }
+        if (selfexported(entry, obj)) { dropped = 1; continue; }
         out = out kw " " entry " = " obj "." entry "; ";
       } else if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*[A-Za-z_$][A-Za-z0-9_$]*$/) {
         key = entry; sub(/[[:space:]]*:.*$/, "", key);
@@ -992,6 +1017,7 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
       } else { ok = 0; break; }
     }
     if (ok == 1 && out != "") return out;
+    if (ok == 1 && dropped == 1) return " ";
   }
   # Any other right-hand side, at the top level only (column 0, which is where
   # a bundled test body puts its top-level statements): the value is
@@ -2156,6 +2182,15 @@ $obj
       done
     fi
   fi
+  # Names an inlined module declares at top level *and* exports as themselves
+  # (`name,` or `name: name,`); see SELF_EXPORTS.
+  top_decls="$(grep -hoE '^(function|const|let|class) [A-Za-z_$][A-Za-z0-9_$]*' "$@" \
+    | sed -E 's/^[a-z]+ //' | sort -u)"
+  self_exports=" $(grep -hoE '^[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*(: [A-Za-z_$][A-Za-z0-9_$]*)?,?[[:space:]]*$' "$@" \
+    | sed -E 's/^[[:space:]]+//; s/,?[[:space:]]*$//' \
+    | awk -F': ' 'NF == 1 || $1 == $2 { print $1 }' | sort -u \
+    | comm -12 - <(printf '%s\n' "$top_decls") | tr '\n' ' ')"
+
   # The `console` receiver rule above is textual, so it also fires inside a
   # quoted string (`'Assertion failed: console.assert ...'` in
   # test-console.js). The perl pass puts the name back inside single- and
@@ -2180,7 +2215,7 @@ $obj
     | sed -f "$REWRITE" \
     | perl -ne 'if ($d > 0) { s/^(\s*)common\.must/$1__commonMust/ if $d == 1; my $o = () = /\(/g; my $c = () = /\)/g; $d += $o - $c; $d = 0 if $d < 0; print; next } print; $d = 1 if /\.(?:then|catch|finally)\(\s*$/;' \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t =~ s#__zunRequire(?!\()#require#g; $t/ge' \
-    | awk -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
+    | awk -v selfx="$self_exports" -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$HOIST_FORWARD_CONSTS" \
     | perl -e "$RENAME_BLOCK_LOCALS" > "$BODY_OUT"
   # A code fixture the pre-pass marked as a prelude (a destructured

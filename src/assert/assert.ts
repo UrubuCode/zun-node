@@ -791,6 +791,18 @@ function __asIsConstructor(value: any): boolean {
   return first >= 65 && first <= 90;
 }
 
+// Node's `ObjectPrototypeIsPrototypeOf(Error, expected)`: an error class,
+// which is reported as "expected to be an instance of" rather than called.
+// A plain `function (err) { ... }` validator also owns a `prototype`, so
+// `__asIsConstructor` alone cannot tell the two apart; the engine's static
+// `isPrototypeOf` chain does not answer for a class, but the instance chain
+// of its `prototype` does.
+function __asIsErrorClass(value: any): boolean {
+  if (!__asIsConstructor(value)) return false;
+  if (value === Error) return true;
+  return value.prototype instanceof Error;
+}
+
 function __asIsError(value: any): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value !== "object") return false;
@@ -1343,7 +1355,10 @@ function __asExpectedException(
       }
       return;
     }
-  } else if (__asIsConstructor(expected)) {
+  } else if (
+    __asIsConstructor(expected) &&
+    (__asMatchesConstructor(actual, expected) || __asIsErrorClass(expected))
+  ) {
     if (__asMatchesConstructor(actual, expected)) return;
     if (text === undefined || text === null || String(text) === "") {
       generatedMessage = true;
@@ -1497,7 +1512,8 @@ function __asHasMatchingError(actual: any, boxedExpected: any): boolean {
     throw new ERR_INVALID_ARG_TYPE("expected", ["Function", "RegExp"], expected);
   }
   if (__asIsConstructor(expected)) {
-    return __asMatchesConstructor(actual, expected);
+    if (__asMatchesConstructor(actual, expected)) return true;
+    if (__asIsErrorClass(expected)) return false;
   }
   return expected(actual) === true;
 }

@@ -447,7 +447,7 @@ function __bufTranscode(source: any, fromEncoding: any, toEncoding: any): any {
   // `isUint8Array(source)`: an `ArrayBuffer` and a `Uint16Array` are both
   // rejected by Node, and `Buffer.isBuffer` is the engine predicate that says
   // `U8` view and nothing else.
-  if (!Buffer.isBuffer(source)) {
+  if (!(source instanceof Uint8Array)) {
     throw new ERR_INVALID_ARG_TYPE("source", ["Buffer", "Uint8Array"], source);
   }
   if (__bufViewLength(source) === 0) return Buffer.alloc(0);
@@ -660,157 +660,8 @@ function __bufTranscodeEncode(units: number[], to: string): number[] {
 // `type` is normalized the way the spec requires: a value containing a code
 // point outside U+0020..U+007E is dropped, and the rest is lowercased.
 
-function __bufNormalizeBlobType(type: any): string {
-  if (type === undefined) return "";
-  const s: string = String(type);
-  const n = Number(s.length);
-  for (let i = 0; i < n; i++) {
-    const c = __bufCc(s, i);
-    if (c < 0x20 || c > 0x7e) return "";
-  }
-  return s.toLowerCase();
-}
-
-// Flatten a `BlobPart[]` into one Buffer. A part is a string (UTF-8 encoded), a
-// byte view, or anything else (stringified), exactly as the spec's
-// "process blob parts" does for the subset reachable here.
-// The concatenated sources, as a **latin1 string** rather than a Buffer: see
-// `class Blob` for why that is the storage, and `__bufLatin1Of` /
-// `__bufBytesOfLatin1` for the round trip.
-//
-// Node's `new Blob()` with no argument is `new Blob([])`, so `undefined` is the
-// empty blob and only a non-iterable argument is `ERR_INVALID_ARG_TYPE`. A
-// `Blob` part contributes its own bytes; anything that is not a string, a view
-// or a blob is stringified, which is the spec's `USVString` branch.
-//
-// Divergence: Node also takes an `ArrayBuffer`/`SharedArrayBuffer` part. One
-// held in an `any` is indistinguishable from a plain object in this engine
-// (zun#38), so it falls into the stringify branch and contributes
-// `"[object Object]"`. There is no predicate that would separate it.
-function __bufBlobBytes(sources: any): string {
-  if (sources === undefined) return "";
-  if (!Array.isArray(sources)) {
-    throw new ERR_INVALID_ARG_TYPE("sources", "a sequence", sources);
-  }
-  let out = "";
-  for (const part of sources) {
-    if (typeof part === "string") {
-      out = out + __bufLatin1Of(Buffer.from(part, "utf8"));
-    } else if (part instanceof Blob) {
-      const blob: Blob = part;
-      out = out + blob.__latin1;
-    } else if (Buffer.isBuffer(part)) {
-      out = out + __bufLatin1Of(part);
-    } else {
-      out = out + __bufLatin1Of(Buffer.from(String(part), "utf8"));
-    }
-  }
-  return out;
-}
-
-// A byte string and back. `latin1` is one byte per code point in both
-// directions, which the transcode matrix in this file verifies against Node for
-// every byte value, so this round trip is exact.
-function __bufLatin1Of(view: Buffer): string {
-  return view.toString("latin1", 0 as u64, view.length);
-}
-
-function __bufBytesOfLatin1(text: string): Buffer {
-  return Buffer.from(text, "latin1");
-}
-
-class Blob {
-  // The whole blob, materialized. Node keeps a list of handles and reads them
-  // lazily; there is no file-backed blob here, so one byte sequence is the same
-  // thing.
-  //
-  // It is held as a **latin1 string, not as a Buffer**, and that is not a
-  // stylistic choice: the GC does not trace the `ArrayBuffer` behind a byte
-  // view (zun#55), and a view stored in a class instance field has its bytes
-  // freed under it at the first young collection — reproducibly once ~256
-  // further objects have been allocated. The failure is worse than a crash: in
-  // a dynamically dispatched call the resulting engine error is swallowed and
-  // `blob.size` simply answers `NaN`, so a long-running program would see a
-  // blob quietly empty itself. A string is traced, and latin1 round-trips bytes
-  // one for one. `src/string_decoder/string_decoder.ts` keeps its pending bytes
-  // out of a Buffer for exactly the same reason.
-  __latin1: string = "";
-  __type: string = "";
-
-  constructor(sources: any, options?: any) {
-    this.__latin1 = __bufBlobBytes(sources);
-    this.__type = __bufNormalizeBlobType(
-      options === undefined || options === null ? undefined : options.type,
-    );
-  }
-
-  get size(): number {
-    return Number(this.__latin1.length);
-  }
-
-  get type(): string {
-    return this.__type;
-  }
-
-  slice(start?: any, end?: any, contentType?: any): any {
-    const n = Number(this.__latin1.length);
-    let from = start === undefined ? 0 : Number(start);
-    let to = end === undefined ? n : Number(end);
-    if (from < 0) from = n + from < 0 ? 0 : n + from;
-    if (from > n) from = n;
-    if (to < 0) to = n + to < 0 ? 0 : n + to;
-    if (to > n) to = n;
-    if (to < from) to = from;
-    const out = new Blob([], undefined);
-    out.__latin1 = this.__latin1.slice(from, to);
-    out.__type = __bufNormalizeBlobType(contentType);
-    return out;
-  }
-
-  bytes(): any {
-    return Promise.resolve(__bufBytesOfLatin1(this.__latin1));
-  }
-
-  arrayBuffer(): any {
-    return Promise.resolve(__bufBytesOfLatin1(this.__latin1).buffer());
-  }
-
-  text(): any {
-    const bytes = __bufBytesOfLatin1(this.__latin1);
-    return Promise.resolve(bytes.toString("utf8", 0 as u64, bytes.length));
-  }
-}
-
-// `File` is a `Blob` with a name and a modification time. `extends Blob` is a
-// local class extending a local class, which the engine supports (zun#21 is
-// about `extends ns.Base`, a member expression, which this is not).
-class File extends Blob {
-  __name: string = "";
-  __lastModified: number = 0;
-
-  constructor(sources: any, fileName: any, options?: any) {
-    super(sources, options);
-    // `lib/internal/file.js` keys this on the argument count, which is not
-    // observable here, so `undefined` stands in for "not passed": passing
-    // `undefined` explicitly as the second argument is the one input where the
-    // two differ.
-    if (fileName === undefined) {
-      throw new ERR_MISSING_ARGS("fileBits", "fileName");
-    }
-    this.__name = String(fileName);
-    const lm =
-      options === undefined || options === null ? undefined : options.lastModified;
-    this.__lastModified = lm === undefined ? Date.now() : Number(lm);
-  }
-
-  get name(): string {
-    return this.__name;
-  }
-
-  get lastModified(): number {
-    return this.__lastModified;
-  }
-}
+// `Blob` and `File` are the engine prelude's globals (Node's
+// `buffer.Blob` is `globalThis.Blob` too), so nothing is declared here.
 
 // `buffer.resolveObjectURL(id)`. There is no `URL.createObjectURL` registry in
 // this engine, so every id is an unregistered one — for which Node also
