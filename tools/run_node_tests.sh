@@ -164,12 +164,12 @@ case "$MODULE" in
   # (the module surface) and `test-performance*` (the timeline, which also
   # covers `test-performanceobserver*`). The module is pure Zun TypeScript: its
   # one capability is a clock, and `src/process/process.ts` already answers it
-  # in both of its forms. Running the bundle with `--ext` sharpens
-  # `performance.now()` from whole milliseconds to the platform monotonic
-  # clock, but no test in the corpus distinguishes the two, so the kind is
-  # `zun-ts` -- see the resolution table in src/perf_hooks/perf_hooks.ts.
+  # in both of its forms. The kind is nevertheless `zun-ts+ext`, as `util`'s
+  # is: three files build a `Worker` or `spawnSync(process.execPath)`, which
+  # are child Zun processes and need the extension, and `--ext` also sharpens
+  # `performance.now()` to the platform monotonic clock.
   perf_hooks)
-          KIND="zun-ts";     PATTERNS="test-perf-hooks- test-performance";
+          KIND="zun-ts+ext"; PATTERNS="test-perf-hooks- test-performance";
           PATTERN="test-perf-hooks-*|test-performance";;
   # `zlib` is TS over natives: the nine `Transform` classes and the whole
   # convenience surface are src/zlib/zlib.ts, and the compression engines
@@ -286,6 +286,9 @@ if [ "$MODULE" = path ] && [ "$TIMEOUT" = 20 ]; then TIMEOUT=60; fi
 # A worker is a child Zun process that may bundle its own script first (see
 # "The Worker process" in src/worker_threads/worker_threads.ts).
 if [ "$MODULE" = worker_threads ] && [ "$TIMEOUT" = 20 ]; then TIMEOUT=240; fi
+# Three `perf_hooks` files start a `Worker` or `spawnSync(process.execPath)`,
+# a child that is bundled on demand the same way.
+if [ "$MODULE" = perf_hooks ] && [ "$TIMEOUT" = 20 ]; then TIMEOUT=120; fi
 # `node:test` files spawn `node --test` children, each bundled on demand.
 if [ "$MODULE" = test_runner ] && [ "$TIMEOUT" = 20 ]; then TIMEOUT=300; fi
 [ -n "$ZUN" ] || { echo "usage: --zun <path> [--ext <lib>] [--module fs|path|events|os|buffer|string_decoder]" >&2; exit 2; }

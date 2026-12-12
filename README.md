@@ -854,35 +854,29 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-perf_hooks:start -->
 ### Node.js v25 `perf_hooks` compatibility
 
-`██████░░░░░░░░░░░░░░░░░░` **25.0%** — 5 / 20 Node `test-perf-hooks-*|test-performance*` tests passing
+`█████████████░░░░░░░░░░░` **55.0%** — 11 / 20 Node `test-perf-hooks-*|test-performance*` tests passing
 <!-- node-perf_hooks:end -->
 
 > The whole surface is implemented — `performance` (`now`, `timeOrigin`,
 > `mark`/`measure` with `detail` and start/end/duration options, the
 > `getEntriesBy*`/`clear*` trio over Node's three separate global buffers,
 > `markResourceTiming` with the secondary buffer and its single
-> `resourcetimingbufferfull` drain, `timerify`, `eventLoopUtilization`,
-> `nodeTiming`, `toJSON`), the five entry classes, `PerformanceObserver` with
-> buffered observation and `setImmediate`-delivered callbacks, `createHistogram`
-> and `monitorEventLoopDelay` with every reading including the `*BigInt`
-> variants, and `constants`. The bar is low because this corpus leans hard on
-> things the VM does not publish: six of the twenty files need
-> `node:worker_threads`, three need `internalBinding` or `--expose-gc`, and one
-> is an ES module the bundler does not rewrite. Of the rest, **two are blocked
-> by a single engine gap** — `Object.defineProperty` does not store
-> `writable: false` for a *symbol-keyed* property, so Node's
-> `Symbol.toStringTag` descriptor assertion fails; re-run with only that block
-> removed, `test-perf-hooks-usertiming.js` passes **in full**, which is the real
-> measure of the user-timing half. `test-performance-measure.js` is recorded as
-> a pass but is not one: its assertion runs inside an observer callback, where
-> the engine does not let a throw fail the run, and it would fail anyway because
-> the VM's timer tier advances a *virtual* clock while `performance.now()` reads
-> a real one. Five new engine findings came out of this module — BigInt identity
-> lost across a value round-trip, the symbol-descriptor gap above, quadratic
-> class-instance allocation, a throw inside a macrotask not failing the run, and
-> a spread into a method call rejected inside a function body — each with a
-> repro in [`test/perf_hooks/README.md`](test/perf_hooks/README.md), alongside
-> the per-test blocker table; the per-test run is in
+> `resourcetimingbufferfull` drain, `timerify` with its constructor path,
+> `eventLoopUtilization`, `nodeTiming`, `toJSON`), the five entry classes,
+> `PerformanceObserver` with buffered observation and `setImmediate`-delivered
+> callbacks, `createHistogram` and `monitorEventLoopDelay` with every reading
+> including the `*BigInt` variants, inspection and `postMessage` cloning, and
+> `constants`. The corpus runs with `--ext`, because three files start a
+> `Worker` or a `process.execPath` child. **Every remaining failure is an engine
+> gap**: two files are blocked by sibling top-level blocks sharing one scope
+> (zun#81), two by event-loop metrics the VM does not publish (zun#183), and
+> one each by detached-method arguments (zun#122), timers that do not wait
+> (zun#162), the prelude's `performance` not being a real global (zun#182), no
+> GC hook (zun#184) and allocation cost growing with the live heap (zun#93).
+> The study with repros and a ranked fix plan is
+> [`docs/reports/perf_hooks.md`](docs/reports/perf_hooks.md), the per-test
+> blocker table is in [`test/perf_hooks/README.md`](test/perf_hooks/README.md),
+> and the per-test run is in
 > [`test/perf_hooks/RESULTS.md`](test/perf_hooks/RESULTS.md).
 
 <!-- node-zlib:start -->

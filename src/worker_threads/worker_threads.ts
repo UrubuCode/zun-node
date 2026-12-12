@@ -2627,6 +2627,12 @@ function __wtSpawnWorker(link: any, host: any, opts: any, code: any, script: str
     env = __wtEnvCopy(process.env);
   }
   env["ZUN_NODE_WORKER"] = JSON.stringify(boot);
+  // A worker shares its process' `performance.timeOrigin` in Node; the child
+  // process adopts the parent's (see src/perf_hooks/perf_hooks.ts), when the
+  // parent has `perf_hooks` loaded at all.
+  const registry: any = globalThis;
+  const timeOrigin: any = registry.__zunTimeOrigin;
+  if (typeof timeOrigin === "number") env["ZUN_NODE_TIME_ORIGIN"] = String(timeOrigin);
 
   const args: any[] = [];
   if (opts.execArgv !== undefined && opts.execArgv !== null) {

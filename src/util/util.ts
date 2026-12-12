@@ -1655,9 +1655,14 @@ function __utilFormatArray(ctx: any, value: any, recurseTimes: number): string[]
   const shown = length < limit ? length : limit;
   const remaining = length - shown;
   const output: string[] = [];
+  // Node's `formatArray` formats each element through `formatProperty` with
+  // `kArrayExtrasType`, which indents the element by two more columns: an
+  // object nested in an array breaks onto lines indented under the bracket.
+  ctx.indentationLvl = Number(ctx.indentationLvl) + 2;
   for (let i = 0; i < shown; i++) {
     output.push(__utilFormatValue(ctx, value[i], recurseTimes + 1));
   }
+  ctx.indentationLvl = Number(ctx.indentationLvl) - 2;
   if (remaining > 0) {
     output.push("... " + String(remaining) + " more item" + (remaining > 1 ? "s" : ""));
   }
