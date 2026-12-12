@@ -503,6 +503,18 @@ pub(crate) unsafe extern "C" fn spawn_async(
     unsafe { abi::ret_str(out, &start(text)) }
 }
 
+/// `cpStdin()` — start draining this process's own standard input, as one more
+/// pipe of the loop: `+<id>`. The program calls it at most once, and only when
+/// it starts reading, because the thread takes input a child that inherits the
+/// descriptor would otherwise get.
+pub(crate) unsafe extern "C" fn own_stdin(_: *const ZunValue, _: usize, out: *mut ZunValue) -> i32 {
+    let state = Arc::new(PipeState { inner: Mutex::new(PipeBuf::default()), space: Condvar::new() });
+    reader_thread(std::io::stdin(), Arc::clone(&state));
+    let id = next_id();
+    with_table(|table| table.insert(id, Entry::Pipe { state, interest: 0 }));
+    unsafe { abi::ret_str(out, &format!("+{id}")) }
+}
+
 /// `cpRead(id, max)` — `+A`, `+E` or `+D<base64>`.
 pub(crate) unsafe extern "C" fn read(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
     let id = unsafe { abi::arg_i64(args, n, 0) };

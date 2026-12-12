@@ -3881,8 +3881,11 @@ function __sAddAbortSignalNoValidate(signal: any, stream: any): any {
     __sInvoke(onAbort, []);
   } else {
     signal.addEventListener("abort", onAbort);
+    // What `events.getEventListeners(signal, "abort")` answers from.
+    __eventsTrackTargetListener(signal, "abort", onAbort, true);
     const detach: any = function (): void {
       signal.removeEventListener("abort", onAbort);
+      __eventsTrackTargetListener(signal, "abort", onAbort, false);
     };
     __sEos(stream, undefined, detach);
   }

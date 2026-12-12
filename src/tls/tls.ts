@@ -754,6 +754,7 @@ class TLSSocket extends Socket {
     super({
       allowHalfOpen: opts.allowHalfOpen === true || (socket !== undefined && socket !== null && socket.allowHalfOpen === true),
       highWaterMark: opts.highWaterMark,
+      signal: opts.signal,
     });
     // Only a stream can carry the records: an `EventEmitter` (or any other
     // non-stream) is refused, as Node's `tls_wrap.wrap` refuses it.
@@ -1357,6 +1358,7 @@ function __tlsOnEnd(self: any): void {
 
 function __tlsResetError(self: any): any {
   const opts: any = self._tlsOptions;
+  if (self._tlsState.isServer === true) return new __TlsConnResetError("socket hang up");
   const err: any = new __TlsConnResetError(
     "Client network socket disconnected before secure TLS connection was established",
   );

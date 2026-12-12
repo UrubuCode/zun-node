@@ -2179,6 +2179,8 @@ function __netArmTimeout(self: any): void {
   state.timer = setTimeout(function (): void {
     __netOnTimeout(self);
   }, value);
+  // `setUnrefTimeout`: an idle timer never keeps the program alive.
+  state.timer.unref();
 }
 
 function __netClearTimeout(self: any): void {

@@ -929,6 +929,71 @@ class __CpWritable extends Writable {
   }
 }
 
+// `process.stdin` (`getStdin` in `lib/internal/bootstrap/switches/is_main_thread.js`):
+// descriptor 0 as a stream. Reading starts with the first `_read`, not here, and
+// `pause()` withdraws the interest, so a program that merely mentions
+// `process.stdin`, or pauses it, is not kept alive by it.
+class __CpOwnStdin extends __CpReadable {
+  fd: any = 0;
+  isTTY: any = undefined;
+  isRaw: any = false;
+  // Node's is a `net.Socket` whose writable side is off.
+  writable: any = false;
+  _unreffed: any = false;
+
+  constructor(isTTY: boolean) {
+    super();
+    if (isTTY) this.isTTY = true;
+    const self: any = this;
+    __sSetOptFn(self, "read", function (): void {
+      const pipe: any = self._pipe;
+      if (Number(pipe.id) === 0 && pipe.eof !== true && pipe.started !== true) {
+        pipe.started = true;
+        pipe.id = Number(String(__cpNative.cpStdin()).slice(1));
+        __ioRegister(Number(pipe.id), {
+          readable(): void {
+            __cpPipeReadable(self);
+          },
+          writable(): void {},
+          failed(): void {
+            __cpPipeReadable(self);
+          },
+        });
+      }
+      __cpPipeWant(self, true);
+      if (self._unreffed === true) self.unref();
+    });
+    this.on("pause", function (): void {
+      __cpPipeWant(self, false);
+    });
+  }
+
+  ref(): any {
+    this._unreffed = false;
+    const id: number = Number(this._pipe.id);
+    if (id !== 0 && this._pipe.wanted === true) __ioRef(id);
+    return this;
+  }
+
+  unref(): any {
+    this._unreffed = true;
+    const id: number = Number(this._pipe.id);
+    if (id !== 0) __ioUnref(id);
+    return this;
+  }
+
+  setRawMode(mode?: any): any {
+    this.isRaw = !!mode;
+    return this;
+  }
+}
+
+if (__ioAvailable()) {
+  __processStdinSlot.make = function (isTTY: any): any {
+    return new __CpOwnStdin(isTTY === true);
+  };
+}
+
 // Declare or withdraw read interest on a child's pipe. A pipe is ref'd in the
 // loop only while someone is reading it: a stdout nobody consumes must not keep
 // the program alive (Node's pipe handle is not active until `readStart`).

@@ -407,9 +407,18 @@ function __timerArm(timer: any): void {
 }
 
 function __timerArmImmediate(immediate: any): void {
-  immediate._handle = Number(
-    __timerCore.setTimeoutArgs(__timerFireImmediate, 0, [Number(immediate._id)]),
-  );
+  // The engine runs an immediate without the one-millisecond floor a timer has,
+  // but forwards no arguments to it: the ids wait in a queue of their own, in
+  // the order the engine will run them.
+  __timerImmediates.push(immediate);
+  immediate._handle = Number(__timerCore.setImmediate(__timerRunImmediate));
+}
+
+const __timerImmediates: any[] = [];
+
+function __timerRunImmediate(): void {
+  const immediate: any = __timerImmediates.shift();
+  if (immediate !== undefined) __timerFireImmediate(immediate._id);
 }
 
 // Cancel the engine timer without touching Node-visible state.
@@ -861,6 +870,10 @@ function __timerClearImmediate(immediate: any): void {
   if (callback === undefined || callback === null || callback === false) return;
   if (immediate._destroyed) return;
   immediate._destroyed = true;
+  if (Number(immediate._handle) >= 0) {
+    const index: number = __timerImmediates.indexOf(immediate);
+    if (index >= 0) __timerImmediates.splice(index, 1);
+  }
   __timerDisarm(immediate);
   __timerDelist(immediate);
   immediate._refed = false;

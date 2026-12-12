@@ -2100,8 +2100,8 @@ class Worker extends EventEmitter {
     const link: any = this.__wtLinkRef;
     const self: any = this;
     if (link === null || link === undefined || link.exited === true) {
-      const done: any = link === null || link === undefined ? undefined : link.exitCode;
-      return Promise.resolve(done);
+      // Node has no handle to ask for an exit code any more.
+      return Promise.resolve();
     }
     const promise: any = new Promise((resolve: any): void => {
       self.once("exit", (exitCode: any): void => {

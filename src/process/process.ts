@@ -199,6 +199,10 @@ class ProcessSystemError extends NodeError {
   constructor(code: string, message: string) {
     super(code, message);
   }
+  // A plain `Error` in Node: only its stack spells the code.
+  toString(): string {
+    return this.name + ": " + this.message;
+  }
 }
 
 // Node's `errnoException`, whose message is `"<syscall> <code>"` and no more.
@@ -1847,10 +1851,21 @@ const __processStderr: any = {
   },
 };
 
-// `process.stdin`. `host.stdinLine()` is the one input primitive the runtime
-// exposes, so `read()` answers a line at a time and the event interface is
-// inert rather than fabricated — which is the honest shape until `node:stream`
-// lands.
+// `process.stdin` without an extension. `host.stdinLine()` is the one input
+// primitive the runtime exposes, so `read()` answers a line at a time and the
+// event interface is inert. A bundle that names `process.stdin` and runs with
+// the extension gets a real stream instead: `src/child_process/child_process.ts`
+// installs its constructor in `make`, and the first read of the property calls
+// it.
+const __processStdinSlot: any = { make: null, stream: null };
+
+function __processGetStdin(): any {
+  if (__processStdinSlot.stream !== null) return __processStdinSlot.stream;
+  const make: any = __processStdinSlot.make;
+  __processStdinSlot.stream = make === null ? __processStdin : __evCall(make, [__processStdin.isTTY]);
+  return __processStdinSlot.stream;
+}
+
 const __processStdin: any = {
   fd: 0,
   writable: false,
@@ -2198,7 +2213,12 @@ const process: any = {
 
   stdout: __processStdout,
   stderr: __processStderr,
-  stdin: __processStdin,
+  get stdin(): any {
+    return __processGetStdin();
+  },
+  set stdin(value: any) {
+    __processStdinSlot.stream = value;
+  },
 };
 
 // Node's `process` is an instance of a `process` class derived from
@@ -2418,7 +2438,7 @@ function __processInstallNative(ops: any): void {
 
   // `isTTY` is a plain property in Node and the answer cannot change, so it is
   // read once per descriptor rather than on every access.
-  process.stdin.isTTY = __processIsTty(0);
+  __processStdin.isTTY = __processIsTty(0);
   process.stdout.isTTY = __processIsTty(1);
   process.stderr.isTTY = __processIsTty(2);
 
@@ -2428,7 +2448,7 @@ function __processInstallNative(ops: any): void {
 }
 
 // NO-EXT: the TTY flags still have to exist, and the host surface has one flag.
-process.stdin.isTTY = __processIsTty(0);
+__processStdin.isTTY = __processIsTty(0);
 process.stdout.isTTY = __processIsTty(1);
 process.stderr.isTTY = __processIsTty(2);
 

@@ -268,7 +268,14 @@ import { timers as __harnessTimers } from "zun:core";
 // `setTimeout` callback — an `any`-typed binding holding a function is rejected
 // with "`setTimeout` expects a function callback", so the loop state lives in a
 // module-level object instead of being captured.
-const __harnessLoop: any = { idle: 0, rounds: 0, deadline: 0 };
+//
+// `lastBeforeExit` is set when a `'beforeExit'` listener left nothing but ticks
+// behind: they are drained, and the run then ends without a second event.
+const __harnessLoop: any = { idle: 0, rounds: 0, deadline: 0, lastBeforeExit: false };
+
+// Read once: a test may replace `globalThis.process`
+// (test-timers-process-tampering.js), and the loop must outlive it.
+const __harnessProcess: any = process;
 
 function __zunHarnessStep(): void {
   // Drive the shared I/O loop one turn.
@@ -294,7 +301,7 @@ function __zunHarnessStep(): void {
     // callback) the exception is that listener's, as in Node, and the loop
     // carries on: an `'response'` callback that throws must reach it.
     if (
-      Number(process.listenerCount("uncaughtException")) > 0 ||
+      Number(__harnessProcess.listenerCount("uncaughtException")) > 0 ||
       (__processUncaught.callback !== undefined && __processUncaught.callback !== null)
     ) {
       __processReportUncaught(error);
@@ -302,7 +309,7 @@ function __zunHarnessStep(): void {
       const name: any = error === null || error === undefined ? "Error" : error.name;
       const message: any = error === null || error === undefined ? "" : error.message;
       host.stderrWrite("Uncaught " + String(name) + ": " + String(message) + "\n");
-      process.exitCode = 1;
+      __harnessProcess.exitCode = 1;
     }
   }
 
@@ -324,6 +331,7 @@ function __zunHarnessStep(): void {
   }
   if (__processPendingTicks() > 0 || __timerPendingRefs() > 0 || io > 0) {
     __harnessLoop.idle = 0;
+    if (__timerPendingRefs() > 0 || io > 0) __harnessLoop.lastBeforeExit = false;
   } else {
     __harnessLoop.idle = Number(__harnessLoop.idle) + 1;
   }
@@ -335,13 +343,19 @@ function __zunHarnessStep(): void {
     Number(__harnessLoop.rounds) >= __MAX_ROUNDS ||
     expired
   ) {
-    if (
-      Number(__harnessLoop.rounds) < __MAX_ROUNDS &&
-      __zunHarnessBeforeExit()
-    ) {
-      __harnessLoop.idle = 0;
-      __zunHarnessArm();
-      return;
+    if (Number(__harnessLoop.rounds) < __MAX_ROUNDS) {
+      let more: boolean = false;
+      try {
+        more = __zunHarnessBeforeExit();
+      } catch (error: any) {
+        // A throwing `'beforeExit'` listener is an uncaught exception.
+        __processReportUncaught(error);
+      }
+      if (more) {
+        __harnessLoop.idle = 0;
+        __zunHarnessArm();
+        return;
+      }
     }
     __zunHarnessExit();
     return;
@@ -356,16 +370,27 @@ function __zunHarnessStep(): void {
 // `test-timers-unrefed-in-beforeexit.js` checks. The round budget is the guard
 // against a listener that schedules forever, the same one Node lacks.
 function __zunHarnessBeforeExit(): boolean {
-  if (Number(process.listenerCount("beforeExit")) === 0) return false;
-  const code: any = process.exitCode;
-  process.emit("beforeExit", code === undefined || code === null ? 0 : Number(code));
-  return __processPendingTicks() > 0 || __timerPendingRefs() > 0 || __ioPendingRefs() > 0;
+  // `nextTick` work does not keep the loop alive, but it does run before the
+  // loop is looked at again.
+  const drained: boolean = __harnessLoop.lastBeforeExit === true;
+  __harnessLoop.lastBeforeExit = false;
+  if (drained || Number(__harnessProcess.listenerCount("beforeExit")) === 0) return false;
+  const code: any = __harnessProcess.exitCode;
+  __harnessProcess.emit("beforeExit", code === undefined || code === null ? 0 : Number(code));
+  if (__timerPendingRefs() > 0 || __ioPendingRefs() > 0) return true;
+  if (__processPendingTicks() === 0) return false;
+  __harnessLoop.lastBeforeExit = true;
+  return true;
 }
 
+// The longest a turn waits for a timer. The engine really sleeps until a timer
+// is due, and a tick or a promise callback that runs after the turn was armed
+// may register a handle, which must not sit unpolled for the rest of a long
+// delay.
+const __MAX_TURN_DELAY: number = 10;
+
 // One settle turn, armed for whenever the next Node timer is due (1ms when none
-// is). The VM fast-forwards its virtual clock to the earliest due time between
-// macrotasks, so this is what keeps a long delay from costing a turn per
-// millisecond.
+// is).
 function __zunHarnessArm(): void {
   const next: number = __timerNextDelay();
   // While a handle is registered the turn is armed one millisecond out whatever
@@ -375,6 +400,12 @@ function __zunHarnessArm(): void {
   // `ioPoll`, keeps the two in step. See `src/io/io.ts`.
   if (__ioPending() > 0) {
     __harnessTimers.setTimeout(__zunHarnessStep, 1);
+    return;
+  }
+  if (next > __MAX_TURN_DELAY) {
+    // Waiting for a timer is not a round of the settle budget.
+    __harnessLoop.rounds = Number(__harnessLoop.rounds) - 1;
+    __harnessTimers.setTimeout(__zunHarnessStep, __MAX_TURN_DELAY);
     return;
   }
   __harnessTimers.setTimeout(__zunHarnessStep, next > 1 ? next : 1);
@@ -394,7 +425,7 @@ function __zunHarnessExit(): void {
   // The same for the I/O loop: a listening server is work Node would have
   // abandoned here, and the pump would otherwise keep re-arming.
   __ioShutdown();
-  const code: any = process.exitCode;
+  const code: any = __harnessProcess.exitCode;
   if (code !== undefined && code !== null && Number(code) !== 0) {
     host.exitProcess(Number(code));
   }

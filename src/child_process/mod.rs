@@ -108,6 +108,7 @@ pub(crate) const DESCRIPTORS: &[Descriptor] = &[
     // The asynchronous half (`asyncp.rs`): a child that runs while the program
     // does, observed through the shared I/O loop.
     Descriptor { key: b"cpSpawn\0", params: &[Str], ret: Str, invoke: asyncp::spawn_async },
+    Descriptor { key: b"cpStdin\0", params: &[], ret: Str, invoke: asyncp::own_stdin },
     Descriptor { key: b"cpRead\0", params: &[I64, I64], ret: Str, invoke: asyncp::read },
     Descriptor { key: b"cpWrite\0", params: &[I64, Str], ret: Str, invoke: asyncp::write },
     Descriptor { key: b"cpCloseStdin\0", params: &[I64], ret: Str, invoke: asyncp::close_stdin },

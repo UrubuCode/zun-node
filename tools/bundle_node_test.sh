@@ -1050,7 +1050,11 @@ pending_n > 0 {
   if (r != "") print r; else print $0;
 }
 END { flush_pending(); }
+#
+# A `.../promises` module never qualifies: its `setTimeout` shares the name of
+# another function, the callback one.
 function selfexported(name, obj) {
+  if (obj ~ /_promises$/) return 0;
   return obj ~ /^__node_[A-Za-z0-9_]*$/ && index(selfx, " " name " ") > 0;
 }
 # `const spawn = __node_child_process.spawn;` for a self-exported `spawn`.
@@ -1275,6 +1279,21 @@ $required
     FILES="$FILES$required
 "
   done
+fi
+
+# `process.stdin` is a stream over the I/O loop that `child_process.ts` builds
+# (its pipes are the same machinery), so a script that names it carries it.
+if [ -n "${ZUN_NODE_EXT:-}" ]; then
+  case "$SRC_TEXT" in *process.stdin*|*openStdin*)
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts src/child_process/child_process.ts; do
+      case "
+$FILES" in *"
+$required
+"*) continue;; esac
+      FILES="$FILES$required
+"
+    done;;
+  esac
 fi
 
 # `fixtures.readSync` (tools/harness/common.ts) reads through `node:fs`, which

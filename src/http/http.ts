@@ -3337,6 +3337,8 @@ function __httpClientInit(self: any, input: any, opts: any, cb: any): void {
 
   // Hosts are handed to the pool without the request `path`.
   const connOpts: any = __httpMerge(options, null);
+  // The signal is the request's; the socket goes with it.
+  delete connOpts.signal;
   if (options.socketPath !== undefined) {
     // Unix domain sockets are not supported by node:net here.
   }
