@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-url*|test-whatwg-url-*.js`. Ge
 <!-- node-url:start -->
 ### Node.js v25 `url` compatibility
 
-`█████████████████████░░░` **90.9%** — 40 / 44 Node `test-url*|test-whatwg-url-*` tests passing
+`██████████████████████░░` **93.1%** — 41 / 44 Node `test-url*|test-whatwg-url-*` tests passing
 <!-- node-url:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -23,7 +23,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-url-parse-format.js` | ✅ pass | |
 | `test-url-parse-invalid-input.js` | ✅ pass | |
 | `test-url-parse-query.js` | ✅ pass | |
-| `test-url-pathtofileurl.js` | ❌ type error | bundles/test-url-pathtofileurl.ts:23642:38: error: [SEM0001] spread arguments are not lowered yet |
+| `test-url-pathtofileurl.js` | ✅ pass | |
 | `test-url-relative.js` | ✅ pass | |
 | `test-url-revokeobjecturl.js` | ✅ pass | |
 | `test-url-urltooptions.js` | ✅ pass | |

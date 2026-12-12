@@ -13,7 +13,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-zlib.js` | ❌ runtime | zun: runtime error: unhandled exception: __FsUvError: ENOENT: no such file or directory, open 'test/fixtures/0 |
+| `test-zlib.js` | ❌ parse | Mismatched function call: expected warning DeprecationWarning was never emitted |
 | `test-zlib-brotli-16GB.js` | ❌ timeout |  |
 | `test-zlib-brotli-flush.js` | ✅ pass | |
 | `test-zlib-brotli-from-brotli.js` | ✅ pass | |
@@ -28,7 +28,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-zlib-crc32.js` | ✅ pass | |
 | `test-zlib-create-raw.js` | ✅ pass | |
 | `test-zlib-deflate-constructors.js` | ✅ pass | |
-| `test-zlib-deflate-raw-inherits.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read private member #_writableState from an object  |
+| `test-zlib-deflate-raw-inherits.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: call is not a function |
 | `test-zlib-destroy-pipe.js` | ❌ parse | Mismatched function call: <anonymous> called 3 times, expected exactly 1 |
 | `test-zlib-destroy.js` | ✅ pass | |
 | `test-zlib-dictionary-fail.js` | ✅ pass | |
@@ -36,9 +36,9 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-zlib-empty-buffer.js` | ✅ pass | |
 | `test-zlib-failed-init.js` | ✅ pass | |
 | `test-zlib-flush-drain-longblock.js` | ✅ pass | |
-| `test-zlib-flush-drain.js` | ✅ pass | |
+| `test-zlib-flush-drain.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-zlib-flush-flags.js` | ✅ pass | |
-| `test-zlib-flush-write-sync-interleaved.js` | ✅ pass | |
+| `test-zlib-flush-write-sync-interleaved.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-zlib-flush.js` | ✅ pass | |
 | `test-zlib-from-concatenated-gzip.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-zlib-from-gzip-with-trailing-garbage.js` | ✅ pass | |
@@ -46,15 +46,15 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-zlib-from-string.js` | ✅ pass | |
 | `test-zlib-invalid-arg-value-brotli-compress.js` | ✅ pass | |
 | `test-zlib-invalid-input-memory.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-zlib-invalid-input-memory.js: |
-| `test-zlib-invalid-input.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: on is not a function |
+| `test-zlib-invalid-input.js` | ✅ pass | |
 | `test-zlib-kmaxlength-rangeerror.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (RangeError). |
 | `test-zlib-maxOutputLength.js` | ✅ pass | |
 | `test-zlib-no-stream.js` | ✅ pass | |
 | `test-zlib-not-string-or-buffer.js` | ✅ pass | |
 | `test-zlib-object-write.js` | ✅ pass | |
-| `test-zlib-params.js` | ❌ timeout |  |
+| `test-zlib-params.js` | ✅ pass | |
 | `test-zlib-premature-end.js` | ✅ pass | |
-| `test-zlib-random-byte-pipes.js` | ❌ type error | bundles/test-zlib-random-byte-pipes.ts:36655:10: error: [SEM0001] no field or setter '_process' on this type |
+| `test-zlib-random-byte-pipes.js` | ❌ type error | bundles/test-zlib-random-byte-pipes.ts:36756:10: error: [SEM0001] no field or setter '_process' on this type |
 | `test-zlib-reset-before-write.js` | ✅ pass | |
 | `test-zlib-sync-no-event.js` | ✅ pass | |
 | `test-zlib-truncated.js` | ✅ pass | |

@@ -17,4 +17,4 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-tty-stdin-end.js` | ✅ pass | |
 | `test-tty-stdin-pipe.js` | ✅ pass | |
 | `test-ttywrap-invalid-fd.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
-| `test-ttywrap-stack.js` | ❌ runtime | thread '<unknown>' (1735240) has overflowed its stack |
+| `test-ttywrap-stack.js` | ❌ runtime | thread '<unknown>' (78147) has overflowed its stack |

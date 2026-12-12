@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-child-process*.js`. Generated 
 <!-- node-child_process:start -->
 ### Node.js v25 `child_process` compatibility
 
-`█████████████████░░░░░░░` **74.3%** — 81 / 109 Node `test-child-process*` tests passing
+`█████████████████░░░░░░░` **71.5%** — 78 / 109 Node `test-child-process*` tests passing
 <!-- node-child_process:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -52,14 +52,14 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-fork-args.js` | ✅ pass | |
 | `test-child-process-fork-close.js` | ✅ pass | |
 | `test-child-process-fork-closed-channel-segfault.js` | ✅ pass | |
-| `test-child-process-fork-detached.js` | ✅ pass | |
-| `test-child-process-fork-dgram.js` | ✅ pass | |
+| `test-child-process-fork-detached.js` | ❌ assertion | AssertionError [notStrictEqual]: Expected "actual" to be strictly unequal to: -1 |
+| `test-child-process-fork-dgram.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'once') |
 | `test-child-process-fork-exec-argv.js` | ✅ pass | |
 | `test-child-process-fork-exec-path.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-child-process-fork-exec-path.js: |
 | `test-child-process-fork-getconnections.js` | ❌ assertion | AssertionError [==]: undefined == true |
 | `test-child-process-fork-net-server.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'on') |
 | `test-child-process-fork-net-socket.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'end') |
-| `test-child-process-fork-net.js` | ❌ parse | ReferenceError: closeEmitted is not defined |
+| `test-child-process-fork-net.js` | ❌ parse | Mismatched function call: <anonymous> called 5 times, expected exactly 4 |
 | `test-child-process-fork-no-shell.js` | ✅ pass | |
 | `test-child-process-fork-ref.js` | ✅ pass | |
 | `test-child-process-fork-ref2.js` | ✅ pass | |
@@ -83,7 +83,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-reject-null-bytes.js` | ✅ pass | |
 | `test-child-process-send-after-close.js` | ✅ pass | |
 | `test-child-process-send-cb.js` | ✅ pass | |
-| `test-child-process-send-keep-open.js` | ✅ pass | |
+| `test-child-process-send-keep-open.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'write') |
 | `test-child-process-send-returns-boolean.js` | ❌ runtime | TypeError [ERR_INVALID_HANDLE_TYPE]: This handle type cannot be sent |
 | `test-child-process-send-type-error.js` | ✅ pass | |
 | `test-child-process-send-utf8.js` | ❌ timeout |  |
@@ -110,7 +110,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-spawnsync.js` | ✅ pass | |
 | `test-child-process-stdin-ipc.js` | ✅ pass | |
 | `test-child-process-stdin.js` | ✅ pass | |
-| `test-child-process-stdio-big-write-end.js` | ❌ parse | Error: write EPIPE |
+| `test-child-process-stdio-big-write-end.js` | ❌ timeout |  |
 | `test-child-process-stdio-inherit.js` | ✅ pass | |
 | `test-child-process-stdio-merge-stdouts-into-cat.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[1]' is not supported by th |
 | `test-child-process-stdio-overlapped.js` | ✅ pass | |

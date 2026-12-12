@@ -185,7 +185,7 @@ passes. The percentages below are that measurement — they climb as the library
 grows.
 
 The percentages below were last regenerated on **Linux**, all modules in one run,
-with the engine at `773b0dcf`: **1706 of 2504** files pass, against 1253 for the
+with the engine at `2c39cb76`: **2034 of 2769** files pass, against 1253 for the
 previous `main` on the same machines and engine. The prose under each module may
 quote older measurements; the blocks with the bars are the current ones.
 
@@ -211,7 +211,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-fs:start -->
 ### Node.js v25 `fs` compatibility
 
-`█████████████████░░░░░░░` **72.6%** — 165 / 227 Node `test-fs-*` tests passing
+`███████████████████░░░░░` **79.7%** — 181 / 227 Node `test-fs-*` tests passing
 <!-- node-fs:end -->
 
 > `fs` is implemented as **TS over natives**, the `os` kind: `src/fs/*.rs` holds
@@ -240,7 +240,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-util:start -->
 ### Node.js v25 `util` compatibility
 
-`██████████░░░░░░░░░░░░░░` **42.3%** — 11 / 26 Node `test-util*` tests passing
+`███████████░░░░░░░░░░░░░` **46.1%** — 12 / 26 Node `test-util*` tests passing
 <!-- node-util:end -->
 
 > `util` is implemented end to end — `inspect` with every option Node documents
@@ -274,7 +274,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-assert:start -->
 ### Node.js v25 `assert` compatibility
 
-`████████░░░░░░░░░░░░░░░░` **35.7%** — 5 / 14 Node `test-assert*` tests passing
+`██████████░░░░░░░░░░░░░░` **42.8%** — 6 / 14 Node `test-assert*` tests passing
 <!-- node-assert:end -->
 
 > `assert` is the module every other corpus runs *through* — each
@@ -327,7 +327,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-events:start -->
 ### Node.js v25 `events` compatibility
 
-`█████████████░░░░░░░░░░░` **57.1%** — 20 / 35 Node `test-event-emitter-*|test-events-*` tests passing
+`███████████████░░░░░░░░░` **62.8%** — 22 / 35 Node `test-event-emitter-*|test-events-*` tests passing
 <!-- node-events:end -->
 
 > `events` is implemented end to end — the whole `EventEmitter` surface, every
@@ -421,7 +421,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-buffer:start -->
 ### Node.js v25 `buffer` compatibility
 
-`███████████░░░░░░░░░░░░░` **48.4%** — 31 / 64 Node `test-buffer*` tests passing
+`████████████░░░░░░░░░░░░` **53.1%** — 34 / 64 Node `test-buffer*` tests passing
 <!-- node-buffer:end -->
 
 > `buffer` is the first module whose central object is **the engine's**, not
@@ -462,7 +462,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-string_decoder:start -->
 ### Node.js v25 `string_decoder` compatibility
 
-`████████░░░░░░░░░░░░░░░░` **33.3%** — 1 / 3 Node `test-string-decoder*` tests passing
+`████████████████░░░░░░░░` **66.6%** — 2 / 3 Node `test-string-decoder*` tests passing
 <!-- node-string_decoder:end -->
 
 > `StringDecoder` is implemented end to end over the global `Buffer` —
@@ -493,7 +493,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-querystring:start -->
 ### Node.js v25 `querystring` compatibility
 
-`████████████░░░░░░░░░░░░` **50.0%** — 2 / 4 Node `test-querystring*` tests passing
+`██████████████████░░░░░░` **75.0%** — 3 / 4 Node `test-querystring*` tests passing
 <!-- node-querystring:end -->
 
 > `querystring` is implemented end to end — `parse`/`decode`, `stringify`/`encode`,
@@ -545,7 +545,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-url:start -->
 ### Node.js v25 `url` compatibility
 
-`█████████████████████░░░` **90.9%** — 40 / 44 Node `test-url*|test-whatwg-url-*` tests passing
+`██████████████████████░░` **93.1%** — 41 / 44 Node `test-url*|test-whatwg-url-*` tests passing
 <!-- node-url:end -->
 
 > `url` is implemented end to end, on both of its halves. `src/url/url.ts` is
@@ -604,7 +604,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-timers:start -->
 ### Node.js v25 `timers` compatibility
 
-`██████████████████████░░` **94.8%** — 55 / 58 Node `test-timers*` tests passing
+`████████████████████████` **100.0%** — 58 / 58 Node `test-timers*` tests passing
 <!-- node-timers:end -->
 
 > `timers` is the first module whose *substance* was already in the engine: the
@@ -647,7 +647,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-process:start -->
 ### Node.js v25 `process` compatibility
 
-`█████████████░░░░░░░░░░░` **57.2%** — 55 / 96 Node `test-process-*` tests passing
+`██████████████░░░░░░░░░░` **58.3%** — 56 / 96 Node `test-process-*` tests passing
 <!-- node-process:end -->
 
 > `process` is the module every other bundle in this library stands on, and the
@@ -667,7 +667,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-child_process:start -->
 ### Node.js v25 `child_process` compatibility
 
-`█████████████████░░░░░░░` **74.3%** — 81 / 109 Node `test-child-process*` tests passing
+`█████████████████░░░░░░░` **71.5%** — 78 / 109 Node `test-child-process*` tests passing
 <!-- node-child_process:end -->
 
 > `child_process` is **TS over natives** (the `os` kind), **both halves**, the
@@ -706,7 +706,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-stream:start -->
 ### Node.js v25 `stream` compatibility
 
-`██████████████████░░░░░░` **76.4%** — 156 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
+`███████████████████░░░░░` **80.8%** — 165 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
 <!-- node-stream:end -->
 
 > `stream` is the largest module here by a wide margin — 204 Node files against
@@ -841,7 +841,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`█████████████░░░░░░░░░░░` **55.1%** — 27 / 49 Node `test-diagnostics-channel*` tests passing
+`██████████████████░░░░░░` **77.5%** — 38 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 <!-- node-console:start -->
@@ -853,7 +853,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-perf_hooks:start -->
 ### Node.js v25 `perf_hooks` compatibility
 
-`█████████████░░░░░░░░░░░` **55.0%** — 11 / 20 Node `test-perf-hooks-*|test-performance*` tests passing
+`████████████████░░░░░░░░` **70.0%** — 14 / 20 Node `test-perf-hooks-*|test-performance*` tests passing
 <!-- node-perf_hooks:end -->
 
 > The whole surface is implemented — `performance` (`now`, `timeOrigin`,
@@ -918,7 +918,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-crypto:start -->
 ### Node.js v25 `crypto` compatibility
 
-`███████████████████░░░░░` **82.6%** — 95 / 115 Node `test-crypto*` tests passing
+`████████████████████░░░░` **86.0%** — 99 / 115 Node `test-crypto*` tests passing
 <!-- node-crypto:end -->
 
 > `crypto` covers the symmetric half of Node's module end to end: `createHash`
@@ -962,13 +962,13 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-readline:start -->
 ### Node.js v25 `readline` compatibility
 
-`█████████████████░░░░░░░` **72.7%** — 16 / 22 Node `test-readline*` tests passing
+`██████████████████░░░░░░` **77.2%** — 17 / 22 Node `test-readline*` tests passing
 <!-- node-readline:end -->
 
 <!-- node-v8:start -->
 ### Node.js v25 `v8` compatibility
 
-`███████████░░░░░░░░░░░░░` **47.6%** — 10 / 21 Node `test-v8-*` tests passing
+`████████████░░░░░░░░░░░░` **52.3%** — 11 / 21 Node `test-v8-*` tests passing
 <!-- node-v8:end -->
 
 > `node:v8` is a window onto a V8 isolate, and Zun is not V8: the wire format
@@ -999,7 +999,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-dns:start -->
 ### Node.js v25 `dns` compatibility
 
-`██████████████████████░░` **92.5%** — 25 / 27 Node `test-dns*` tests passing
+`███████████████████████░` **96.2%** — 26 / 27 Node `test-dns*` tests passing
 <!-- node-dns:end -->
 
 > `dns` is the sixth module written as Zun TypeScript over Rust natives, and the
@@ -1046,7 +1046,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-domain:start -->
 ### Node.js v25 `domain` compatibility
 
-`█████████████████░░░░░░░` **72.0%** — 36 / 50 Node `test-domain-*` tests passing
+`█████████████████░░░░░░░` **74.0%** — 37 / 50 Node `test-domain-*` tests passing
 <!-- node-domain:end -->
 
 > `node:domain` is deprecated but fully specified, and it is the one module in
@@ -1102,7 +1102,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-net:start -->
 ### Node.js v25 `net` compatibility
 
-`███████████████████░░░░░` **81.8%** — 122 / 149 Node `test-net-*` tests passing
+`████████████████████░░░░` **84.5%** — 126 / 149 Node `test-net-*` tests passing
 <!-- node-net:end -->
 
 > `net` is **TS over natives, and the first module here whose natives are not
@@ -1148,7 +1148,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-vm:start -->
 ### Node.js v25 `vm` compatibility
 
-`█████████░░░░░░░░░░░░░░░` **41.3%** — 38 / 92 Node `test-vm-*` tests passing
+`███████████░░░░░░░░░░░░░` **48.9%** — 45 / 92 Node `test-vm-*` tests passing
 <!-- node-vm:end -->
 
 > `vm` is the one module whose job *is* run-time compilation, so the first
@@ -1208,7 +1208,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-module:start -->
 ### Node.js v25 `module` compatibility
 
-`███████████████░░░░░░░░░` **64.8%** — 35 / 54 Node `test-module-*|test-require-*` tests passing
+`████████████████░░░░░░░░` **68.5%** — 37 / 54 Node `test-module-*|test-require-*` tests passing
 <!-- node-module:end -->
 
 > `module` is the one module in this library that cannot reach 100%, and the
@@ -1257,7 +1257,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-worker_threads:start -->
 ### Node.js v25 `worker_threads` compatibility
 
-`███████████░░░░░░░░░░░░░` **48.2%** — 68 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
+`███████████░░░░░░░░░░░░░` **48.9%** — 69 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
 <!-- node-worker_threads:end -->
 
 > `node:worker_threads` is two things wearing one name, and the split decides
@@ -1318,7 +1318,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-dgram:start -->
 ### Node.js v25 `dgram` compatibility
 
-`████████████████████░░░░` **85.5%** — 65 / 76 Node `test-dgram-*` tests passing
+`█████████████████████░░░` **90.7%** — 69 / 76 Node `test-dgram-*` tests passing
 <!-- node-dgram:end -->
 
 > `dgram` is the second consumer of the shared I/O loop and follows the pattern
@@ -1341,7 +1341,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-http:start -->
 ### Node.js v25 `http` compatibility
 
-`█████████████████░░░░░░░` **72.8%** — 276 / 379 Node `test-http-*` tests passing
+`██████████████████░░░░░░` **75.4%** — 286 / 379 Node `test-http-*` tests passing
 <!-- node-http:end -->
 
 > `http` is **Zun TypeScript over `net`**, with no natives of its own:
@@ -1368,7 +1368,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-test_runner:start -->
 ### Node.js v25 `test_runner` compatibility
 
-`█████████████░░░░░░░░░░░` **54.7%** — 23 / 42 Node `test-runner-*` tests passing
+`██████████████░░░░░░░░░░` **61.9%** — 26 / 42 Node `test-runner-*` tests passing
 <!-- node-test_runner:end -->
 
 > `node:test` is library code in [`src/test/`](src/test/) (it used to be a
@@ -1390,7 +1390,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-tls:start -->
 ### Node.js v25 `tls` compatibility
 
-`████████████░░░░░░░░░░░░` **51.6%** — 108 / 209 Node `test-tls-*` tests passing
+`█████████████░░░░░░░░░░░` **55.0%** — 115 / 209 Node `test-tls-*` tests passing
 <!-- node-tls:end -->
 
 > `tls` is **Zun TypeScript over `net` and a rustls engine**: the session is a
@@ -1404,9 +1404,15 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-https:start -->
 ### Node.js v25 `https` compatibility
 
-`█████████████████░░░░░░░` **70.9%** — 44 / 62 Node `test-https-*` tests passing
+`█████████████████░░░░░░░` **74.1%** — 46 / 62 Node `test-https-*` tests passing
 <!-- node-https:end -->
 
 > `https` is `http` over `tls` ([`src/https/https.ts`](src/https/https.ts)),
 > with no natives of its own. Details: [`test/https/README.md`](test/https/README.md).
 
+
+<!-- node-http2:start -->
+### Node.js v25 `http2` compatibility
+
+`████████████████████░░░░` **86.7%** — 230 / 265 Node `test-http2-*` tests passing
+<!-- node-http2:end -->

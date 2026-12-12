@@ -1022,6 +1022,8 @@ function __tlsCopyAddresses(self: any): void {
 // A `net.Socket` that nobody has told to connect yet. `tls.connect({ socket })`
 // takes one, and the handshake waits for its `connect()`.
 function __tlsRawIdle(raw: any): boolean {
+  // TLS inside TLS: the handle is the innermost socket's.
+  if (raw._tlsState !== undefined && raw._tlsState !== null) return __tlsRawIdle(raw._tlsState.raw);
   const state: any = raw._sockState;
   return state !== undefined && state !== null && Number(state.handle) === 0 &&
     raw.connecting !== true && raw.destroyed !== true && raw.writable === true;
@@ -1490,7 +1492,8 @@ function __tlsDestroyHook(self: any, err: any, cb: any): void {
     // alert or `close_notify` included), even when the TLS socket is
     // destroyed with an error: OpenSSL's peer sees an orderly close, while an
     // abortive one surfaces as ECONNRESET/ECONNABORTED on the other end.
-    if (typeof raw.destroySoon === "function") raw.destroySoon();
+    // One that never connected has nothing to flush.
+    if (typeof raw.destroySoon === "function" && raw.connecting !== true) raw.destroySoon();
     else raw.destroy();
   }
   __netInvoke(cb, [err === undefined ? null : err]);

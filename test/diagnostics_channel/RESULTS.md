@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-diagnostics-channel*.js`. Gene
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`█████████████░░░░░░░░░░░` **55.1%** — 27 / 49 Node `test-diagnostics-channel*` tests passing
+`██████████████████░░░░░░` **77.5%** — 38 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -19,19 +19,19 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-has-subscribers.js` | ✅ pass | |
 | `test-diagnostics-channel-http-server-start.js` | ✅ pass | |
 | `test-diagnostics-channel-http.js` | ✅ pass | |
-| `test-diagnostics-channel-http2-client-stream-close-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-close-error.js: |
-| `test-diagnostics-channel-http2-client-stream-close.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-close.js: |
-| `test-diagnostics-channel-http2-client-stream-created.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-created.js: |
-| `test-diagnostics-channel-http2-client-stream-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-error.js: |
-| `test-diagnostics-channel-http2-client-stream-finish.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-finish.js: |
-| `test-diagnostics-channel-http2-client-stream-start.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-client-stream-start.js: |
-| `test-diagnostics-channel-http2-server-stream-close-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-close-error.js: |
-| `test-diagnostics-channel-http2-server-stream-close.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-close.js: |
-| `test-diagnostics-channel-http2-server-stream-created-start-timing.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-created-start-timing |
-| `test-diagnostics-channel-http2-server-stream-created.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-created.js: |
-| `test-diagnostics-channel-http2-server-stream-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-error.js: |
-| `test-diagnostics-channel-http2-server-stream-finish.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-finish.js: |
-| `test-diagnostics-channel-http2-server-stream-start.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-http2-server-stream-start.js: |
+| `test-diagnostics-channel-http2-client-stream-close-error.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-client-stream-close.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-client-stream-created.js` | ❌ assertion | AssertionError [==]: false == true |
+| `test-diagnostics-channel-http2-client-stream-error.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-client-stream-finish.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-client-stream-start.js` | ❌ assertion | AssertionError [==]: false == true |
+| `test-diagnostics-channel-http2-server-stream-close-error.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-server-stream-close.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-server-stream-created-start-timing.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-server-stream-created.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-server-stream-error.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-server-stream-finish.js` | ✅ pass | |
+| `test-diagnostics-channel-http2-server-stream-start.js` | ✅ pass | |
 | `test-diagnostics-channel-memory-leak.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-memory-leak.js: |
 | `test-diagnostics-channel-module-import-error.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-diagnostics-channel-module-import.js` | ❌ parse | Mismatched function call: function should not have been called |
@@ -49,11 +49,11 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-tracing-channel-callback-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-callback-error.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-callback-run-stores.js` | ✅ pass | |
-| `test-diagnostics-channel-tracing-channel-callback.js` | ❌ type error | bundles/test-diagnostics-channel-tracing-channel-callback.ts:24530:1: error: [SEM0001] type Any has no methods |
+| `test-diagnostics-channel-tracing-channel-callback.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-has-subscribers.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-error.js` | ✅ pass | |
-| `test-diagnostics-channel-tracing-channel-promise-run-stores.js` | ✅ pass | |
+| `test-diagnostics-channel-tracing-channel-promise-run-stores.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-diagnostics-channel-tracing-channel-promise-unhandled.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-diagnostics-channel-tracing-channel-promise.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync-early-exit.js` | ✅ pass | |

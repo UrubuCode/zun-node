@@ -6,14 +6,14 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-stream-*|test-stream2-*|test-s
 <!-- node-stream:start -->
 ### Node.js v25 `stream` compatibility
 
-`██████████████████░░░░░░` **76.4%** — 156 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
+`███████████████████░░░░░` **80.8%** — 165 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
 <!-- node-stream:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-readable-from-iterator-closing.js` | ❌ parse | Mismatched function call: function should not have been called |
+| `test-readable-from-iterator-closing.js` | ❌ runtime | Mismatched function call: function should not have been called |
 | `test-readable-from-web-enqueue-then-close.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The Readable.fromWeb() (no WHATWG stream  |
 | `test-readable-from.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-readable-large-hwm.js` | ✅ pass | |
@@ -50,14 +50,14 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-err-multiple-callback-construction.js` | ✅ pass | |
 | `test-stream-error-once.js` | ✅ pass | |
 | `test-stream-event-names.js` | ✅ pass | |
-| `test-stream-events-prepend.js` | ❌ type error | bundles/test-stream-events-prepend.ts:30475:10: error: [SEM0001] no field or setter 'prependListener' on this  |
-| `test-stream-filter.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-stream-events-prepend.js` | ❌ type error | bundles/test-stream-events-prepend.ts:30576:10: error: [SEM0001] no field or setter 'prependListener' on this  |
+| `test-stream-filter.js` | ✅ pass | |
 | `test-stream-finished.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "iterable" argument must be an instance of  |
 | `test-stream-flatMap.js` | ✅ pass | |
 | `test-stream-forEach.js` | ✅ pass | |
 | `test-stream-inheritance.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-stream-ispaused.js` | ✅ pass | |
-| `test-stream-map.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-stream-map.js` | ✅ pass | |
 | `test-stream-objectmode-undefined.js` | ✅ pass | |
 | `test-stream-once-readable-pipe.js` | ✅ pass | |
 | `test-stream-passthrough-drain.js` | ✅ pass | |
@@ -82,13 +82,13 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-pipe-without-listenerCount.js` | ✅ pass | |
 | `test-stream-pipeline-async-iterator.js` | ✅ pass | |
 | `test-stream-pipeline-duplex.js` | ✅ pass | |
-| `test-stream-pipeline-http2.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-stream-pipeline-http2.js: |
+| `test-stream-pipeline-http2.js` | ❌ timeout |  |
 | `test-stream-pipeline-listeners.js` | ✅ pass | |
-| `test-stream-pipeline-process.js` | ❌ type error | Mismatched function call: mustSucceed received an error: Command failed: echo hello \| "${ESCAPED_0}" "${ESCAP |
+| `test-stream-pipeline-process.js` | ❌ parse | Mismatched function call: mustSucceed received an error: Command failed: echo hello \| "${ESCAPED_0}" "${ESCAP |
 | `test-stream-pipeline-queued-end-in-destroy.js` | ✅ pass | |
 | `test-stream-pipeline-uncaught.js` | ✅ pass | |
 | `test-stream-pipeline-with-empty-string.js` | ✅ pass | |
-| `test-stream-pipeline.js` | ❌ engine panic | thread '<unnamed>' (1594887) panicked at crates/zun_interp/src/value.rs:233:22: |
+| `test-stream-pipeline.js` | ❌ engine panic | thread '<unnamed>' (4082350) panicked at crates/zun_interp/src/value.rs:233:22: |
 | `test-stream-preprocess.js` | ✅ pass | |
 | `test-stream-promises.js` | ✅ pass | |
 | `test-stream-push-order.js` | ✅ pass | |
@@ -129,13 +129,13 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-readable-setEncoding-null.js` | ✅ pass | |
 | `test-stream-readable-strategy-option.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: ByteLengthQueuingStrategy is not defined |
 | `test-stream-readable-to-web-termination.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The Readable.toWeb() (no WHATWG stream gl |
-| `test-stream-readable-unpipe-resume.js` | ❌ timeout |  |
+| `test-stream-readable-unpipe-resume.js` | ✅ pass | |
 | `test-stream-readable-unshift.js` | ✅ pass | |
 | `test-stream-readable-with-unimplemented-_read.js` | ✅ pass | |
 | `test-stream-readableListening-state.js` | ✅ pass | |
 | `test-stream-reduce.js` | ✅ pass | |
 | `test-stream-set-default-hwm.js` | ✅ pass | |
-| `test-stream-toArray.js` | ❌ type error | bundles/test-stream-toArray.ts:30483:7: error: [SEM0001] 'fill' expects 1 to 3 argument(s), found 0 |
+| `test-stream-toArray.js` | ✅ pass | |
 | `test-stream-toWeb-allows-server-response.js` | ❌ parse | Uncaught Error: The Writable.toWeb() (no WHATWG stream globals in this runtime) method is not implemented |
 | `test-stream-transform-callback-twice.js` | ✅ pass | |
 | `test-stream-transform-constructor-set-methods.js` | ✅ pass | |
@@ -165,7 +165,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-writable-end-cb-uncaught.js` | ✅ pass | |
 | `test-stream-writable-end-multiple.js` | ✅ pass | |
 | `test-stream-writable-ended-state.js` | ✅ pass | |
-| `test-stream-writable-final-async.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-stream-writable-final-async.js` | ✅ pass | |
 | `test-stream-writable-final-destroy.js` | ✅ pass | |
 | `test-stream-writable-final-throw.js` | ✅ pass | |
 | `test-stream-writable-finish-destroyed.js` | ✅ pass | |
@@ -179,7 +179,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-writable-writable.js` | ✅ pass | |
 | `test-stream-writable-write-cb-error.js` | ✅ pass | |
 | `test-stream-writable-write-cb-twice.js` | ✅ pass | |
-| `test-stream-writable-write-error.js` | ❌ type error | bundles/test-stream-writable-write-error.ts:30477:35: error: [SEM0001] spread arguments are not lowered yet |
+| `test-stream-writable-write-error.js` | ✅ pass | |
 | `test-stream-writable-write-writev-finish.js` | ✅ pass | |
 | `test-stream-writableState-ending.js` | ✅ pass | |
 | `test-stream-writableState-uncorked-bufferedRequestCount.js` | ✅ pass | |
@@ -189,7 +189,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-writev.js` | ✅ pass | |
 | `test-stream2-base64-single-char-read-end.js` | ✅ pass | |
 | `test-stream2-basic.js` | ✅ pass | |
-| `test-stream2-compatibility.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-stream2-compatibility.js` | ✅ pass | |
 | `test-stream2-decode-partial.js` | ✅ pass | |
 | `test-stream2-finish-pipe-error.js` | ✅ pass | |
 | `test-stream2-finish-pipe.js` | ✅ pass | |
@@ -201,12 +201,12 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream2-push.js` | ✅ pass | |
 | `test-stream2-read-sync-stack.js` | ❌ timeout |  |
 | `test-stream2-readable-empty-buffer-no-eof.js` | ✅ pass | |
-| `test-stream2-readable-legacy-drain.js` | ❌ assertion | AssertionError [==]: false == true |
+| `test-stream2-readable-legacy-drain.js` | ✅ pass | |
 | `test-stream2-readable-non-empty-end.js` | ✅ pass | |
 | `test-stream2-readable-wrap-destroy.js` | ✅ pass | |
 | `test-stream2-readable-wrap-empty.js` | ✅ pass | |
 | `test-stream2-readable-wrap-error.js` | ✅ pass | |
-| `test-stream2-readable-wrap.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: flowing is not defined |
+| `test-stream2-readable-wrap.js` | ✅ pass | |
 | `test-stream2-set-encoding.js` | ✅ pass | |
 | `test-stream2-transform.js` | ✅ pass | |
 | `test-stream2-unpipe-drain.js` | ✅ pass | |

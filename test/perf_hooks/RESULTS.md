@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-perf-hooks-*|test-performance*
 <!-- node-perf_hooks:start -->
 ### Node.js v25 `perf_hooks` compatibility
 
-`█████████████░░░░░░░░░░░` **55.0%** — 11 / 20 Node `test-perf-hooks-*|test-performance*` tests passing
+`████████████████░░░░░░░░` **70.0%** — 14 / 20 Node `test-perf-hooks-*|test-performance*` tests passing
 <!-- node-perf_hooks:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -20,16 +20,16 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-perf-hooks-worker-timeorigin.js` | ✅ pass | |
 | `test-performance-eventlooputil.js` | ❌ parse | Mismatched function call: r called 0 times, expected exactly 1 |
 | `test-performance-function-async.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "fn" argument must be of type function. Rec |
-| `test-performance-function.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-performance-function.js` | ✅ pass | |
 | `test-performance-gc.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: gc is not a function |
 | `test-performance-global.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-performance-many-marks.js` | ❌ timeout |  |
 | `test-performance-measure-detail.js` | ✅ pass | |
-| `test-performance-measure.js` | ❌ assertion | AssertionError [==]: false == true |
+| `test-performance-measure.js` | ✅ pass | |
 | `test-performance-nodetiming-uvmetricsinfo.js` | ❌ assertion | AssertionError [strictEqual]: AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-performance-nodetiming.js` | ✅ pass | |
 | `test-performance-resourcetimingbufferfull.js` | ✅ pass | |
 | `test-performance-resourcetimingbuffersize.js` | ✅ pass | |
-| `test-performance-timeline.mjs` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "callback" argument must be of type functio |
+| `test-performance-timeline.mjs` | ✅ pass | |
 | `test-performanceobserver-gc.js` | ✅ pass | |
 | `test-performanceobserver.js` | ✅ pass | |
