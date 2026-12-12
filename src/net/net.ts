@@ -1419,6 +1419,8 @@ function __netQueueBeforeConnect(self: any, chunk: any, encoding: any, cb: any):
 
 // Offer the queue to the kernel until it stops taking, then either finish or
 // declare write interest.
+const __NET_WRITE_CHUNK: number = 262144;
+
 function __netFlush(self: any): void {
   const state: any = self._sockState;
   const ops: any = __netOps();
@@ -1429,8 +1431,10 @@ function __netFlush(self: any): void {
     const entry: any = state.queue[0];
     const view: Buffer = entry.buf;
     const offset: number = Number(entry.offset);
-    const remaining: string = view.slice(offset).toString("base64");
-    const payload: any = ops.write(handle, remaining);
+    // One bounded piece at a time: the kernel takes far less than a large write
+    // at once, and encoding all of the rest for every attempt is quadratic.
+    const piece: Buffer = view.slice(offset, Math.min(Number(view.length), offset + __NET_WRITE_CHUNK));
+    const payload: any = ops.write(handle, piece.toString("base64"));
     if (__ioFailed(payload)) {
       const info: any = __ioLastError();
       // `errnoException(err, 'write')`: a plain `Error`, `write EBADF`.
@@ -1456,7 +1460,7 @@ function __netFlush(self: any): void {
     if (Number(entry.offset) >= Number(view.length)) {
       state.queue.shift();
       __netInvoke(entry.callback, [null]);
-    } else {
+    } else if (written < Number(piece.length)) {
       __ioWant(handle, 2);
       return;
     }
