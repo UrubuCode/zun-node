@@ -2158,6 +2158,14 @@ if (%alias) {
 # with the module's: "duplicate class", or the module reading the test's
 # `const` in its temporal dead zone.
 my %taken = map { $_ => 1 } split ' ', ($ENV{TOP_DECLS} // '');
+# `const { EventEmitter } = events;`, unpacked to `const EventEmitter =
+# events.EventEmitter;`, names the module's own class again. The binding is
+# dropped, not renamed: `new events.EventEmitter()` already reads the class by
+# that name, possibly above the declaration.
+my %module = map { $_ => 1 } grep { defined } map { /^\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*__node_\w+\s*;/ ? $1 : undef } @lines;
+for my $l (@lines) {
+  $l =~ s{(?<![\w\$])(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*([A-Za-z_\$][\w\$]*)\.\1\s*;}{($taken{$1} && ($taken{$2} || $module{$2} || $2 =~ /^__node_/)) ? '' : $&}ge;
+}
 # Names some function of the inlined modules declares locally. A top-level `let`
 # of the test that is reassigned, or a top-level function, that shares such a
 # name corrupts that function in this engine: `let max = 1; max = 2;` or
