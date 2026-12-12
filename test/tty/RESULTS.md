@@ -13,8 +13,8 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-tty-backwards-api.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: tty_wrap is not served by the harness |
+| `test-tty-backwards-api.js` | ❌ runtime | Error: internalBinding: tty_wrap is not served by the harness |
 | `test-tty-stdin-end.js` | ✅ pass | |
 | `test-tty-stdin-pipe.js` | ✅ pass | |
 | `test-ttywrap-invalid-fd.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
-| `test-ttywrap-stack.js` | ❌ runtime | thread '<unknown>' (1646631) has overflowed its stack |
+| `test-ttywrap-stack.js` | ❌ runtime | thread '<unknown>' (2947487) has overflowed its stack |

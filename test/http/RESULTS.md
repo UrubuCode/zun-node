@@ -29,7 +29,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-agent-error-on-idle.js` | ✅ pass | |
 | `test-http-agent-false.js` | ✅ pass | |
 | `test-http-agent-getname.js` | ✅ pass | |
-| `test-http-agent-keep-alive-timeout-buffer.js` | ❌ type error | bundles/test-http-agent-keep-alive-timeout-buffer.ts:38034:29: error: [SEM0001] no field or getter 'agentKeepA |
+| `test-http-agent-keep-alive-timeout-buffer.js` | ❌ type error | bundles/test-http-agent-keep-alive-timeout-buffer.ts:38140:29: error: [SEM0001] no field or getter 'agentKeepA |
 | `test-http-agent-keepalive-delay.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-http-agent-keepalive.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-http-agent-maxsockets-respected.js` | ✅ pass | |
@@ -62,7 +62,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-client-abort-destroy.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-http-client-abort-event.js` | ✅ pass | |
 | `test-http-client-abort-keep-alive-destroy-res.js` | ✅ pass | |
-| `test-http-client-abort-keep-alive-queued-tcp-socket.js` | ❌ type error | bundles/test-http-client-abort-keep-alive-queued-tcp-socket.ts:38036:22: error: [SEM0001] 'super' used in a cl |
+| `test-http-client-abort-keep-alive-queued-tcp-socket.js` | ❌ type error | bundles/test-http-client-abort-keep-alive-queued-tcp-socket.ts:38142:22: error: [SEM0001] 'super' used in a cl |
 | `test-http-client-abort-keep-alive-queued-unix-socket.js` | ✅ pass | |
 | `test-http-client-abort-no-agent.js` | ✅ pass | |
 | `test-http-client-abort-response-event.js` | ✅ pass | |
@@ -175,7 +175,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-host-header-ipv6-fail.js` | ✅ pass | |
 | `test-http-host-headers.js` | ✅ pass | |
 | `test-http-hostname-typechecking.js` | ✅ pass | |
-| `test-http-import-websocket.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: WebSocket is not defined |
+| `test-http-import-websocket.js` | ❌ runtime | ReferenceError: WebSocket is not defined |
 | `test-http-incoming-matchKnownFields.js` | ✅ pass | |
 | `test-http-incoming-message-connection-setter.js` | ✅ pass | |
 | `test-http-incoming-message-destroy.js` | ✅ pass | |
@@ -206,7 +206,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-keepalive-request.js` | ✅ pass | |
 | `test-http-listening.js` | ✅ pass | |
 | `test-http-localaddress-bind-error.js` | ✅ pass | |
-| `test-http-localaddress.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: undefined is not a function |
+| `test-http-localaddress.js` | ❌ runtime | TypeError: undefined is not a function |
 | `test-http-malformed-request.js` | ✅ pass | |
 | `test-http-many-ended-pipelines.js` | ✅ pass | |
 | `test-http-max-header-size-per-stream.js` | ✅ pass | |
@@ -242,22 +242,22 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-outgoing-settimeout.js` | ✅ pass | |
 | `test-http-outgoing-writableFinished.js` | ✅ pass | |
 | `test-http-outgoing-write-types.js` | ✅ pass | |
-| `test-http-parser-bad-ref.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'kOnHeaders') |
+| `test-http-parser-bad-ref.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'kOnHeaders') |
 | `test-http-parser-finish-error.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-http-parser-free.js` | ✅ pass | |
 | `test-http-parser-freed-before-upgrade.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-http-parser-lazy-loaded.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: http_parser is not served by the harness |
-| `test-http-parser-memory-retention.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'kOnTimeout') |
+| `test-http-parser-lazy-loaded.js` | ❌ runtime | Error: internalBinding: http_parser is not served by the harness |
+| `test-http-parser-memory-retention.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'kOnTimeout') |
 | `test-http-parser-multiple-execute.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-http-parser-timeout-reset.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: http_parser is not served by the harness |
-| `test-http-parser.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'REQUEST') |
+| `test-http-parser-timeout-reset.js` | ❌ runtime | Error: internalBinding: http_parser is not served by the harness |
+| `test-http-parser.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'REQUEST') |
 | `test-http-pause-no-dump.js` | ✅ pass | |
 | `test-http-pause-resume-one-end.js` | ✅ pass | |
 | `test-http-pause.js` | ✅ pass | |
 | `test-http-perf_hooks.js` | ✅ pass | |
 | `test-http-pipe-fs.js` | ✅ pass | |
 | `test-http-pipeline-assertionerror-finish.js` | ✅ pass | |
-| `test-http-pipeline-flood.js` | ❌ timeout |  |
+| `test-http-pipeline-flood.js` | ❌ timeout | Mismatched function call: write called 0 times, expected exactly 1 |
 | `test-http-pipeline-requests-connection-leak.js` | ❌ timeout |  |
 | `test-http-pipeline-socket-parser-typeerror.js` | ❌ runtime | Error [ERR_STREAM_WRITE_AFTER_END]: write after end |
 | `test-http-proxy.js` | ✅ pass | |
@@ -296,7 +296,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-response-writehead-returns-this.js` | ✅ pass | |
 | `test-http-same-map.js` | ❌ assertion | AssertionError [==]: undefined == true |
 | `test-http-server-async-dispose.js` | ✅ pass | |
-| `test-http-server-capture-rejections.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-http-server-capture-rejections.js` | ❌ parse | Error: kaboom |
 | `test-http-server-clear-timer.js` | ✅ pass | |
 | `test-http-server-client-error.js` | ✅ pass | |
 | `test-http-server-close-all.js` | ✅ pass | |
@@ -347,7 +347,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-server.js` | ❌ assertion | AssertionError [throws]: Missing expected exception. |
 | `test-http-set-cookies.js` | ✅ pass | |
 | `test-http-set-header-chain.js` | ✅ pass | |
-| `test-http-set-max-idle-http-parser.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'max') |
+| `test-http-set-max-idle-http-parser.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'max') |
 | `test-http-set-timeout-server.js` | ❌ assertion | Mismatched function call: idleTimeout called 0 times, expected exactly 1 |
 | `test-http-set-timeout.js` | ✅ pass | |
 | `test-http-set-trailers.js` | ✅ pass | |
@@ -373,7 +373,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-upgrade-client2.js` | ✅ pass | |
 | `test-http-upgrade-reconsume-stream.js` | ❌ runtime | Error: Client network socket disconnected before secure TLS connection was established |
 | `test-http-upgrade-server-callback.js` | ❌ parse | Mismatched function call: function should not have been called |
-| `test-http-upgrade-server.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Object prototype may only be an Object or null |
+| `test-http-upgrade-server.js` | ❌ runtime | TypeError: Object prototype may only be an Object or null |
 | `test-http-upgrade-server2.js` | ✅ pass | |
 | `test-http-url.parse-auth-with-header-in-request.js` | ✅ pass | |
 | `test-http-url.parse-auth.js` | ✅ pass | |

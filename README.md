@@ -185,7 +185,7 @@ passes. The percentages below are that measurement — they climb as the library
 grows.
 
 The percentages below were last regenerated on **Linux**, all modules in one run,
-with the engine at `9f950742`: **2071 of 2769** files pass. The prose under each module may quote older measurements; the blocks with the bars are the current ones.
+with the engine at `cbc5ba6a`: **2250 of 3203** files pass. The prose under each module may quote older measurements; the blocks with the bars are the current ones.
 
 [`tools/select_tests.sh`](tools/select_tests.sh) runs any part of it -- modules,
 a name pattern, only the failures, only what changed, or one shard per machine --
@@ -325,7 +325,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-events:start -->
 ### Node.js v25 `events` compatibility
 
-`███████████████░░░░░░░░░` **62.8%** — 22 / 35 Node `test-event-emitter-*|test-events-*` tests passing
+`███████████████░░░░░░░░░` **65.7%** — 23 / 35 Node `test-event-emitter-*|test-events-*` tests passing
 <!-- node-events:end -->
 
 > `events` is implemented end to end — the whole `EventEmitter` surface, every
@@ -645,7 +645,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-process:start -->
 ### Node.js v25 `process` compatibility
 
-`██████████████░░░░░░░░░░` **59.3%** — 57 / 96 Node `test-process-*` tests passing
+`███████████████░░░░░░░░░` **63.5%** — 61 / 96 Node `test-process-*` tests passing
 <!-- node-process:end -->
 
 > `process` is the module every other bundle in this library stands on, and the
@@ -839,7 +839,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`██████████████████░░░░░░` **77.5%** — 38 / 49 Node `test-diagnostics-channel*` tests passing
+`███████████████████░░░░░` **79.5%** — 39 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 <!-- node-console:start -->
@@ -1100,7 +1100,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-net:start -->
 ### Node.js v25 `net` compatibility
 
-`████████████████████░░░░` **84.5%** — 126 / 149 Node `test-net-*` tests passing
+`████████████████████░░░░` **85.9%** — 128 / 149 Node `test-net-*` tests passing
 <!-- node-net:end -->
 
 > `net` is **TS over natives, and the first module here whose natives are not
@@ -1146,7 +1146,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-vm:start -->
 ### Node.js v25 `vm` compatibility
 
-`███████████░░░░░░░░░░░░░` **48.9%** — 45 / 92 Node `test-vm-*` tests passing
+`████████████░░░░░░░░░░░░` **50.0%** — 46 / 92 Node `test-vm-*` tests passing
 <!-- node-vm:end -->
 
 > `vm` is the one module whose job *is* run-time compilation, so the first
@@ -1255,7 +1255,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-worker_threads:start -->
 ### Node.js v25 `worker_threads` compatibility
 
-`██████████████░░░░░░░░░░` **58.8%** — 83 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
+`██████████████░░░░░░░░░░` **60.2%** — 85 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
 <!-- node-worker_threads:end -->
 
 > `node:worker_threads` is two things wearing one name, and the split decides
@@ -1388,7 +1388,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-tls:start -->
 ### Node.js v25 `tls` compatibility
 
-`█████████████░░░░░░░░░░░` **55.5%** — 116 / 209 Node `test-tls-*` tests passing
+`███████████████░░░░░░░░░` **64.5%** — 135 / 209 Node `test-tls-*` tests passing
 <!-- node-tls:end -->
 
 > `tls` is **Zun TypeScript over `net` and a rustls engine**: the session is a
@@ -1412,5 +1412,29 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-http2:start -->
 ### Node.js v25 `http2` compatibility
 
-`████████████████████░░░░` **86.4%** — 229 / 265 Node `test-http2-*` tests passing
+`████████████████████░░░░` **87.1%** — 231 / 265 Node `test-http2-*` tests passing
 <!-- node-http2:end -->
+
+<!-- node-async_hooks:start -->
+### Node.js v25 `async_hooks` compatibility
+
+`████████████░░░░░░░░░░░░` **50.9%** — 26 / 51 Node `async hooks*` tests passing
+<!-- node-async_hooks:end -->
+
+<!-- node-core:start -->
+### Node.js v25 `core` compatibility
+
+`█████████░░░░░░░░░░░░░░░` **38.4%** — 101 / 263 Node `runtime*` tests passing
+<!-- node-core:end -->
+
+<!-- node-web:start -->
+### Node.js v25 `web` compatibility
+
+`███░░░░░░░░░░░░░░░░░░░░░` **13.0%** — 11 / 84 Node `web platform*` tests passing
+<!-- node-web:end -->
+
+<!-- node-webcrypto:start -->
+### Node.js v25 `webcrypto` compatibility
+
+`██████░░░░░░░░░░░░░░░░░░` **25.0%** — 9 / 36 Node `test-webcrypto-*` tests passing
+<!-- node-webcrypto:end -->

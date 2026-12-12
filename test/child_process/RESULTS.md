@@ -19,7 +19,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-bad-stdio.js` | ✅ pass | |
 | `test-child-process-can-write-to-stdout.js` | ✅ pass | |
 | `test-child-process-constructor.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-child-process-cwd.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "path" argument must be of type string or a |
+| `test-child-process-cwd.js` | ❌ parse | TypeError [ERR_INVALID_ARG_TYPE]: The "path" argument must be of type string or an instance of URL. Received a |
 | `test-child-process-default-options.js` | ✅ pass | |
 | `test-child-process-destroy.js` | ✅ pass | |
 | `test-child-process-detached.js` | ✅ pass | |
@@ -59,12 +59,12 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-fork-getconnections.js` | ❌ assertion | AssertionError [==]: undefined == true |
 | `test-child-process-fork-net-server.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'on') |
 | `test-child-process-fork-net-socket.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'end') |
-| `test-child-process-fork-net.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 4 |
+| `test-child-process-fork-net.js` | ❌ parse | Mismatched function call: <anonymous> called 5 times, expected exactly 4 |
 | `test-child-process-fork-no-shell.js` | ✅ pass | |
 | `test-child-process-fork-ref.js` | ✅ pass | |
 | `test-child-process-fork-ref2.js` | ✅ pass | |
 | `test-child-process-fork-stdio-string-variant.js` | ✅ pass | |
-| `test-child-process-fork-stdio.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'write') |
+| `test-child-process-fork-stdio.js` | ❌ parse | TypeError: Cannot read properties of undefined (reading 'write') |
 | `test-child-process-fork-timeout-kill-signal.js` | ✅ pass | |
 | `test-child-process-fork-url.mjs` | ❌ unsupported import/require | bundles/test-child-process-fork-url.ts: error: OXC adapter: unsupported expression 'ImportMeta' |
 | `test-child-process-fork.js` | ✅ pass | |
@@ -76,10 +76,10 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-kill.js` | ✅ pass | |
 | `test-child-process-net-reuseport.js` | ✅ pass | |
 | `test-child-process-no-deprecation.js` | ✅ pass | |
-| `test-child-process-pipe-dataflow.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[0]' is not supported by th |
+| `test-child-process-pipe-dataflow.js` | ❌ parse | TypeError [ERR_INVALID_ARG_VALUE]: The argument 'stdio[0]' is not supported by this runtime (use 'pipe', 'igno |
 | `test-child-process-promisified.js` | ✅ pass | |
 | `test-child-process-prototype-tampering.mjs` | ✅ pass | |
-| `test-child-process-recv-handle.js` | ❌ parse | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'readStop') |
+| `test-child-process-recv-handle.js` | ❌ parse | TypeError: Cannot read properties of undefined (reading 'readStop') |
 | `test-child-process-reject-null-bytes.js` | ✅ pass | |
 | `test-child-process-send-after-close.js` | ✅ pass | |
 | `test-child-process-send-cb.js` | ✅ pass | |
@@ -112,9 +112,9 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-stdin.js` | ✅ pass | |
 | `test-child-process-stdio-big-write-end.js` | ❌ timeout |  |
 | `test-child-process-stdio-inherit.js` | ✅ pass | |
-| `test-child-process-stdio-merge-stdouts-into-cat.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[1]' is not supported by th |
+| `test-child-process-stdio-merge-stdouts-into-cat.js` | ❌ parse | TypeError [ERR_INVALID_ARG_VALUE]: The argument 'stdio[1]' is not supported by this runtime (use 'pipe', 'igno |
 | `test-child-process-stdio-overlapped.js` | ✅ pass | |
-| `test-child-process-stdio-reuse-readable-stdio.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[0]' is not supported by th |
+| `test-child-process-stdio-reuse-readable-stdio.js` | ❌ parse | TypeError [ERR_INVALID_ARG_VALUE]: The argument 'stdio[0]' is not supported by this runtime (use 'pipe', 'igno |
 | `test-child-process-stdio.js` | ✅ pass | |
 | `test-child-process-stdout-flush-exit.js` | ✅ pass | |
 | `test-child-process-stdout-flush.js` | ✅ pass | |

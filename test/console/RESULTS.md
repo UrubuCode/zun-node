@@ -20,12 +20,12 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-console-diagnostics-channels.js` | ✅ pass | |
 | `test-console-formatTime.js` | ✅ pass | |
 | `test-console-group.js` | ✅ pass | |
-| `test-console-instance.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'consoleForma |
+| `test-console-instance.js` | ❌ parse | TypeError: Cannot read properties of undefined (reading 'consoleFormat') |
 | `test-console-issue-43095.js` | ✅ pass | |
 | `test-console-log-stdio-broken-dest.js` | ✅ pass | |
 | `test-console-log-throw-primitive.js` | ✅ pass | |
 | `test-console-methods.js` | ✅ pass | |
-| `test-console-no-swallow-stack-overflow.js` | ❌ runtime | thread '<unknown>' (1340553) has overflowed its stack |
+| `test-console-no-swallow-stack-overflow.js` | ❌ runtime | thread '<unknown>' (2607627) has overflowed its stack |
 | `test-console-not-call-toString.js` | ✅ pass | |
 | `test-console-self-assign.js` | ✅ pass | |
 | `test-console-stdio-setters.js` | ✅ pass | |

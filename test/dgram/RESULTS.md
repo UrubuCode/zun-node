@@ -18,7 +18,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-dgram-async-dispose.mjs` | ✅ pass | |
 | `test-dgram-bind-default-address.js` | ✅ pass | |
 | `test-dgram-bind-error-repeat.js` | ✅ pass | |
-| `test-dgram-bind-fd-error.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: tcp_wrap is not served by the harness |
+| `test-dgram-bind-fd-error.js` | ❌ runtime | Error: internalBinding: tcp_wrap is not served by the harness |
 | `test-dgram-bind-fd.js` | ❌ parse | (zun-node) internal/test/binding: These APIs are for internal testing only. Do not use them. |
 | `test-dgram-bind-socket-close-before-cluster-reply.js` | ✅ pass | |
 | `test-dgram-bind-socket-close-before-lookup.js` | ✅ pass | |
@@ -43,7 +43,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-dgram-connect-send-multi-buffer-copy.js` | ✅ pass | |
 | `test-dgram-connect-send-multi-string-array.js` | ✅ pass | |
 | `test-dgram-connect.js` | ✅ pass | |
-| `test-dgram-create-socket-handle-fd.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: tcp_wrap is not served by the harness |
+| `test-dgram-create-socket-handle-fd.js` | ❌ runtime | Error: internalBinding: tcp_wrap is not served by the harness |
 | `test-dgram-create-socket-handle.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-dgram-createSocket-type.js` | ✅ pass | |
 | `test-dgram-custom-lookup.js` | ✅ pass | |

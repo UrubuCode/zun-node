@@ -16,15 +16,15 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-https-abortcontroller.js` | ✅ pass | |
 | `test-https-agent-abort-controller.js` | ✅ pass | |
 | `test-https-agent-additional-options.js` | ❌ parse | Error: error:0A0000BF:SSL routines::no protocols available |
-| `test-https-agent-constructor.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Agent is not a function |
+| `test-https-agent-constructor.js` | ❌ runtime | TypeError: Agent is not a function |
 | `test-https-agent-create-connection.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-https-agent-disable-session-reuse.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'toString') |
+| `test-https-agent-disable-session-reuse.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'toString') |
 | `test-https-agent-getname.js` | ✅ pass | |
 | `test-https-agent-keylog.js` | ❌ parse | Mismatched function call: verifyKeylog called 0 times, expected exactly 10 |
 | `test-https-agent-servername.js` | ✅ pass | |
 | `test-https-agent-session-eviction.js` | ❌ runtime | Error: error:0A0000BF:SSL routines::no protocols available |
 | `test-https-agent-session-injection.js` | ✅ pass | |
-| `test-https-agent-session-reuse.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'toString') |
+| `test-https-agent-session-reuse.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'toString') |
 | `test-https-agent-sni.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-https-agent-sockets-leak.js` | ✅ pass | |
 | `test-https-agent-unref-socket.js` | ✅ pass | |
@@ -49,13 +49,13 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-https-insecure-parse-per-stream.js` | ✅ pass | |
 | `test-https-keep-alive-drop-requests.js` | ✅ pass | |
 | `test-https-localaddress-bind-error.js` | ✅ pass | |
-| `test-https-localaddress.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: undefined is not a function |
+| `test-https-localaddress.js` | ❌ runtime | TypeError: undefined is not a function |
 | `test-https-max-header-size-per-stream.js` | ✅ pass | |
 | `test-https-max-headers-count.js` | ✅ pass | |
 | `test-https-options-boolean-check.js` | ✅ pass | |
 | `test-https-pfx.js` | ✅ pass | |
 | `test-https-request-arguments.js` | ✅ pass | |
-| `test-https-resume-after-renew.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'context') |
+| `test-https-resume-after-renew.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'context') |
 | `test-https-selfsigned-no-keycertsign-no-crash.js` | ✅ pass | |
 | `test-https-server-async-dispose.js` | ✅ pass | |
 | `test-https-server-close-all.js` | ✅ pass | |

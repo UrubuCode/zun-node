@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-event-emitter-*|test-events-*.
 <!-- node-events:start -->
 ### Node.js v25 `events` compatibility
 
-`███████████████░░░░░░░░░` **62.8%** — 22 / 35 Node `test-event-emitter-*|test-events-*` tests passing
+`███████████████░░░░░░░░░` **65.7%** — 23 / 35 Node `test-event-emitter-*|test-events-*` tests passing
 <!-- node-events:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -32,19 +32,19 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-event-emitter-no-error-provided-to-error-event.js` | ✅ pass | |
 | `test-event-emitter-num-args.js` | ✅ pass | |
 | `test-event-emitter-once.js` | ✅ pass | |
-| `test-event-emitter-prepend.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: call is not a function |
+| `test-event-emitter-prepend.js` | ❌ runtime | TypeError: call is not a function |
 | `test-event-emitter-remove-all-listeners.js` | ✅ pass | |
 | `test-event-emitter-remove-listeners.js` | ✅ pass | |
 | `test-event-emitter-set-max-listeners-side-effects.js` | ✅ pass | |
 | `test-event-emitter-special-event-names.js` | ✅ pass | |
-| `test-event-emitter-subclass.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: call is not a function |
+| `test-event-emitter-subclass.js` | ❌ runtime | TypeError: call is not a function |
 | `test-event-emitter-symbols.js` | ✅ pass | |
 | `test-events-add-abort-listener.mjs` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-events-customevent.js` | ❌ type error | bundles/test-events-customevent.ts:23522:23: error: [SEM0001] no field or getter 'sweet' on this type |
-| `test-events-getmaxlisteners.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: invalid argument to built-in function |
+| `test-events-customevent.js` | ❌ type error | bundles/test-events-customevent.ts:23650:23: error: [SEM0001] no field or getter 'sweet' on this type |
+| `test-events-getmaxlisteners.js` | ❌ runtime | TypeError: invalid argument to built-in function |
 | `test-events-list.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-events-listener-count-with-listener.js` | ✅ pass | |
-| `test-events-on-async-iterator.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-events-on-async-iterator.js` | ❌ parse | TypeError: invalid argument to built-in function |
 | `test-events-once.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-events-static-geteventlisteners.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
-| `test-events-uncaught-exception-stack.js` | ❌ runtime | zun: runtime error: unhandled exception: Error |
+| `test-events-uncaught-exception-stack.js` | ✅ pass | |

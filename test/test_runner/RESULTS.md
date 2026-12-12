@@ -25,7 +25,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-runner-custom-assertions.js` | ✅ pass | |
 | `test-runner-enable-source-maps-issue.js` | ✅ pass | |
 | `test-runner-error-reporter.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-runner-exit-code.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-runner-exit-code.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-runner-extraneous-async-activity.js` | ❌ assertion | AssertionError [match]: The input did not match the regular expression /Error: Test "extraneous async activity |
 | `test-runner-filetest-location.js` | ✅ pass | |
 | `test-runner-filter-warning.js` | ✅ pass | |

@@ -14,7 +14,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | Test | Result | Why |
 |---|---|---|
 | `test-readable-from-iterator-closing.js` | ❌ runtime | Mismatched function call: function should not have been called |
-| `test-readable-from-web-enqueue-then-close.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The Readable.fromWeb() (no WHATWG stream  |
+| `test-readable-from-web-enqueue-then-close.js` | ❌ runtime | Error [ERR_METHOD_NOT_IMPLEMENTED]: The Readable.fromWeb() (no WHATWG stream globals in this runtime) method i |
 | `test-readable-from.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-readable-large-hwm.js` | ✅ pass | |
 | `test-readable-single-end.js` | ✅ pass | |
@@ -23,12 +23,12 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-auto-destroy.js` | ✅ pass | |
 | `test-stream-await-drain-writers-in-synchronously-recursion-write.js` | ✅ pass | |
 | `test-stream-backpressure.js` | ✅ pass | |
-| `test-stream-base-prototype-accessors-enumerability.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: tty_wrap is not served by the harness |
+| `test-stream-base-prototype-accessors-enumerability.js` | ❌ runtime | Error: internalBinding: tty_wrap is not served by the harness |
 | `test-stream-base-typechecking.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (TypeError). |
 | `test-stream-big-packet.js` | ✅ pass | |
 | `test-stream-big-push.js` | ✅ pass | |
 | `test-stream-catch-rejections.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-stream-compose-operator.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: boom |
+| `test-stream-compose-operator.js` | ❌ parse | Error: boom |
 | `test-stream-compose.js` | ✅ pass | |
 | `test-stream-construct.js` | ✅ pass | |
 | `test-stream-consumers.js` | ❌ assertion | AssertionError [rejects]: Expected values to be strictly deep-equal: |
@@ -36,23 +36,23 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-destroy-event-order.js` | ✅ pass | |
 | `test-stream-destroy.js` | ❌ parse | Error: socket hang up |
 | `test-stream-drop-take.js` | ✅ pass | |
-| `test-stream-duplex-destroy.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read private member #_readableState from an object  |
+| `test-stream-duplex-destroy.js` | ❌ parse | TypeError: Cannot read private member #_readableState from an object whose class did not declare it |
 | `test-stream-duplex-end.js` | ✅ pass | |
-| `test-stream-duplex-from.js` | ❌ parse | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "body" argument must be of type function or |
+| `test-stream-duplex-from.js` | ❌ parse | TypeError [ERR_INVALID_ARG_TYPE]: The "body" argument must be of type function or an instance of Blob, Readabl |
 | `test-stream-duplex-props.js` | ✅ pass | |
 | `test-stream-duplex-readable-end.js` | ✅ pass | |
 | `test-stream-duplex-readable-writable.js` | ✅ pass | |
 | `test-stream-duplex-writable-finished.js` | ✅ pass | |
-| `test-stream-duplex.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The Duplex.fromWeb() (no WHATWG stream gl |
+| `test-stream-duplex.js` | ❌ parse | Error [ERR_METHOD_NOT_IMPLEMENTED]: The Duplex.fromWeb() (no WHATWG stream globals in this runtime) method is  |
 | `test-stream-duplexpair.js` | ✅ pass | |
 | `test-stream-end-of-streams.js` | ✅ pass | |
 | `test-stream-end-paused.js` | ✅ pass | |
 | `test-stream-err-multiple-callback-construction.js` | ✅ pass | |
 | `test-stream-error-once.js` | ✅ pass | |
 | `test-stream-event-names.js` | ✅ pass | |
-| `test-stream-events-prepend.js` | ❌ type error | bundles/test-stream-events-prepend.ts:30704:10: error: [SEM0001] no field or setter 'prependListener' on this  |
+| `test-stream-events-prepend.js` | ❌ type error | bundles/test-stream-events-prepend.ts:30810:10: error: [SEM0001] no field or setter 'prependListener' on this  |
 | `test-stream-filter.js` | ✅ pass | |
-| `test-stream-finished.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: value is not a constructor |
+| `test-stream-finished.js` | ❌ parse | TypeError: value is not a constructor |
 | `test-stream-flatMap.js` | ✅ pass | |
 | `test-stream-forEach.js` | ✅ pass | |
 | `test-stream-inheritance.js` | ❌ assertion | AssertionError [==]: false == true |
@@ -66,11 +66,11 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-pipe-await-drain-push-while-write.js` | ✅ pass | |
 | `test-stream-pipe-await-drain.js` | ✅ pass | |
 | `test-stream-pipe-cleanup-pause.js` | ✅ pass | |
-| `test-stream-pipe-cleanup.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: call is not a function |
+| `test-stream-pipe-cleanup.js` | ❌ runtime | TypeError: call is not a function |
 | `test-stream-pipe-deadlock.js` | ✅ pass | |
 | `test-stream-pipe-error-handling.js` | ✅ pass | |
 | `test-stream-pipe-error-unhandled.js` | ✅ pass | |
-| `test-stream-pipe-event.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: call is not a function |
+| `test-stream-pipe-event.js` | ❌ runtime | TypeError: call is not a function |
 | `test-stream-pipe-flow-after-unpipe.js` | ✅ pass | |
 | `test-stream-pipe-flow.js` | ✅ pass | |
 | `test-stream-pipe-manual-resume.js` | ✅ pass | |
@@ -88,7 +88,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-pipeline-queued-end-in-destroy.js` | ✅ pass | |
 | `test-stream-pipeline-uncaught.js` | ✅ pass | |
 | `test-stream-pipeline-with-empty-string.js` | ✅ pass | |
-| `test-stream-pipeline.js` | ❌ engine panic | thread '<unnamed>' (1365384) panicked at crates/zun_interp/src/value.rs:233:22: |
+| `test-stream-pipeline.js` | ❌ engine panic | thread '<unnamed>' (2441495) panicked at crates/zun_interp/src/value.rs:233:22: |
 | `test-stream-preprocess.js` | ✅ pass | |
 | `test-stream-promises.js` | ✅ pass | |
 | `test-stream-push-order.js` | ✅ pass | |
@@ -99,9 +99,9 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-readable-constructor-set-methods.js` | ✅ pass | |
 | `test-stream-readable-data.js` | ✅ pass | |
 | `test-stream-readable-default-encoding.js` | ✅ pass | |
-| `test-stream-readable-destroy.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read private member #_readableState from an object  |
+| `test-stream-readable-destroy.js` | ❌ parse | TypeError: Cannot read private member #_readableState from an object whose class did not declare it |
 | `test-stream-readable-didRead.js` | ✅ pass | |
-| `test-stream-readable-dispose.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'call') |
+| `test-stream-readable-dispose.js` | ❌ parse | TypeError: Cannot read properties of undefined (reading 'call') |
 | `test-stream-readable-emit-readable-short-stream.js` | ✅ pass | |
 | `test-stream-readable-emittedReadable.js` | ✅ pass | |
 | `test-stream-readable-end-destroyed.js` | ✅ pass | |
@@ -109,7 +109,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-readable-error-end.js` | ✅ pass | |
 | `test-stream-readable-event.js` | ✅ pass | |
 | `test-stream-readable-flow-recursion.js` | ✅ pass | |
-| `test-stream-readable-from-web-termination.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The Readable.toWeb() (no WHATWG stream gl |
+| `test-stream-readable-from-web-termination.js` | ❌ runtime | Error [ERR_METHOD_NOT_IMPLEMENTED]: The Readable.toWeb() (no WHATWG stream globals in this runtime) method is  |
 | `test-stream-readable-hwm-0-async.js` | ✅ pass | |
 | `test-stream-readable-hwm-0-no-flow-data.js` | ✅ pass | |
 | `test-stream-readable-hwm-0.js` | ✅ pass | |
@@ -127,8 +127,8 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-readable-resumeScheduled.js` | ✅ pass | |
 | `test-stream-readable-setEncoding-existing-buffers.js` | ✅ pass | |
 | `test-stream-readable-setEncoding-null.js` | ✅ pass | |
-| `test-stream-readable-strategy-option.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: ByteLengthQueuingStrategy is not defined |
-| `test-stream-readable-to-web-termination.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The Readable.toWeb() (no WHATWG stream gl |
+| `test-stream-readable-strategy-option.js` | ❌ parse | ReferenceError: ByteLengthQueuingStrategy is not defined |
+| `test-stream-readable-to-web-termination.js` | ❌ runtime | Error [ERR_METHOD_NOT_IMPLEMENTED]: The Readable.toWeb() (no WHATWG stream globals in this runtime) method is  |
 | `test-stream-readable-unpipe-resume.js` | ✅ pass | |
 | `test-stream-readable-unshift.js` | ✅ pass | |
 | `test-stream-readable-with-unimplemented-_read.js` | ✅ pass | |
@@ -139,7 +139,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-toWeb-allows-server-response.js` | ❌ parse | Uncaught Error: The Writable.toWeb() (no WHATWG stream globals in this runtime) method is not implemented |
 | `test-stream-transform-callback-twice.js` | ✅ pass | |
 | `test-stream-transform-constructor-set-methods.js` | ✅ pass | |
-| `test-stream-transform-destroy.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'call') |
+| `test-stream-transform-destroy.js` | ❌ parse | TypeError: Cannot read properties of undefined (reading 'call') |
 | `test-stream-transform-final-sync.js` | ✅ pass | |
 | `test-stream-transform-final.js` | ✅ pass | |
 | `test-stream-transform-flush-data.js` | ✅ pass | |
@@ -160,7 +160,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-writable-clear-buffer.js` | ✅ pass | |
 | `test-stream-writable-constructor-set-methods.js` | ✅ pass | |
 | `test-stream-writable-decoded-encoding.js` | ✅ pass | |
-| `test-stream-writable-destroy.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read private member #_writableState from an object  |
+| `test-stream-writable-destroy.js` | ❌ parse | TypeError: Cannot read private member #_writableState from an object whose class did not declare it |
 | `test-stream-writable-end-cb-error.js` | ✅ pass | |
 | `test-stream-writable-end-cb-uncaught.js` | ✅ pass | |
 | `test-stream-writable-end-multiple.js` | ✅ pass | |
@@ -175,7 +175,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-writable-needdrain-state.js` | ✅ pass | |
 | `test-stream-writable-null.js` | ✅ pass | |
 | `test-stream-writable-properties.js` | ✅ pass | |
-| `test-stream-writable-samecb-singletick.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-stream-writable-samecb-singletick.js` | ❌ parse | Mismatched function call: <anonymous> called 100 times, expected exactly 1 |
 | `test-stream-writable-writable.js` | ✅ pass | |
 | `test-stream-writable-write-cb-error.js` | ✅ pass | |
 | `test-stream-writable-write-cb-twice.js` | ✅ pass | |

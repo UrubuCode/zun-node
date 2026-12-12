@@ -13,29 +13,29 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-util.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Class constructor Array cannot be invoked without 'new' |
-| `test-util-callbackify.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: invalid argument to built-in function |
+| `test-util.js` | ❌ runtime | TypeError: Class constructor Array cannot be invoked without 'new' |
+| `test-util-callbackify.js` | ❌ parse | TypeError: invalid argument to built-in function |
 | `test-util-deprecate.js` | ✅ pass | |
 | `test-util-deprecate-invalid-code.js` | ✅ pass | |
 | `test-util-emit-experimental-warning.js` | ✅ pass | |
 | `test-util-format.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-getcallsites.js` | ❌ assertion | AssertionError [==]: false == true |
-| `test-util-inherits.js` | ❌ type error | bundles/test-util-inherits.ts:23774:22: error: [SEM0001] no method 'getValue' on this type |
+| `test-util-inherits.js` | ❌ type error | bundles/test-util-inherits.ts:23902:22: error: [SEM0001] no method 'getValue' on this type |
 | `test-util-inspect.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-util-inspect.js: |
 | `test-util-inspect-getters-accessing-this.js` | ✅ pass | |
 | `test-util-inspect-long-running.js` | ❌ timeout |  |
 | `test-util-inspect-namespace.js` | ✅ pass | |
-| `test-util-inspect-proxy.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: util is not served by the harness |
-| `test-util-inspect-regexp.js` | ❌ parse | zun: runtime error: unhandled exception: SyntaxError: Invalid regular expression: regex parse error: |
+| `test-util-inspect-proxy.js` | ❌ runtime | Error: internalBinding: util is not served by the harness |
+| `test-util-inspect-regexp.js` | ❌ parse | SyntaxError: Invalid regular expression: regex parse error: |
 | `test-util-internal.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-util-internal.js: |
 | `test-util-isDeepStrictEqual.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-parse-env.js` | ✅ pass | |
 | `test-util-primordial-monkeypatching.js` | ✅ pass | |
 | `test-util-promisify.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |
-| `test-util-sigint-watchdog.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: contextify is not served by the harness |
+| `test-util-sigint-watchdog.js` | ❌ runtime | Error: internalBinding: contextify is not served by the harness |
 | `test-util-sleep.js` | ✅ pass | |
 | `test-util-stripvtcontrolcharacters.js` | ✅ pass | |
 | `test-util-styletext.js` | ✅ pass | |
 | `test-util-text-decoder.js` | ✅ pass | |
-| `test-util-types.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: js_stream is not served by the harness |
+| `test-util-types.js` | ❌ runtime | Error: internalBinding: js_stream is not served by the harness |
 | `test-util-types-exists.js` | ✅ pass | |

@@ -28,7 +28,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-zlib-crc32.js` | ✅ pass | |
 | `test-zlib-create-raw.js` | ✅ pass | |
 | `test-zlib-deflate-constructors.js` | ✅ pass | |
-| `test-zlib-deflate-raw-inherits.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: call is not a function |
+| `test-zlib-deflate-raw-inherits.js` | ❌ runtime | TypeError: call is not a function |
 | `test-zlib-destroy-pipe.js` | ❌ parse | Mismatched function call: <anonymous> called 3 times, expected exactly 1 |
 | `test-zlib-destroy.js` | ✅ pass | |
 | `test-zlib-dictionary-fail.js` | ✅ pass | |
@@ -54,12 +54,12 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-zlib-object-write.js` | ✅ pass | |
 | `test-zlib-params.js` | ✅ pass | |
 | `test-zlib-premature-end.js` | ✅ pass | |
-| `test-zlib-random-byte-pipes.js` | ❌ type error | bundles/test-zlib-random-byte-pipes.ts:36884:10: error: [SEM0001] no field or setter '_process' on this type |
+| `test-zlib-random-byte-pipes.js` | ❌ type error | bundles/test-zlib-random-byte-pipes.ts:36993:10: error: [SEM0001] no field or setter '_process' on this type |
 | `test-zlib-reset-before-write.js` | ✅ pass | |
 | `test-zlib-sync-no-event.js` | ✅ pass | |
 | `test-zlib-truncated.js` | ✅ pass | |
 | `test-zlib-type-error.js` | ❌ runtime |  |
-| `test-zlib-unused-weak.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: gc is not a function |
+| `test-zlib-unused-weak.js` | ❌ runtime | TypeError: gc is not a function |
 | `test-zlib-unzip-one-byte-chunks.js` | ❌ assertion | AssertionError [strictEqual]: 'abc' should match 'abcdef' after zipping and unzipping |
 | `test-zlib-write-after-close.js` | ✅ pass | |
 | `test-zlib-write-after-end.js` | ✅ pass | |

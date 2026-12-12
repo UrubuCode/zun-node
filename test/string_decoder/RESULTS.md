@@ -15,4 +15,4 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 |---|---|---|
 | `test-string-decoder-end.js` | ✅ pass | |
 | `test-string-decoder-fuzz.js` | ❌ assertion | AssertionError [strictEqual]: Mismatch: |
-| `test-string-decoder.js` | ❌ type error | bundles/test-string-decoder.ts:24956:35: error: [SEM0001] no field or getter '__proto__' on this type |
+| `test-string-decoder.js` | ❌ runtime | TypeError: call is not a function |

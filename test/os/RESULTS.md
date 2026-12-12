@@ -14,7 +14,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | Test | Result | Why |
 |---|---|---|
 | `test-os.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-os-checked-function.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: os is not served by the harness |
+| `test-os-checked-function.js` | ❌ runtime | Error: internalBinding: os is not served by the harness |
 | `test-os-eol.js` | ✅ pass | |
 | `test-os-fast.js` | ✅ pass | |
 | `test-os-homedir-no-envvar.js` | ✅ pass | |

@@ -31,7 +31,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-domain-implicit-binding.js` | ✅ pass | |
 | `test-domain-implicit-fs.js` | ✅ pass | |
 | `test-domain-intercept.js` | ✅ pass | |
-| `test-domain-load-after-set-uncaught-exception-capture.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE: The 'domain' module |
+| `test-domain-load-after-set-uncaught-exception-capture.js` | ❌ runtime | Error [ERR_DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE]: The 'domain' module is in use, which is mutually exc |
 | `test-domain-multi.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-domain-multiple-errors.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-domain-nested-throw.js` | ✅ pass | |

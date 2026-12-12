@@ -19,7 +19,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-argon2.js` | ✅ pass | |
 | `test-crypto-async-sign-verify.js` | ✅ pass | |
 | `test-crypto-authenticated-stream.js` | ✅ pass | |
-| `test-crypto-authenticated.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_CRYPTO_UNSUPPORTED_OPERATION: Unsupported crypto operation |
+| `test-crypto-authenticated.js` | ❌ runtime | Error [ERR_CRYPTO_UNSUPPORTED_OPERATION]: Unsupported crypto operation |
 | `test-crypto-certificate.js` | ✅ pass | |
 | `test-crypto-cipheriv-decipheriv.js` | ✅ pass | |
 | `test-crypto-classes.js` | ✅ pass | |
@@ -47,7 +47,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-ecdh-setpublickey-deprecation.js` | ✅ pass | |
 | `test-crypto-encap-decap.js` | ✅ pass | |
 | `test-crypto-encoding-validation-error.js` | ✅ pass | |
-| `test-crypto-fips.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: crypto is not served by the harness |
+| `test-crypto-fips.js` | ❌ runtime | Error: internalBinding: crypto is not served by the harness |
 | `test-crypto-from-binary.js` | ✅ pass | |
 | `test-crypto-gcm-explicit-short-tag.js` | ✅ pass | |
 | `test-crypto-gcm-implicit-short-tag.js` | ✅ pass | |
@@ -56,7 +56,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-hash.js` | ✅ pass | |
 | `test-crypto-hkdf.js` | ✅ pass | |
 | `test-crypto-hmac.js` | ✅ pass | |
-| `test-crypto-key-objects-messageport.js` | ❌ parse | TypeError: export is not a function |
+| `test-crypto-key-objects-messageport.js` | ❌ parse | Error [ERR_METHOD_NOT_IMPLEMENTED]: The worker_threads.moveMessagePortToContext (a second realm is a VM facili |
 | `test-crypto-key-objects-to-crypto-key.js` | ✅ pass | |
 | `test-crypto-key-objects.js` | ❌ parse | bundles/test-crypto-key-objects.ts: error: parse error: "Expected ',' or ']' but found 'Identifier'", labels:  |
 | `test-crypto-keygen-async-dsa-key-object.js` | ✅ pass | |
@@ -92,7 +92,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-keygen-sync.js` | ✅ pass | |
 | `test-crypto-keygen.js` | ❌ timeout |  |
 | `test-crypto-lazy-transform-writable.js` | ✅ pass | |
-| `test-crypto-no-algorithm.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_CRYPTO_FIPS_UNAVAILABLE: Cannot set FIPS mode in a non-FIPS build |
+| `test-crypto-no-algorithm.js` | ❌ runtime | Error [ERR_CRYPTO_FIPS_UNAVAILABLE]: Cannot set FIPS mode in a non-FIPS build. |
 | `test-crypto-oaep-zero-length.js` | ✅ pass | |
 | `test-crypto-oneshot-hash-xof.js` | ✅ pass | |
 | `test-crypto-oneshot-hash.js` | ✅ pass | |
@@ -102,10 +102,10 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-pbkdf2.js` | ✅ pass | |
 | `test-crypto-pqc-key-objects-ml-dsa.js` | ✅ pass | |
 | `test-crypto-pqc-key-objects-ml-kem.js` | ✅ pass | |
-| `test-crypto-pqc-key-objects-slh-dsa.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_CRYPTO_UNSUPPORTED_OPERATION: Unsupported crypto operation |
+| `test-crypto-pqc-key-objects-slh-dsa.js` | ❌ unsupported import/require | Error [ERR_CRYPTO_UNSUPPORTED_OPERATION]: Unsupported crypto operation |
 | `test-crypto-pqc-keygen-ml-dsa.js` | ✅ pass | |
 | `test-crypto-pqc-keygen-ml-kem.js` | ✅ pass | |
-| `test-crypto-pqc-keygen-slh-dsa.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'type' must be a supported key ty |
+| `test-crypto-pqc-keygen-slh-dsa.js` | ❌ parse | TypeError [ERR_INVALID_ARG_VALUE]: The argument 'type' must be a supported key type. Received 'slh-dsa-sha2-12 |
 | `test-crypto-pqc-sign-verify-ml-dsa.js` | ✅ pass | |
 | `test-crypto-prime.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
 | `test-crypto-private-decrypt-gh32240.js` | ✅ pass | |
@@ -115,7 +115,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-randomfillsync-regression.js` | ✅ pass | |
 | `test-crypto-randomuuid.js` | ✅ pass | |
 | `test-crypto-rsa-dsa.js` | ✅ pass | |
-| `test-crypto-scrypt.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_CRYPTO_INVALID_SCRYPT_PARAMS: Invalid scrypt params |
+| `test-crypto-scrypt.js` | ❌ parse | RangeError [ERR_CRYPTO_INVALID_SCRYPT_PARAMS]: Invalid scrypt params |
 | `test-crypto-sec-level.js` | ✅ pass | |
 | `test-crypto-secret-keygen.js` | ✅ pass | |
 | `test-crypto-secure-heap.js` | ❌ assertion | AssertionError [match]: The input did not match the regular expression /--secure-heap must be a power of 2/. I |
@@ -123,7 +123,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-crypto-stream.js` | ✅ pass | |
 | `test-crypto-subtle-cross-realm.js` | ✅ pass | |
 | `test-crypto-subtle-zero-length.js` | ✅ pass | |
-| `test-crypto-update-encoding.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: undefined is not a function |
+| `test-crypto-update-encoding.js` | ❌ runtime | TypeError: undefined is not a function |
 | `test-crypto-verify-failure.js` | ✅ pass | |
 | `test-crypto-webcrypto-aes-decrypt-tag-too-small.js` | ✅ pass | |
 | `test-crypto-worker-thread.js` | ✅ pass | |

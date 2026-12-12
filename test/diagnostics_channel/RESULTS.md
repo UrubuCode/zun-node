@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-diagnostics-channel*.js`. Gene
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`██████████████████░░░░░░` **77.5%** — 38 / 49 Node `test-diagnostics-channel*` tests passing
+`███████████████████░░░░░` **79.5%** — 39 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -33,10 +33,10 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-http2-server-stream-finish.js` | ✅ pass | |
 | `test-diagnostics-channel-http2-server-stream-start.js` | ✅ pass | |
 | `test-diagnostics-channel-memory-leak.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-memory-leak.js: |
-| `test-diagnostics-channel-module-import-error.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-diagnostics-channel-module-import-error.js` | ❌ parse | ReferenceError: module is not defined |
 | `test-diagnostics-channel-module-import.js` | ❌ parse | Mismatched function call: function should not have been called |
 | `test-diagnostics-channel-module-require-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-module-require-error.js: |
-| `test-diagnostics-channel-module-require.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: module is not defined |
+| `test-diagnostics-channel-module-require.js` | ❌ parse | ReferenceError: module is not defined |
 | `test-diagnostics-channel-net-client-socket-tls.js` | ✅ pass | |
 | `test-diagnostics-channel-net.js` | ✅ pass | |
 | `test-diagnostics-channel-object-channel-pub-sub.js` | ✅ pass | |
@@ -54,7 +54,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-tracing-channel-promise-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-error.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-run-stores.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
-| `test-diagnostics-channel-tracing-channel-promise-unhandled.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-diagnostics-channel-tracing-channel-promise-unhandled.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync-error.js` | ✅ pass | |

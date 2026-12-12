@@ -20,8 +20,8 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-assert-encoding-error.js` | ✅ pass | |
 | `test-fs-buffer.js` | ✅ pass | |
 | `test-fs-buffertype-writesync.js` | ✅ pass | |
-| `test-fs-chmod.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The fs.lchmod method is not implemented |
-| `test-fs-chmod-mask.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_METHOD_NOT_IMPLEMENTED: The fs.lchmod method is not implemented |
+| `test-fs-chmod.js` | ❌ parse | Error [ERR_METHOD_NOT_IMPLEMENTED]: The fs.lchmod method is not implemented |
+| `test-fs-chmod-mask.js` | ❌ parse | Error [ERR_METHOD_NOT_IMPLEMENTED]: The fs.lchmod method is not implemented |
 | `test-fs-chown-negative-one.js` | ✅ pass | |
 | `test-fs-chown-type-check.js` | ✅ pass | |
 | `test-fs-close.js` | ✅ pass | |
@@ -29,7 +29,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-constants.js` | ✅ pass | |
 | `test-fs-copyfile.js` | ✅ pass | |
 | `test-fs-copyfile-respect-permissions.js` | ✅ pass | |
-| `test-fs-cp-sync-dereference.js` | ❌ runtime | zun: runtime error: unhandled exception: __FsUvError: EISDIR: illegal operation on a directory, copyfile '/tmp |
+| `test-fs-cp-sync-dereference.js` | ❌ parse | Error: EISDIR: illegal operation on a directory, copyfile '/tmp/.tmp.zun-node.2694091/a' -> '/tmp/.tmp.zun-nod |
 | `test-fs-error-messages.js` | ✅ pass | |
 | `test-fs-exists.js` | ✅ pass | |
 | `test-fs-existssync-false.js` | ✅ pass | |
@@ -37,7 +37,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-fchmod.js` | ✅ pass | |
 | `test-fs-fchown.js` | ✅ pass | |
 | `test-fs-fchown-negative-one.js` | ✅ pass | |
-| `test-fs-filehandle.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: fs is not served by the harness |
+| `test-fs-filehandle.js` | ❌ runtime | Error: internalBinding: fs is not served by the harness |
 | `test-fs-filehandle-use-after-close.js` | ✅ pass | |
 | `test-fs-fmap.js` | ✅ pass | |
 | `test-fs-fsync.js` | ✅ pass | |
@@ -58,7 +58,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-null-bytes.js` | ✅ pass | |
 | `test-fs-open.js` | ✅ pass | |
 | `test-fs-opendir.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
-| `test-fs-open-flags.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'refresh') |
+| `test-fs-open-flags.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'refresh') |
 | `test-fs-open-mode-mask.js` | ✅ pass | |
 | `test-fs-open-no-close.js` | ✅ pass | |
 | `test-fs-open-numeric-flags.js` | ✅ pass | |
@@ -73,13 +73,13 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-promises-file-handle-dispose.js` | ✅ pass | |
 | `test-fs-promises-file-handle-op-errors.js` | ❌ assertion | AssertionError [rejects]: Missing expected rejection (Error). |
 | `test-fs-promises-file-handle-read.js` | ✅ pass | |
-| `test-fs-promises-file-handle-read-worker.js` | ❌ runtime | UnhandledPromiseRejection: DataCloneError: #<FileHandle> could not be cloned. |
+| `test-fs-promises-file-handle-read-worker.js` | ❌ runtime | DataCloneError: #<FileHandle> could not be cloned. |
 | `test-fs-promises-file-handle-stat.js` | ✅ pass | |
 | `test-fs-promises-file-handle-stream.js` | ✅ pass | |
 | `test-fs-promises-file-handle-sync.js` | ✅ pass | |
 | `test-fs-promises-file-handle-truncate.js` | ✅ pass | |
 | `test-fs-promises-file-handle-write.js` | ✅ pass | |
-| `test-fs-promises-readfile.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: fs is not served by the harness |
+| `test-fs-promises-readfile.js` | ❌ runtime | Error: internalBinding: fs is not served by the harness |
 | `test-fs-promises-readfile-empty.js` | ✅ pass | |
 | `test-fs-promises-readfile-with-fd.js` | ✅ pass | |
 | `test-fs-promises-watch.js` | ✅ pass | |
@@ -95,7 +95,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-readdir-pipe.js` | ✅ pass | |
 | `test-fs-readdir-recursive.js` | ✅ pass | |
 | `test-fs-readdir-stack-overflow.js` | ❌ timeout |  |
-| `test-fs-readdir-types.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: fs is not served by the harness |
+| `test-fs-readdir-types.js` | ❌ runtime | Error: internalBinding: fs is not served by the harness |
 | `test-fs-readdir-types-symlinks.js` | ✅ pass | |
 | `test-fs-readdir-ucs2.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-fs-read-empty-buffer.js` | ✅ pass | |
@@ -118,7 +118,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-read-offset-null.js` | ✅ pass | |
 | `test-fs-read-optional-params.js` | ✅ pass | |
 | `test-fs-read-promises-optional-params.js` | ✅ pass | |
-| `test-fs-read-stream.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: value is not a constructor |
+| `test-fs-read-stream.js` | ❌ assertion | TypeError: value is not a constructor |
 | `test-fs-read-stream-concurrent-reads.js` | ❌ assertion | AssertionError [==]: Retaining 131072000 bytes in ABs for 2000 chunks of size 170 |
 | `test-fs-read-stream-double-close.js` | ✅ pass | |
 | `test-fs-read-stream-encoding.js` | ✅ pass | |
@@ -151,10 +151,10 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-rmdir-type-check.js` | ✅ pass | |
 | `test-fs-sir-writes-alot.js` | ✅ pass | |
 | `test-fs-stat.js` | ❌ parse | Mismatched function call: mustSucceed received an error: EBADF: bad file descriptor, fstat |
-| `test-fs-stat-bigint.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot convert a BigInt value to a number |
+| `test-fs-stat-bigint.js` | ❌ runtime | TypeError: Cannot convert a BigInt value to a number |
 | `test-fs-statfs.js` | ✅ pass | |
 | `test-fs-stream-construct-compat-error-read.js` | ❌ parse | Error: ENOENT: no such file or directory, open '/doesnotexist' |
-| `test-fs-stream-construct-compat-error-write.js` | ❌ parse | Error: EEXIST: file already exists, open '/tmp/.tmp.zun-node.1199834/dummy' |
+| `test-fs-stream-construct-compat-error-write.js` | ❌ parse | Error: EEXIST: file already exists, open '/tmp/.tmp.zun-node.2276061/dummy' |
 | `test-fs-stream-construct-compat-graceful-fs.js` | ❌ parse | Mismatched function call: ReadStream$open called 0 times, expected exactly 1 |
 | `test-fs-stream-construct-compat-old-node.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-fs-stream-destroy-emit-error.js` | ✅ pass | |
@@ -163,18 +163,18 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-stream-options.js` | ✅ pass | |
 | `test-fs-symlink.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (TypeError). |
 | `test-fs-symlink-buffer-path.js` | ✅ pass | |
-| `test-fs-symlink-dir.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: undefined is not a function |
+| `test-fs-symlink-dir.js` | ❌ runtime | TypeError: undefined is not a function |
 | `test-fs-symlink-dir-junction.js` | ✅ pass | |
 | `test-fs-symlink-dir-junction-relative.js` | ✅ pass | |
 | `test-fs-symlink-longpath.js` | ✅ pass | |
-| `test-fs-sync-fd-leak.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: fs is not served by the harness |
-| `test-fs-syncwritestream.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[1]' is not supported by th |
+| `test-fs-sync-fd-leak.js` | ❌ runtime | Error: internalBinding: fs is not served by the harness |
+| `test-fs-syncwritestream.js` | ❌ parse | TypeError [ERR_INVALID_ARG_VALUE]: The argument 'stdio[1]' is not supported by this runtime (use 'pipe', 'igno |
 | `test-fs-timestamp-parsing-error.js` | ✅ pass | |
 | `test-fs-truncate.js` | ✅ pass | |
 | `test-fs-truncate-clear-file-zero.js` | ✅ pass | |
 | `test-fs-truncate-sync.js` | ✅ pass | |
 | `test-fs-unlink-type-check.js` | ✅ pass | |
-| `test-fs-utils-get-dirents.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: internalBinding: constants is not served by the harness |
+| `test-fs-utils-get-dirents.js` | ❌ runtime | Error: internalBinding: constants is not served by the harness |
 | `test-fs-util-validateoffsetlength.js` | ✅ pass | |
 | `test-fs-utimes.js` | ✅ pass | |
 | `test-fs-watch.js` | ✅ pass | |
@@ -200,7 +200,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-watch-recursive-update-file.js` | ✅ pass | |
 | `test-fs-watch-recursive-validate.js` | ✅ pass | |
 | `test-fs-watch-recursive-watch-file.js` | ✅ pass | |
-| `test-fs-watch-ref-unref.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: unref is not a function |
+| `test-fs-watch-ref-unref.js` | ❌ runtime | TypeError: unref is not a function |
 | `test-fs-watch-stop-async.js` | ✅ pass | |
 | `test-fs-watch-stop-sync.js` | ✅ pass | |
 | `test-fs-whatwg-url.js` | ❌ assertion | AssertionError [==]: false == true |
@@ -216,7 +216,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-fs-writefile-with-fd.js` | ✅ pass | |
 | `test-fs-write-negativeoffset.js` | ✅ pass | |
 | `test-fs-write-no-fd.js` | ✅ pass | |
-| `test-fs-write-optional-params.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-fs-write-optional-params.js` | ❌ parse | Error: This error originated either by throwing inside of an async function without a catch block, or by rejec |
 | `test-fs-write-reuse-callback.js` | ❌ parse | TypeError: gc is not a function |
 | `test-fs-write-sigxfsz.js` | ❌ assertion | zun-node-run: the bundler failed for test/parallel/test-fs-write-sigxfsz.js |
 | `test-fs-write-stream.js` | ✅ pass | |
