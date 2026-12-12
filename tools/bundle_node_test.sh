@@ -2161,10 +2161,11 @@ my %taken = map { $_ => 1 } split ' ', ($ENV{TOP_DECLS} // '');
 # `const { EventEmitter } = events;`, unpacked to `const EventEmitter =
 # events.EventEmitter;`, names the module's own class again. The binding is
 # dropped, not renamed: `new events.EventEmitter()` already reads the class by
-# that name, possibly above the declaration.
+# that name, possibly above the declaration. Classes only: `url.format` is not
+# the `format` some other module declares.
 my %module = map { $_ => 1 } grep { defined } map { /^\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*__node_\w+\s*;/ ? $1 : undef } @lines;
 for my $l (@lines) {
-  $l =~ s{(?<![\w\$])(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*([A-Za-z_\$][\w\$]*)\.\1\s*;}{($taken{$1} && ($taken{$2} || $module{$2} || $2 =~ /^__node_/)) ? '' : $&}ge;
+  $l =~ s{(?<![\w\$])(?:const|let|var)\s+([A-Z][\w\$]*)\s*=\s*([A-Za-z_\$][\w\$]*)\.\1\s*;}{($taken{$1} && ($taken{$2} || $module{$2} || $2 =~ /^__node_/)) ? '' : $&}ge;
 }
 # Names some function of the inlined modules declares locally. A top-level `let`
 # of the test that is reassigned, or a top-level function, that shares such a
@@ -2178,8 +2179,13 @@ for my $l (@lines) { $l = '' if $l =~ /^\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$
 # Pass 1: top-level blocks (a line that is exactly `{` .. exactly `}`), and the
 # names each declares at its own indentation; and the top-level names.
 my (@blocks, %count, $cur, %top, %mutable);
-for my $i (0 .. $#lines) {
-  my $l = $lines[$i];
+# Declarations are looked for outside template literals: the source of an eval
+# worker declares names of its own.
+my $scan = join "\n", @lines;
+$scan =~ s{(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*"|//[^\n]*)|`((?:[^`\\]|\\.)*)`}{ if (defined $1) { $1 } else { (my $t = $2) =~ s/[^\n]//g; "`$t`" } }gse;
+my @scan = split /\n/, $scan, -1;
+for my $i (0 .. $#scan) {
+  my $l = $scan[$i];
   if (!defined $cur && $l =~ /^\{\s*$/) { $cur = { from => $i, names => {} }; next; }
   if (defined $cur && $l =~ /^\}\s*$/) { $cur->{to} = $i; push @blocks, $cur; $count{$_}++ for keys %{$cur->{names}}; undef $cur; next; }
   if (defined $cur && $l =~ /^  (?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\(|class\s+([A-Za-z_\$][\w\$]*))/) { $cur->{names}{$1 // $2 // $3} = 1; }
@@ -2189,7 +2195,7 @@ for my $i (0 .. $#lines) {
 }
 # Names bound by a top-level object pattern, on one line or several.
 {
-  my $text = join "\n", @lines;
+  my $text = $scan;
   while ($text =~ /^(?:const|let|var)\s*\{([^{}]*)\}\s*=/mg) {
     for my $entry (split /,/, $1) {
       $entry =~ s/=.*//s;
@@ -2290,6 +2296,7 @@ EOF_BLOCKS
 # therefore spelled with `new`; a member access, an existing `new` and a
 # `function Readable(` declaration are left alone.
 CALL_STREAM_CLASSES='s/(?<![\w\$.])(?<!new )(?<!function )((?:stream\.)?(?:Readable|Writable|Duplex|Transform|PassThrough)\()/new $1/g'
+CALL_STREAM_CLASSES="$CALL_STREAM_CLASSES"';s/(?<![\w\$.])(?<!new )(?<!function )((?:zlib\.)?(?:Deflate|Inflate|Gzip|Gunzip|DeflateRaw|InflateRaw|Unzip|BrotliCompress|BrotliDecompress|ZstdCompress|ZstdDecompress)\()/new $1/g'
 
 # ---------------------------------------------------------------------------
 # Emit the bundle.
