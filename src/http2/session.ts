@@ -1070,12 +1070,12 @@ function __h2SubmitRequest(self: any, stream: any, prepared: any, options: any, 
   h.nextId = id + 2;
   const record: any = __h2NewStream(h, id);
   record.head = prepared.method === "HEAD";
-  record.trailers = st.hasTrailers === true;
+  record.trailers = st.hasTrailers === true && options.endStream !== true;
   let size = 0;
   for (const field of prepared.fields) size += typeof field === "string" ? Number(field.length) : 0;
   const tooLong: boolean = h.maxSendHeaders !== undefined && size > Number(h.maxSendHeaders);
   __h2StreamReady(stream, record, function (): void {
-    if (!tooLong) __h2SendHeaders(h, record, prepared.fields, options.endStream === true && record.trailers !== true);
+    if (!tooLong) __h2SendHeaders(h, record, prepared.fields, options.endStream === true);
   });
   if (tooLong) {
     // NGHTTP2_ERR_FRAME_SIZE_ERROR: reported instead of sent.

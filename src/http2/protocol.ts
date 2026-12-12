@@ -139,11 +139,11 @@ function __h2SendSettings(h: any, settings: any, done: any): boolean {
 function __h2PackSettings(settings: any): string {
   const pairs: any[] = [
     [1, settings.headerTableSize],
-    [3, settings.maxConcurrentStreams],
-    [5, settings.maxFrameSize],
-    [4, settings.initialWindowSize],
-    [6, settings.maxHeaderSize === undefined ? settings.maxHeaderListSize : settings.maxHeaderSize],
     [2, settings.enablePush === undefined ? undefined : settings.enablePush === true ? 1 : 0],
+    [3, settings.maxConcurrentStreams],
+    [4, settings.initialWindowSize],
+    [5, settings.maxFrameSize],
+    [6, settings.maxHeaderSize === undefined ? settings.maxHeaderListSize : settings.maxHeaderSize],
     [8, settings.enableConnectProtocol === undefined ? undefined : settings.enableConnectProtocol === true ? 1 : 0],
   ];
   const custom: any = settings.customSettings;

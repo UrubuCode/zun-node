@@ -959,7 +959,7 @@ HOIST_FORWARD_CONSTS='
       $first = $i;
     }
     my $cut = $first;
-    while ($cut > 0) { $l[$cut] =~ /^(\s*)/; last if $l[$cut] !~ /^\s*$/ && length($1) <= length($ind); $cut--; }
+    while ($cut > 0) { $l[$cut] =~ /^(\s*)/; last if $l[$cut] !~ /^\s*(?:$|[}\])?:.&|+,])/ && length($1) <= length($ind); $cut--; }
     $l[$i] =~ s/^(\s+)const\s+([A-Za-z_\$][\w\$]*)\s*(?::\s*any\s*)?=/$1$2 =/;
     $l[$cut] =~ s/^(\s*)/$1let $name: any; /;
   }

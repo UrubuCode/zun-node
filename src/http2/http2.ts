@@ -440,9 +440,10 @@ function __h2SubmitResponse(self: any, prepared: any, fields: any[], options: an
   st.headersSent = true;
   if (options.waitForTrailers) {
     st.hasTrailers = true;
-    st.record.trailers = true;
+    // An empty payload ends with the headers, so no trailers are asked for.
+    st.record.trailers = !options.endStream;
   }
-  __h2SendHeaders(h, st.record, fields, !!options.endStream && !options.waitForTrailers);
+  __h2SendHeaders(h, st.record, fields, !!options.endStream);
   __h2Pump(h);
 }
 
@@ -866,9 +867,7 @@ function __h2Connect(target: any, opts?: any, cb?: any): any {
 function __h2GetDefaultSettings(): any {
   const out: any = Object.create(null);
   const from: any = __h2DefaultSettings();
-  for (const key of Object.keys(from)) {
-    if (key !== "enableConnectProtocol") out[key] = from[key];
-  }
+  for (const key of Object.keys(from)) out[key] = from[key];
   return out;
 }
 
