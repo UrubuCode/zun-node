@@ -455,7 +455,7 @@ function __evInvalidArgValueMessage(name: string, value: any, reason: string): s
 }
 
 class ERR_OUT_OF_RANGE extends NodeRangeError {
-  constructor(name: string, range: string, actual: any) {
+  constructor(name?: any, range?: any, actual?: any) {
     super(
       "ERR_OUT_OF_RANGE",
       'The value of "' + name + '" is out of range. It must be ' + range + ". Received " +

@@ -422,7 +422,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-buffer:start -->
 ### Node.js v25 `buffer` compatibility
 
-`██████████████░░░░░░░░░░` **60.9%** — 39 / 64 Node `test-buffer*` tests passing
+`███████████████░░░░░░░░░` **62.5%** — 40 / 64 Node `test-buffer*` tests passing
 <!-- node-buffer:end -->
 
 > `buffer` is the first module whose central object is **the engine's**, not

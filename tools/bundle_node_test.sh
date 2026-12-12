@@ -1940,6 +1940,41 @@ if grep -q "timers\.enable" "$OUT" && grep -q "^// ==== test body ====" "$OUT"; 
     }
   ' "$OUT"
 fi
+# `Buffer()` / `new Buffer()` and DEP0005.
+#
+# Node emits the DEP0005 deprecation warning from `lib/buffer.js` the first
+# time the legacy constructor is called from code outside `node_modules`
+# (always, under `--pending-deprecation`). The constructor here is the
+# engine's global, which knows nothing of `process`, so the warning is this
+# library's to emit: every call of the legacy constructor in the *test body*
+# (never in the inlined modules) goes through `__bufLegacyBuffer`, which emits
+# the warning once and then calls the engine constructor. A test body is never
+# inside `node_modules`, so the warning is unconditional. Member reads
+# (`x.Buffer(`), names ending in `Buffer`, quoted text and the `<Buffer (`
+# spelling of an inspected buffer inside a regular expression are left alone.
+if grep -q "^// ==== test body ====" "$OUT" \
+   && sed -n '/^\/\/ ==== test body ====/,/^\/\/ ==== harness epilogue/p' "$OUT" \
+      | grep -vE '^\s*//' | grep -qP '(?<![.\w$])(?:new\s+)?Buffer\s*\('; then
+  perl -pi -e '
+    if (/^\/\/ ==== test body ====/) {
+      $body = 1;
+      $_ = "let __bufLegacyWarned: boolean = false;\n"
+         . "function __bufLegacyBuffer(a?: any, b?: any, c?: any): Buffer {\n"
+         . "  if (!__bufLegacyWarned) {\n"
+         . "    __bufLegacyWarned = true;\n"
+         . "    process.emitWarning(\x27Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.\x27, \x27DeprecationWarning\x27, \x27DEP0005\x27);\n"
+         . "  }\n"
+         . "  return new Buffer(a, b, c);\n"
+         . "}\n" . $_;
+      next;
+    }
+    $body = 0 if /^\/\/ ==== harness epilogue/;
+    if ($body && !/^\s*\/\//) {
+      s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(?<![.\w\$<])(?:new\s+)?Buffer(\s*\()}{defined $1 ? $1 : "__bufLegacyBuffer$2"}ge;
+    }
+  ' "$OUT"
+fi
+
 # Any `require` left over means the test needs a module the bundler does not
 # know; fail loudly rather than letting the engine report a mystery.
 if grep -n "require(" "$OUT" | grep -v "^[0-9]*: *[*/]" >/dev/null 2>&1; then
