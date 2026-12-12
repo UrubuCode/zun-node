@@ -1855,7 +1855,7 @@ function __perfTimerify(fn?: any, options?: any): any {
 // the target is contained and the three methods forward to it — the same
 // relationship `Performance` has with `EventTarget` as far as anything
 // observable goes.
-const __perfEventTarget: any = new EventTarget();
+const __perfEventTarget: any = new __web.EventTarget();
 
 // The engine's `EventTarget` rejects a boxed function (`common.mustCall`'s
 // shape, "invalid argument to built-in function"), and an unboxed wrapper that
@@ -1880,7 +1880,7 @@ function __perfListenerAdapter(listener: any, create: boolean): any {
 }
 
 function __perfDispatchBufferFull(type: string): void {
-  __perfEventTarget.dispatchEvent(new Event(type));
+  __perfEventTarget.dispatchEvent(new __web.Event(type));
 }
 
 // `webidl.convertToInt('maxSize', value, 32)` for an unsigned long: anything

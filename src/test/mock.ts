@@ -559,7 +559,6 @@ class MockTimers {
         // `getEventListeners` reads the tracking table in src/events/events.ts.
         if (hasSignal && listener.fn !== null) {
           signal.removeEventListener("abort", listener.fn);
-          __eventsTrackTargetListener(signal, "abort", listener.fn, false);
         }
         resolve(result);
       }, isImmediate ? -1 : ms, []);
@@ -569,7 +568,6 @@ class MockTimers {
           reject(new AbortError(undefined, { cause: signal.reason }));
         };
         signal.addEventListener("abort", listener.fn, { once: true });
-        __eventsTrackTargetListener(signal, "abort", listener.fn, true);
       }
     });
   }
@@ -689,7 +687,6 @@ class MockTimers {
     const detach = (): void => {
       if (listener.fn !== null) {
         signal.removeEventListener("abort", listener.fn);
-        __eventsTrackTargetListener(signal, "abort", listener.fn, false);
         listener.fn = null;
       }
     };
@@ -710,7 +707,6 @@ class MockTimers {
           fail(new AbortError(undefined, { cause: signal.reason }));
         };
         signal.addEventListener("abort", listener.fn, { once: true });
-        __eventsTrackTargetListener(signal, "abort", listener.fn, true);
       }
     }
     const iterator: any = {

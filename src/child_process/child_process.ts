@@ -1633,7 +1633,6 @@ function __cpWireAbortSignal(child: any, signal: any, killSignal: string): void 
   // initializer's closure is not visible there (UrubuCode/zun#103).
   const holder: any = { fn: null };
   const onAbort: any = function (): void {
-    __eventsTrackTargetListener(signal, "abort", holder.fn, false);
     if (child._handle === null) return;
     if (child.kill(killSignal)) {
       child.emit("error", new AbortError(undefined, { cause: signal.reason }));
@@ -1647,10 +1646,8 @@ function __cpWireAbortSignal(child: any, signal: any, killSignal: string): void 
   signal.addEventListener("abort", onAbort, { once: true });
   // The host EventTarget has no listener reader; tracked so
   // `events.getEventListeners(signal, 'abort')` sees this one.
-  __eventsTrackTargetListener(signal, "abort", onAbort, true);
   child.once("exit", function (): void {
     signal.removeEventListener("abort", onAbort);
-    __eventsTrackTargetListener(signal, "abort", onAbort, false);
   });
 }
 

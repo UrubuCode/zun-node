@@ -366,7 +366,9 @@ test/reporters __node_test_reporters -
 internal/test_runner/utils __node_internal_test_runner_utils -
 internal/timers __node_internal_timers -
 internal/linkedlist __node_internal_linkedlist -
-internal/event_target __node_internal_event_target NodeEventTarget
+internal/event_target __node_internal_event_target -
+internal/abort_controller __node_internal_abort_controller -
+internal/webidl __node_internal_webidl -
 v8 __node_v8 Serializer,Deserializer,DefaultSerializer,DefaultDeserializer,GCProfiler
 tty __node_tty ReadStream,WriteStream
 internal/tty __node_internal_tty -
@@ -408,6 +410,8 @@ module __node_module Module,builtinModules,isBuiltin,createRequire,SourceMap,str
 BUNDLE_FILES="
 src/util/util.ts
 src/events/events.ts
+src/web/runtime.ts
+src/web/events.ts
 src/process/process.ts
 src/assert/assert.ts
 src/path/path.ts
@@ -1586,6 +1590,16 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   printf "s|require('\\(node:\\)\\{0,1\\}path/posix')|posix|g\n"
   printf "s|require('\\(node:\\)\\{0,1\\}path/win32')|win32|g\n"
 
+  # The classes src/web declares under names the engine's prelude has too:
+  # `new X`, `instanceof X` and `extends X` resolve to the prelude's class
+  # whatever the name is bound to, so there they are read off `__web`.
+  printf '%s\n' "s#\(\(^\|[^A-Za-z0-9_\$.]\)\(new\|instanceof\|extends\)[[:space:]]\{1,\}\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\)\([^A-Za-z0-9_\$]\|\$\)#\1__web.\4\5#g"
+  # The bare name is the engine's, the property this library's.
+  if ! grep -Eq "(const|let|var|function)[[:space:]]+structuredClone|[{,][[:space:]]*structuredClone[[:space:]]*[},]" "$SRC"; then
+    printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)structuredClone(#\1__webStructuredClone(#g"
+  fi
+  # So does a static member (`AbortSignal.abort()`).
+  printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\)\.\([A-Za-z]\)#\1__web.\2.\3#g"
   # The bare global `crypto`, in a test that binds no `crypto` of its own: the
   # name belongs to the engine's prelude, the property to this library.
   case "$SRC_TEXT" in *subtle*)

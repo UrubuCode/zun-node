@@ -3833,7 +3833,7 @@ function transferableAbortSignal(signal: any): any {
 }
 
 function transferableAbortController(): any {
-  const controller: any = new AbortController();
+  const controller: any = new __web.AbortController();
   transferableAbortSignal(controller.signal);
   return controller;
 }

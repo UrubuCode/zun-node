@@ -65,7 +65,7 @@ class CryptoKey {
 }
 
 function __cDomError(name: string, message: string): any {
-  return new DOMException(message, name);
+  return new __web.DOMException(message, name);
 }
 
 function __wcCaused(error: any, cause: any): any {

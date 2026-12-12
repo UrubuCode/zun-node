@@ -970,7 +970,6 @@ function __timerDetachAbort(record: any): void {
   if (signal === undefined || signal === null) return;
   if (handler === undefined || handler === null) return;
   signal.removeEventListener("abort", handler);
-  __eventsTrackTargetListener(signal, "abort", handler, false);
   record.handler = undefined;
 }
 
@@ -1093,7 +1092,6 @@ function __timerAttachAbort(record: any): void {
   record.handler = handler;
   const signal: any = record.signal;
   signal.addEventListener("abort", handler);
-  __eventsTrackTargetListener(signal, "abort", handler, true);
   __timerAbortHandlers.byKey[key] = handler;
 }
 
@@ -1165,7 +1163,6 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
       }
     };
     signal.addEventListener("abort", abortHandler);
-    __eventsTrackTargetListener(signal, "abort", abortHandler, true);
   }
 
   try {
@@ -1188,7 +1185,6 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
     delete records[key];
     if (signal !== undefined && signal !== null && abortHandler !== undefined) {
       signal.removeEventListener("abort", abortHandler);
-      __eventsTrackTargetListener(signal, "abort", abortHandler, false);
     }
   }
 }

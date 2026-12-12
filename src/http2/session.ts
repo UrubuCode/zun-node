@@ -1134,10 +1134,8 @@ function __h2Request(self: any, given: any, opts: any): any {
     if (signal.aborted === true) abort();
     else {
       signal.addEventListener("abort", abort, { once: true });
-      __eventsTrackTargetListener(signal, "abort", abort, true);
       stream.once("close", function (): void {
         signal.removeEventListener("abort", abort);
-        __eventsTrackTargetListener(signal, "abort", abort, false);
       });
     }
   }

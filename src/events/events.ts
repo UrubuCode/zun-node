@@ -1641,10 +1641,7 @@ function __eventsIsEmitterLike(value: any): boolean {
 function __eventsIsEventTargetLike(value: any): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value !== "object") return false;
-  if (value instanceof EventTarget) return true;
-  // An AbortSignal is an EventTarget, but `signal instanceof EventTarget` is
-  // false in this engine, so the concrete class is checked too.
-  if (value instanceof AbortSignal) return true;
+  if (value instanceof __web.EventTarget) return true;
   return __evDuck(value, "addEventListener") && __evDuck(value, "dispatchEvent");
 }
 
@@ -1654,15 +1651,15 @@ function __eventsGetEventListeners(emitterOrTarget: any, type: any): any[] {
       return emitterOrTarget.listeners(type);
     }
     if (__eventsIsEventTargetLike(emitterOrTarget)) {
-      // The engine's EventTarget keeps its handler list internal and exposes no
-      // reader, so there is nothing to enumerate; an empty list is the honest
-      // answer rather than a wrong one.
-      const tracked: any = __evTableGet(__eventsTargetListeners, emitterOrTarget);
-      if (tracked === undefined) return [];
-      const forType: any = tracked[String(type)];
-      if (forType === undefined) return [];
       const out: any[] = [];
-      for (const entry of forType) out.push(entry);
+      const lists: any = emitterOrTarget[__webRequire("internal/event_target").kEvents];
+      const root: any = lists === undefined ? undefined : lists.get(type);
+      let handler: any = root === undefined ? undefined : root.next;
+      while (handler !== undefined) {
+        const held: any = handler.listener;
+        out.push(held !== null && held !== undefined && typeof held.deref === "function" ? held.deref() : held);
+        handler = handler.next;
+      }
       return out;
     }
   }
@@ -1695,49 +1692,13 @@ function __evTableSet(table: any, key: any, value: any): void {
   table.set(key, value);
 }
 
-// EventTarget listeners added through this module are tracked so
-// `getEventListeners` can answer for them (the host EventTarget has no reader).
-const __eventsTargetListeners: any = __evTableNew();
-
-function __eventsTrackTargetListener(target: any, type: any, listener: any, add: boolean): void {
-  let byType: any = __evTableGet(__eventsTargetListeners, target);
-  if (byType === undefined) {
-    if (!add) return;
-    byType = Object.create(null);
-    __evTableSet(__eventsTargetListeners, target, byType);
-  }
-  const key = String(type);
-  let list: any = byType[key];
-  if (list === undefined) {
-    if (!add) return;
-    list = [];
-    byType[key] = list;
-  }
-  if (add) {
-    list.push(listener);
-    return;
-  }
-  for (let i = __evLen(list) - 1; i >= 0; i--) {
-    if (__evSame(list[i], listener)) {
-      list.splice(i, 1);
-      return;
-    }
-  }
-}
-
-const __kMaxEventTargetListeners: any = __evTableNew();
-
 function __eventsGetMaxListeners(emitterOrTarget: any): number {
   if (emitterOrTarget !== null && emitterOrTarget !== undefined) {
     if (__eventsIsEmitterLike(emitterOrTarget)) {
       return Number(emitterOrTarget.getMaxListeners());
     }
-    const stored: any = __evTableGet(__kMaxEventTargetListeners, emitterOrTarget);
+    const stored: any = emitterOrTarget[__kWebMaxListeners];
     if (typeof stored === "number") return stored;
-    // An AbortSignal opts out of the max-listeners warning entirely, so Node
-    // reports 0 (unlimited) for one that has not been given a limit.
-    if (emitterOrTarget instanceof AbortSignal) return 0;
-    if (__eventsIsEventTargetLike(emitterOrTarget)) return __evGetDefaultMaxListeners();
   }
   throw new ERR_INVALID_ARG_TYPE("emitter", ["EventEmitter", "EventTarget"], emitterOrTarget);
 }
@@ -1751,7 +1712,8 @@ function __eventsSetMaxListeners(n: any, targets: any[]): void {
   }
   for (const target of targets) {
     if (__eventsIsEventTargetLike(target)) {
-      __evTableSet(__kMaxEventTargetListeners, target, value);
+      target[__kWebMaxListeners] = value;
+      target[__kWebMaxListenersWarned] = false;
     } else if (__eventsIsEmitterLike(target)) {
       target.setMaxListeners(value);
     } else {
@@ -1772,7 +1734,6 @@ function __eventsAgnosticAdd(emitter: any, name: any, listener: any, once: boole
   }
   if (__eventsIsEventTargetLike(emitter)) {
     emitter.addEventListener(name, listener, once ? { once: true } : undefined);
-    __eventsTrackTargetListener(emitter, name, listener, true);
     return;
   }
   throw new ERR_INVALID_ARG_TYPE("emitter", "EventEmitter", emitter);
@@ -1785,7 +1746,6 @@ function __eventsAgnosticRemove(emitter: any, name: any, listener: any): void {
   }
   if (__eventsIsEventTargetLike(emitter)) {
     emitter.removeEventListener(name, listener);
-    __eventsTrackTargetListener(emitter, name, listener, false);
     return;
   }
   throw new ERR_INVALID_ARG_TYPE("emitter", "EventEmitter", emitter);
@@ -2027,10 +1987,8 @@ function __eventsAddAbortListener(signal: any, listener: any): any {
     __evCall(listener, [event]);
   };
   signal.addEventListener("abort", wrapper, { once: true });
-  __eventsTrackTargetListener(signal, "abort", wrapper, true);
   return __eventsMakeDisposable(function (): void {
     signal.removeEventListener("abort", wrapper);
-    __eventsTrackTargetListener(signal, "abort", wrapper, false);
   });
 }
 

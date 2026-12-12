@@ -184,7 +184,7 @@ function __wtDomCode(name: string): number {
 // the one raised, so `err.constructor === DOMException` and
 // `DOMException.name === 'DOMException'` hold as they do in Node.
 function __wtDomError(message: string, name: string): any {
-  const Ctor: any = DOMException;
+  const Ctor: any = __web.DOMException;
   return new Ctor(message, name);
 }
 
@@ -218,27 +218,49 @@ function __wtInspectShort(value: any): string {
   return String(value);
 }
 
-class __WtMessageEvent extends Event {
-  data: any = null;
-  origin: string = "";
-  lastEventId: string = "";
-  source: any = null;
-  ports: any[] = [];
+class __WtMessageEvent extends __web.Event {
+  #data: any = null;
+  #origin: any = "";
+  #lastEventId: any = "";
+  #source: any = null;
+  #ports: any = [];
+
+  get data(): any {
+    if (!(this instanceof __WtMessageEvent)) throw new TypeError("Illegal invocation");
+    return this.#data;
+  }
+  get origin(): any {
+    if (!(this instanceof __WtMessageEvent)) throw new TypeError("Illegal invocation");
+    return this.#origin;
+  }
+  get lastEventId(): any {
+    if (!(this instanceof __WtMessageEvent)) throw new TypeError("Illegal invocation");
+    return this.#lastEventId;
+  }
+  get source(): any {
+    if (!(this instanceof __WtMessageEvent)) throw new TypeError("Illegal invocation");
+    return this.#source;
+  }
+  get ports(): any {
+    if (!(this instanceof __WtMessageEvent)) throw new TypeError("Illegal invocation");
+    return this.#ports;
+  }
 
   constructor(type: any, init: any = null) {
     super(String(type), init);
-    this.data = null;
-    this.origin = "";
-    this.lastEventId = "";
-    this.source = null;
-    this.ports = [];
-    if (init === null || init === undefined) return;
+    this.#data = null;
+    this.#origin = "";
+    this.#lastEventId = "";
+    this.#source = null;
+    this.#ports = [];
+    // Not an early `return`: from this constructor it would answer another object.
+    if (init === null || init === undefined) init = {};
     const data: any = init.data;
-    if (data !== undefined) this.data = data;
+    if (data !== undefined) this.#data = data;
     const origin: any = init.origin;
-    if (origin !== undefined) this.origin = String(origin);
+    if (origin !== undefined) this.#origin = String(origin);
     const lastEventId: any = init.lastEventId;
-    if (lastEventId !== undefined) this.lastEventId = String(lastEventId);
+    if (lastEventId !== undefined) this.#lastEventId = String(lastEventId);
     const source: any = init.source;
     if (source !== undefined && source !== null) {
       if (!(source instanceof __WtMessagePort)) {
@@ -248,7 +270,7 @@ class __WtMessageEvent extends Event {
             "\") to be an instance of MessagePort.",
         );
       }
-      this.source = source;
+      this.#source = source;
     }
     const ports: any = init.ports;
     if (ports !== undefined && ports !== null) {
@@ -273,7 +295,7 @@ class __WtMessageEvent extends Event {
         }
         collected.push(port);
       }
-      this.ports = collected;
+      this.#ports = collected;
     }
   }
 }
@@ -445,7 +467,7 @@ function __wtCreateEvent(target: any, nodeValue: any, type: string): any {
     target.__wtReceivingPorts = null;
     return new __WtMessageEvent(type, { data: nodeValue, ports: ports });
   }
-  return new CustomEvent(type, { detail: nodeValue });
+  return new __web.CustomEvent(type, { detail: nodeValue });
 }
 
 // `kHybridDispatch`. `event` is `null` when the caller has no `Event` of its
@@ -461,8 +483,7 @@ function __wtHybridDispatch(target: any, nodeValue: any, type: string, event: an
     if (entry.removed !== true && entry.type === type) snapshot.push(entry);
   }
   if (created !== null && created !== undefined) {
-    created.target = target;
-    created.currentTarget = target;
+    created[__webEventTarget.kTarget] = target;
   }
   // The event-handler slot, dispatched last. Node keeps it in the listener list
   // at the position the first assignment put it, which this engine cannot
@@ -491,8 +512,7 @@ function __wtHybridDispatch(target: any, nodeValue: any, type: string, event: an
     if (entry.nodeStyle !== true) {
       if (created === null || created === undefined) {
         created = __wtCreateEvent(target, nodeValue, type);
-        created.target = target;
-        created.currentTarget = target;
+        created[__webEventTarget.kTarget] = target;
       }
       argument = created;
     }
@@ -837,7 +857,7 @@ function __wtIsArrayBufferLike(value: any): boolean {
   return value.constructor === undefined;
 }
 
-class __WtMessagePort extends EventTarget {
+class __WtMessagePort extends __web.EventTarget {
   // The listener list and the two event-handler slots, shared with
   // `BroadcastChannel` through the `__wt*` free functions above.
   __wtEntries: any[] = [];
@@ -919,7 +939,7 @@ class __WtMessagePort extends EventTarget {
   }
 
   dispatchEvent(event: any): boolean {
-    if (!(event instanceof Event)) {
+    if (!(event instanceof __web.Event)) {
       throw new ERR_INVALID_ARG_TYPE("event", "Event", event);
     }
     return __wtHybridDispatch(this, event, String(event.type), event);
@@ -1409,9 +1429,9 @@ function __wtFinishClose(port: any): void {
     sibling.__wtActive = false;
     sibling.__wtSibling = null;
   }
-  __wtHybridDispatch(port, undefined, "close", new Event("close"));
+  __wtHybridDispatch(port, undefined, "close", new __web.Event("close"));
   if (sibling !== null && sibling !== undefined) {
-    __wtHybridDispatch(sibling, undefined, "close", new Event("close"));
+    __wtHybridDispatch(sibling, undefined, "close", new __web.Event("close"));
   }
   __wtAsyncDestroy(port.__wtAsyncId);
   if (sibling !== null && sibling !== undefined) __wtAsyncDestroy(sibling.__wtAsyncId);
@@ -1493,7 +1513,7 @@ function __wtBroadcastList(name: string): any[] {
   return list;
 }
 
-class __WtBroadcastChannel extends EventTarget {
+class __WtBroadcastChannel extends __web.EventTarget {
   __wtEntries: any[] = [];
   __wtHandlers: any = {};
   // `any`, and the default is written in the constructor rather than here:
@@ -1546,7 +1566,7 @@ class __WtBroadcastChannel extends EventTarget {
   }
 
   dispatchEvent(event: any): boolean {
-    if (!(event instanceof Event)) {
+    if (!(event instanceof __web.Event)) {
       throw new ERR_INVALID_ARG_TYPE("event", "Event", event);
     }
     return __wtHybridDispatch(this, event, String(event.type), event);
@@ -3212,3 +3232,4 @@ const __node_worker_threads: any = {
 
 // A worker process turns this module into the worker's view of it.
 __wtBootWorker(__node_worker_threads);
+Object.defineProperty(__WtMessageEvent, "name", { value: "MessageEvent", configurable: true });

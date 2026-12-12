@@ -3860,10 +3860,8 @@ function __sAddAbortSignalNoValidate(signal: any, stream: any): any {
   } else {
     signal.addEventListener("abort", onAbort);
     // What `events.getEventListeners(signal, "abort")` answers from.
-    __eventsTrackTargetListener(signal, "abort", onAbort, true);
     const detach: any = function (): void {
       signal.removeEventListener("abort", onAbort);
-      __eventsTrackTargetListener(signal, "abort", onAbort, false);
     };
     __sEos(stream, undefined, detach);
   }
@@ -4427,7 +4425,7 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
   if (Number(list.length) === 1 && Array.isArray(list[0])) list = list[0];
   if (Number(list.length) < 2) throw new ERR_MISSING_ARGS("streams");
 
-  const ac: any = new AbortController();
+  const ac: any = new __web.AbortController();
   const signal: any = ac.signal;
   const outerSignal: any = __sIsObj(opts) ? opts.signal : undefined;
   __sValidateAbortSignal(outerSignal, "options.signal");
@@ -4892,7 +4890,7 @@ function __sFromAsyncGen(fn: any): any {
     });
   };
   reset();
-  const ac: any = new AbortController();
+  const ac: any = new __web.AbortController();
   const signal: any = ac.signal;
   const source: any = (async function* (): any {
     while (true) {
@@ -5189,7 +5187,7 @@ async function* __sOpMap(stream: any, fn: any, options?: any): any {
   highWaterMark = highWaterMark + concurrency;
 
   let signal: any = __sOpSignalOf(options);
-  if (signal === undefined || signal === null) signal = new AbortController().signal;
+  if (signal === undefined || signal === null) signal = new __web.AbortController().signal;
   const signalOpt: any = { signal: signal };
   const h: any = { queue: [], next: null, resume: null, done: false, cnt: 0 };
 
@@ -5403,7 +5401,7 @@ async function __sOpReduce(stream: any, reducer: any, initialValue: any, options
     throw err;
   }
 
-  const ac: any = new AbortController();
+  const ac: any = new __web.AbortController();
   const signal: any = ac.signal;
   if (__sIsObj(outerSignal)) {
     outerSignal.addEventListener("abort", function (): void {

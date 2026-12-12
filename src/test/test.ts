@@ -483,7 +483,7 @@ function __ntApplyOptions(node: any, options: any): void {
     }
   }
 
-  const ac: any = new AbortController();
+  const ac: any = new __web.AbortController();
   node.abortController = ac;
   node.signal = ac.signal;
   if (signal !== undefined && signal !== null) {
