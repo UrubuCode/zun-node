@@ -698,11 +698,25 @@ fn main() -> ExitCode {
         command.env(name, value);
     }
     command.arg(&bundled);
-    match command.status() {
-        Ok(status) => match status.code() {
-            Some(code) => ExitCode::from((code & 0xff) as u8),
-            None => ExitCode::from(1),
-        },
+    match hand_over(command) {
+        Ok(code) => code,
         Err(err) => fail(&format!("cannot run {zun}: {err}")),
     }
+}
+
+/// Become the program: whoever started this launcher kills, signals and waits
+/// for the program itself. As a child it would outlive a killed launcher, and a
+/// script in an endless loop would then run for ever.
+#[cfg(unix)]
+fn hand_over(mut command: Command) -> std::io::Result<ExitCode> {
+    use std::os::unix::process::CommandExt;
+    Err(command.exec())
+}
+
+/// Windows cannot replace a process; there the program is a child, which the
+/// kill-on-close job of this launcher ends with it.
+#[cfg(windows)]
+fn hand_over(mut command: Command) -> std::io::Result<ExitCode> {
+    let status = command.status()?;
+    Ok(ExitCode::from((status.code().unwrap_or(1) & 0xff) as u8))
 }
