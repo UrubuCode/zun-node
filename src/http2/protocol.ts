@@ -58,7 +58,7 @@ function __h2OptionOr(value: any, fallback: number, min: number): number {
 // `hooks`: write(text), headers(id, category, flags, fields), data(id, text),
 // end(id), streamClose(id, code), wantTrailers(id), settings(), goaway(code,
 // lastId, opaque), ping(payload), altsvc(id, origin, value), origin(list),
-// rejected(), frameError(id, type, code), error(errno, tooMany). Any of them may call back into this layer.
+// discard(), rejected(), frameError(id, type, code), error(errno, tooMany). Any of them may call back into this layer.
 function __h2NewHandle(server: boolean, hooks: any, options: any): any {
   return {
     server: server,
@@ -376,6 +376,8 @@ function __h2CloseStream(h: any, r: any, code: number): void {
 // A connection error: GOAWAY, and the session is told with nghttp2's number.
 function __h2Fatal(h: any, code: number, errno: number): void {
   if (h.dead === true) return;
+  // What is queued and not on its way yet is moot, as in nghttp2.
+  h.hooks.discard();
   __h2SendGoaway(h, code, 0, "");
   h.dead = true;
   h.hooks.error(errno);
@@ -780,6 +782,15 @@ function __h2OnBlock(h: any): void {
   }
 }
 
+// `nghttp2_check_path`: no control character, space or DEL.
+function __h2PathOk(path: string): boolean {
+  for (let i = 0; i < Number(path.length); i++) {
+    const c = Number(path.charCodeAt(i));
+    if (c <= 32 || c === 127) return false;
+  }
+  return true;
+}
+
 // nghttp2 ignores a regular field whose name or value holds an octet that is
 // not allowed, instead of failing the message over it.
 function __h2UsableFields(h: any, fields: any[]): any[] {
@@ -835,6 +846,7 @@ function __h2CheckFields(h: any, r: any, fields: any[], category: number, end: b
     const tunnel = method === "CONNECT" && seen[":protocol"] === undefined;
     const path: any = seen[":path"];
     if (tunnel ? path !== undefined || seen[":scheme"] !== undefined : !path || seen[":scheme"] === undefined) return 1;
+    if (path !== undefined && !__h2PathOk(String(path))) return 1;
     if (end && Number(r.expect) > 0) return 1;
     r.gotHeaders = true;
   } else if (category !== 3) {

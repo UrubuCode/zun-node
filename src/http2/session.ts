@@ -409,8 +409,15 @@ class Http2Session extends EventEmitter {
   setTimeout(msecs?: any, callback?: any): any {
     return __h2SetTimeout(this, msecs, callback);
   }
-  ref(): void { if (this._h2.socket !== undefined) this._h2.socket.ref(); }
-  unref(): void { if (this._h2.socket !== undefined) this._h2.socket.unref(); }
+  // The transport may be any Duplex, which has neither.
+  ref(): void {
+    const socket: any = this._h2.socket;
+    if (socket !== undefined && __h2IsFn(socket.ref)) socket.ref();
+  }
+  unref(): void {
+    const socket: any = this._h2.socket;
+    if (socket !== undefined && __h2IsFn(socket.unref)) socket.unref();
+  }
 }
 
 // `type` is nghttp2's: 0 server, 1 client.
@@ -530,6 +537,9 @@ function __h2Hooks(self: any): any {
   return {
     write(text: string): void {
       __h2Write(self, text);
+    },
+    discard(): void {
+      s.out = s.out[0] === __H2_PREFACE ? [__H2_PREFACE] : [];
     },
     headers(id: any, category: any, flags: any, fields: any): void {
       __h2OnHeaders(self, Number(id), Number(category), Number(flags), fields);

@@ -703,8 +703,18 @@ function __h2InitTlsOptions(given: any, servername?: any): any {
   return options;
 }
 
+const __h2kOptions: any = Symbol("options");
+
 function __h2ServerSetup(server: any, options: any, listener: any): void {
   server._h2Options = options;
+  // Node keeps them under `Symbol(options)`, which test-http2-update-settings.js
+  // looks up by its description.
+  Object.defineProperty(server, __h2kOptions, {
+    configurable: true,
+    get(): any {
+      return server._h2Options;
+    },
+  });
   server._h2Sessions = new Set();
   server.timeout = 0;
   const compat = function (event: any): void {

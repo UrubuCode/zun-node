@@ -566,6 +566,17 @@ function __httpParseHead(p: any): boolean {
   if (Number(buf.length) === 0) return false;
   // llhttp knows its methods and fails on the first byte that cannot start
   // one, without waiting for the rest of the head.
+  if (Number(p.kind) === 0 && buf.slice(0, 3) === "PRI") {
+    // The HTTP/2 connection preface. llhttp recognises it and stops after it.
+    const preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    const have = Math.min(Number(buf.length), Number(preface.length));
+    if (buf.slice(0, have) === preface.slice(0, have)) {
+      if (have < Number(preface.length)) return false;
+      p.errAt = have;
+      __httpParserError(p, "HPE_PAUSED_H2_UPGRADE", "Pause on PRI/Upgrade");
+      return false;
+    }
+  }
   if (Number(p.kind) === 0 && !__httpMethodPrefixOk(buf)) {
     p.errAt = __httpMethodMatchLen(buf);
     __httpParserError(p, "HPE_INVALID_METHOD", "Invalid method encountered");
