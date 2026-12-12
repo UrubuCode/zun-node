@@ -449,7 +449,9 @@ function __h2SessionInit(self: any, type: number, options: any, socket: any): vo
     },
   });
   socket.on("error", function (error: any): void {
-    if (error.code === "ECONNRESET" && s.goawayCode !== null) self.destroy();
+    // After a GOAWAY the peer may drop the connection under a last write.
+    const dropped: boolean = error.code === "ECONNRESET" || error.code === "EPIPE" || error.code === "ECONNABORTED";
+    if (dropped && s.goawayCode !== null) self.destroy();
     else self.destroy(error);
   });
   socket.on("close", function (): void {
@@ -645,6 +647,20 @@ function __h2OriginSet(self: any): any {
   return s.origins;
 }
 
+// A method read off an object and called later with it. Not `bind`, which this
+// engine does not answer for a class method read through `any`.
+function __h2Bind(target: any, prop: any): any {
+  return function (...args: any[]): any {
+    const fn: any = target[prop];
+    return fn.apply(target, args);
+  };
+}
+
+function __h2Member(target: any, prop: any): any {
+  const value: any = target[prop];
+  return __h2IsFn(value) ? __h2Bind(target, prop) : value;
+}
+
 // `session.socket`: the socket, minus everything that would break the framing.
 function __h2SessionSocket(self: any): any {
   const s: any = self._h2;
@@ -657,11 +673,9 @@ function __h2SessionSocket(self: any): any {
   };
   s.proxy = new Proxy(self, {
     get(_: any, prop: any): any {
-      if (own.has(prop)) return self[prop].bind(self);
+      if (own.has(prop)) return __h2Bind(self, prop);
       if (barred.has(prop)) throw __h2Err("ERR_HTTP2_NO_SOCKET_MANIPULATION");
-      const socket: any = target();
-      const value: any = socket[prop];
-      return __h2IsFn(value) ? value.bind(socket) : value;
+      return __h2Member(target(), prop);
     },
     getPrototypeOf(_: any): any {
       return Object.getPrototypeOf(target());
@@ -1024,7 +1038,8 @@ function __h2RequestHeaders(session: any, given: any): any {
 function __h2RequestOptions(opts: any, method: any): any {
   __h2AssertObject(opts, "options");
   const options: any = { ...opts };
-  if (options.weight !== undefined) {
+  if (options.weight !== undefined && __h2Warned.weight !== true) {
+    __h2Warned.weight = true;
     process.emitWarning("Priority signaling has been deprecated as of RFC 9113.", "DeprecationWarning", "DEP0194");
   }
   for (const name of ["exclusive", "silent"]) {

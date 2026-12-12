@@ -45,20 +45,17 @@ function __h2CompatSocket(stream: any): any {
       return prop in stream || prop in target();
     },
     get(_: any, prop: any): any {
-      if (own.has(prop)) return stream[prop].bind(stream);
+      if (own.has(prop)) return __h2Bind(stream, prop);
       if (prop === "writable" || prop === "destroyed") return stream[prop];
       if (prop === "readable") {
         if (stream.destroyed === true) return false;
         return st.request !== undefined ? st.request.readable : stream.readable;
       }
       if (prop === "setTimeout") {
-        const owner: any = stream.session !== undefined ? stream.session : stream;
-        return owner.setTimeout.bind(owner);
+        return __h2Bind(stream.session !== undefined ? stream.session : stream, prop);
       }
       if (barred.has(prop)) throw __h2Err("ERR_HTTP2_NO_SOCKET_MANIPULATION");
-      const ref: any = target();
-      const value: any = ref[prop];
-      return __h2IsFn(value) ? value.bind(ref) : value;
+      return __h2Member(target(), prop);
     },
     getPrototypeOf(_: any): any {
       return Object.getPrototypeOf(target());

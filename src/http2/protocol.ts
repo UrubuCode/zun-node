@@ -77,6 +77,9 @@ function __h2NewHandle(server: boolean, hooks: any, options: any): any {
     maxSettings: __h2OptionOr(options.maxOutstandingSettings, 10, 1),
     maxPairs: __h2OptionOr(options.maxHeaderListPairs, 128, server ? 4 : 1),
     maxSendHeaders: options.maxSendHeaderBlockLength,
+    // Entries accepted in one SETTINGS frame.
+    maxEntries: __h2OptionOr(options.maxSettings, 32, 1),
+    strictSpace: options.strictFieldWhitespaceValidation !== false,
     remoteCustom: options.remoteCustomSettings === undefined ? [] : options.remoteCustomSettings,
     sendWindow: 65535,
     recvWindow: 65535,
@@ -215,21 +218,31 @@ function __h2Pump(h: any): void {
 function __h2PumpStream(h: any, r: any): boolean {
   if (r.closed === true || r.sentEnd === true || r.sentHeaders !== true) return false;
   if (Number(r.queue.length) > 0) {
-    const entry: any = r.queue[0];
-    const left = Number(entry.text.length) - Number(entry.offset);
+    // As much of the queue as one frame and the windows hold.
     const window = Math.max(0, Math.min(Number(r.sendWindow), Number(h.sendWindow)));
-    const room = Math.min(left, Number(h.remote.maxFrameSize), window);
-    if (room === 0 && left > 0) return false;
-    const finished = room === left;
-    if (finished) r.queue.shift();
-    const last = finished && Number(r.queue.length) === 0 && r.shutdown !== null && r.trailers !== true;
+    let room = Math.min(Number(h.remote.maxFrameSize), window);
+    const parts: string[] = [];
+    const finished: any[] = [];
+    let size = 0;
+    while (Number(r.queue.length) > 0) {
+      const entry: any = r.queue[0];
+      const from = Number(entry.offset);
+      const take = Math.min(room, Number(entry.text.length) - from);
+      parts.push(String(entry.text.slice(from, from + take)));
+      entry.offset = from + take;
+      room -= take;
+      size += take;
+      if (Number(entry.offset) < Number(entry.text.length)) break;
+      finished.push(entry);
+      r.queue.shift();
+    }
+    if (size === 0 && Number(finished.length) === 0) return false;
+    const last = Number(r.queue.length) === 0 && r.shutdown !== null && r.trailers !== true;
     if (last) r.sentEnd = true;
-    r.sendWindow = Number(r.sendWindow) - room;
-    h.sendWindow = Number(h.sendWindow) - room;
-    const from = Number(entry.offset);
-    entry.offset = from + room;
-    if (room > 0 || last) __h2Frame(h, 0, last ? 1 : 0, Number(r.id), String(entry.text.slice(from, from + room)));
-    if (finished) entry.done();
+    r.sendWindow = Number(r.sendWindow) - size;
+    h.sendWindow = Number(h.sendWindow) - size;
+    if (size > 0 || last) __h2Frame(h, 0, last ? 1 : 0, Number(r.id), parts.join(""));
+    for (const entry of finished) entry.done();
     if (last) __h2ShutdownDone(h, r);
     return true;
   }
@@ -434,7 +447,7 @@ function __h2OnFrame(h: any, type: number, flags: number, id: number, raw: strin
     const n = __h2ReadU16(payload, 0);
     const origin: string = payload.slice(2, 2 + n);
     // An origin belongs to stream 0 and only there (RFC 7838, section 4).
-    if ((id === 0) !== (origin === "")) h.hooks.altsvc(id, origin, payload.slice(2 + n));
+    if ((id === 0) !== (origin === "") && (id === 0 || h.streams.has(id))) h.hooks.altsvc(id, origin, payload.slice(2 + n));
   } else if (type === 12 && h.server !== true && id === 0) {
     const list: string[] = [];
     let at = 0;
@@ -580,12 +593,17 @@ function __h2OnSettings(h: any, flags: number, payload: string): void {
     sent.done(true, Date.now() - Number(sent.at));
     return;
   }
+  if (Number(payload.length) / 6 > Number(h.maxEntries)) {
+    __h2Fatal(h, 11, __H2_ERR_PROTO);
+    return;
+  }
   h.gotSettings = true;
   const s: any = h.remote;
   for (let at = 0; at < Number(payload.length); at += 6) {
     const id = __h2ReadU16(payload, at);
     const value = __h2ReadU32(payload, at + 2);
-    if ((id === 2 && value > 1) || (id === 5 && (value < 16384 || value > 16777215))) {
+    // RFC 8441: once offered, extended CONNECT cannot be withdrawn.
+    if ((id === 8 && (value > 1 || (value === 0 && s.enableConnectProtocol === true))) || (id === 2 && value > 1) || (id === 5 && (value < 16384 || value > 16777215))) {
       __h2ProtocolError(h);
       return;
     }
@@ -647,11 +665,12 @@ function __h2ApplyLocal(h: any, settings: any): void {
 function __h2OnBlock(h: any): void {
   const b: any = h.block;
   h.block = null;
-  const fields: any = __h2DecodeHeaders(h.dec, String(b.text));
-  if (fields === null) {
+  const decoded: any = __h2DecodeHeaders(h.dec, String(b.text));
+  if (decoded === null) {
     __h2Fatal(h, 9, __H2_ERR_HEADER_COMP);
     return;
   }
+  const fields: any[] = __h2UsableFields(h, decoded);
   const flags = Number(b.flags);
   const end = (flags & 1) !== 0;
   const id = Number(b.id);
@@ -711,6 +730,26 @@ function __h2OnBlock(h: any): void {
     h.hooks.end(id);
     __h2MaybeClosed(h, r);
   }
+}
+
+// nghttp2 ignores a regular field whose name or value holds an octet that is
+// not allowed, instead of failing the message over it.
+function __h2UsableFields(h: any, fields: any[]): any[] {
+  const out: any[] = [];
+  for (let i = 0; i < Number(fields.length); i += 3) {
+    const name: string = String(fields[i]);
+    const value: string = String(fields[i + 1]);
+    if (name.charAt(0) !== ":") {
+      if (name === "" || !__httpCheckIsToken(name) || __httpInvalidHeaderChar(value)) continue;
+      if (h.strictSpace === true && value !== "") {
+        const first: string = value.charAt(0);
+        const last: string = value.charAt(Number(value.length) - 1);
+        if (first === " " || first === "\t" || last === " " || last === "\t") continue;
+      }
+    }
+    out.push(fields[i], fields[i + 1], fields[i + 2]);
+  }
+  return out;
 }
 
 // HTTP messaging rules (RFC 9113, section 8), the subset nghttp2 enforces: the

@@ -50,7 +50,7 @@ class Http2Stream extends Duplex {
   }
 }
 
-const __h2Warned: any = { priority: false, statusMessage: false, connection: false };
+const __h2Warned: any = { weight: false, priority: false, statusMessage: false, connection: false };
 
 function __h2StreamInit(self: any, session: any): void {
   self._h2 = {
@@ -81,11 +81,18 @@ function __h2StreamInit(self: any, session: any): void {
     proxy: null,
   };
   session._h2.pending.add(self);
+  // What is written before the stream has an id leaves as one batch.
+  self.cork();
   __sSetOptFn(self, "read", function (): void {
     __h2StreamRead(self);
   });
   __sSetOptFn(self, "write", function (chunk: any, encoding: any, cb: any): void {
     __h2StreamWrite(self, chunk, encoding, cb);
+  });
+  __sSetOptFn(self, "writev", function (chunks: any, cb: any): void {
+    const parts: string[] = [];
+    for (const one of chunks) parts.push(__httpLatin1(__httpToBuffer(one.chunk, one.encoding)));
+    __h2StreamWrite(self, parts.join(""), "latin1", cb);
   });
   __sSetOptFn(self, "final", function (cb: any): void {
     __h2StreamFinal(self, cb);
@@ -105,6 +112,7 @@ function __h2StreamReady(self: any, record: any, submit: any): void {
   s.pending.delete(self);
   s.streams.set(record.id, self);
   if (submit !== undefined) submit();
+  self.uncork();
   self.emit("ready");
 }
 
@@ -251,7 +259,9 @@ function __h2CloseLocal(self: any, code: number, reset: string): void {
   }
   if (reset !== "none") {
     const send = function (): void {
-      if (session._h2.handle !== undefined && st.record !== undefined) __h2SendReset(session._h2.handle, st.record, code);
+      // A session that is going down says so with its GOAWAY.
+      if (session._h2.destroyed === true || st.record === undefined) return;
+      __h2SendReset(session._h2.handle, st.record, code);
     };
     const finish = function (): void {
       if (st.record === undefined) {
@@ -328,7 +338,7 @@ function __h2StreamDestroy(self: any, given: any, cb: any): void {
     self.push(null);
   }
   if (st.record !== undefined) {
-    if (st.record.closed !== true && s.handle.dead !== true) __h2SendReset(s.handle, st.record, code);
+    if (st.record.closed !== true && s.destroyed !== true) __h2SendReset(s.handle, st.record, code);
     s.streams.delete(st.id);
   } else {
     s.pending.delete(self);
@@ -857,7 +867,7 @@ function __h2Connect(target: any, opts?: any, cb?: any): any {
   if (__h2IsFn(options.createConnection)) {
     socket = options.createConnection(authority, options);
   } else if (protocol === "http:") {
-    socket = __node_net.connect({ port: port, host: host, ...options });
+    socket = __node_net.connect({ port: String(port), host: host, ...options });
   } else if (protocol === "https:") {
     socket = __node_tls.connect(port, host, __h2InitTlsOptions(options, __netIsIP(host) !== 0 ? undefined : host));
   } else {

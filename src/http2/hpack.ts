@@ -284,7 +284,10 @@ function __h2EncodeHeaders(table: any, fields: any[]): string {
       if (nameIndex === 0) nameIndex = k + 62;
       if (entry.value === value) exact = k + 62;
     }
-    if (fields[i + 2] === true) {
+    // Short cookies and credentials are kept out of every table, as nghttp2
+    // does, so that their size cannot be probed (section 7.1.3).
+    const secret = name === "authorization" || (name === "cookie" && Number(value.length) < 20);
+    if (fields[i + 2] === true || secret) {
       // Never indexed (section 6.2.3), so no intermediary stores it either.
       out += __h2EncodeInt(nameIndex, 4, 16);
       if (nameIndex === 0) out += __h2EncodeString(name);
