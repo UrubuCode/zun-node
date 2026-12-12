@@ -15,17 +15,22 @@
 // (sockets, pipes, child processes). `__asyncScope` in ../events/events.ts is
 // the seam; it is empty unless this file is in the bundle.
 //
-// A promise continuation belongs to the engine, which carries neither, so a
-// store read after an `await` is `undefined`, and no `PROMISE` resource is
-// announced.
+// A promise continuation belongs to the engine, which carries one opaque value
+// through it (`hostHooks.asyncContextGet` / `asyncContextSet`): the current
+// record, frame and scope together, lives there. So stores survive an `await`,
+// while the ids seen after one are those of the operation that awaited -- the
+// engine announces no promise, and no `PROMISE` resource exists.
+
+import { hostHooks as __ahHost } from "zun:core";
 
 // ---------------------------------------------------------------------------
 // Ids and scopes
 // ---------------------------------------------------------------------------
 
-// `scopes` is the stack of running operations, innermost last; below it is the
-// main script, whose id is 1 and whose trigger is 0.
-const __ahState: any = { nextId: 2, scopes: [], hooks: [], frame: null, root: {} };
+// The current record: `{ id, trigger, resource, frame, silent }`, never changed
+// once it is current. `undefined` is the main script with no store entered,
+// whose id is 1 and whose trigger is 0.
+const __ahState: any = { nextId: 2, hooks: [], root: {} };
 
 function __ahNewId(): number {
   const id: number = Number(__ahState.nextId);
@@ -34,23 +39,37 @@ function __ahNewId(): number {
 }
 
 function __ahScope(): any {
-  const depth: number = Number(__ahState.scopes.length);
-  return depth === 0 ? null : __ahState.scopes[depth - 1];
+  return __ahHost.asyncContextGet();
+}
+
+function __ahFrame(): any {
+  const scope: any = __ahScope();
+  return scope === undefined ? null : scope.frame;
+}
+
+// Enter `frame`, in the same scope.
+function __ahSetFrame(frame: any): void {
+  const scope: any = __ahScope();
+  if (scope === undefined) {
+    __ahHost.asyncContextSet(frame === null ? undefined : { id: 1, trigger: 0, resource: null, frame: frame, silent: true });
+    return;
+  }
+  __ahHost.asyncContextSet({ id: scope.id, trigger: scope.trigger, resource: scope.resource, frame: frame, silent: scope.silent });
 }
 
 function executionAsyncId(): number {
   const scope: any = __ahScope();
-  return scope === null ? 1 : Number(scope.id);
+  return scope === undefined ? 1 : Number(scope.id);
 }
 
 function triggerAsyncId(): number {
   const scope: any = __ahScope();
-  return scope === null ? 0 : Number(scope.trigger);
+  return scope === undefined ? 0 : Number(scope.trigger);
 }
 
 function executionAsyncResource(): any {
   const scope: any = __ahScope();
-  return scope === null || scope.resource === null ? __ahState.root : scope.resource;
+  return scope === undefined || scope.resource === null ? __ahState.root : scope.resource;
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +142,7 @@ function __ahCreate(type: string, resource: any, trigger?: any): any {
     id: __ahNewId(),
     trigger: trigger === undefined ? executionAsyncId() : Number(trigger),
     resource: resource,
-    frame: __ahState.frame,
+    frame: __ahFrame(),
     silent: false,
   };
   __ahEmit("init", [record.id, type, record.trigger, resource]);
@@ -133,17 +152,14 @@ function __ahCreate(type: string, resource: any, trigger?: any): any {
 // Run `fn` as the callback of `record`: inside its frame and its scope, between
 // `before` and `after`.
 function __ahRunIn(record: any, fn: any): any {
-  const outer: any = __ahState.frame;
-  const depth: number = Number(__ahState.scopes.length);
-  __ahState.frame = record.frame;
-  __ahState.scopes.push(record);
+  const outer: any = __ahScope();
+  __ahHost.asyncContextSet(record);
   if (!record.silent) __ahEmit("before", [record.id]);
   try {
     return __evCall(fn, []);
   } finally {
     if (!record.silent) __ahEmit("after", [record.id]);
-    while (Number(__ahState.scopes.length) > depth) __ahState.scopes.pop();
-    __ahState.frame = outer;
+    __ahHost.asyncContextSet(outer);
   }
 }
 
@@ -171,14 +187,8 @@ function __ahFlushDestroyed(): void {
 __asyncScope.capture = function (type: any, resource: any): any {
   if (type !== null) return __ahCreate(type, resource);
   const scope: any = __ahScope();
-  if (scope === null && __ahState.frame === null) return null;
-  return {
-    id: executionAsyncId(),
-    trigger: triggerAsyncId(),
-    resource: scope === null ? null : scope.resource,
-    frame: __ahState.frame,
-    silent: true,
-  };
+  if (scope === undefined) return null;
+  return { id: scope.id, trigger: scope.trigger, resource: scope.resource, frame: scope.frame, silent: true };
 };
 __asyncScope.run = __ahRunIn;
 __asyncScope.destroyed = function (record: any): void {
@@ -273,7 +283,7 @@ class AsyncResource {
 // one, so whoever captured the old frame keeps seeing what it captured.
 
 function __alsEntry(als: any): any {
-  const frame: any = __ahState.frame;
+  const frame: any = __ahFrame();
   if (frame === null) return undefined;
   for (const entry of frame) if (entry.als === als) return entry;
   return undefined;
@@ -281,7 +291,8 @@ function __alsEntry(als: any): any {
 
 function __alsFrameWithout(als: any): any[] {
   const out: any[] = [];
-  if (__ahState.frame !== null) for (const entry of __ahState.frame) if (entry.als !== als) out.push(entry);
+  const frame: any = __ahFrame();
+  if (frame !== null) for (const entry of frame) if (entry.als !== als) out.push(entry);
   return out;
 }
 
@@ -329,7 +340,7 @@ class AsyncLocalStorage {
   enterWith(store: any): void {
     const frame: any[] = __alsFrameWithout(this);
     frame.push({ als: this, store: store });
-    __ahState.frame = frame;
+    __ahSetFrame(frame);
   }
 
   run(store: any, callback: any, ...args: any[]): any {
@@ -354,7 +365,7 @@ class AsyncLocalStorage {
 
   disable(): void {
     const frame: any[] = __alsFrameWithout(this);
-    __ahState.frame = Number(frame.length) === 0 ? null : frame;
+    __ahSetFrame(Number(frame.length) === 0 ? null : frame);
   }
 }
 

@@ -2233,8 +2233,7 @@ function __cGeneratePrime(size: number, options: any): any {
   const bytes: Buffer = Buffer.from(result.slice(1), "base64");
   if (bigint) return BigInt("0x" + bytes.toString("hex"));
   const out: ArrayBuffer = new ArrayBuffer(Number(bytes.length));
-  const view: Uint8Array = new Uint8Array(out);
-  for (let i = 0; i < Number(bytes.length); i++) view[i] = bytes[i];
+  new Uint8Array(out).set(bytes);
   return out;
 }
 
@@ -3226,15 +3225,12 @@ class CryptoKey {
 }
 
 function __cDomError(name: string, message: string): any {
-  const error: any = new Error(message);
-  error.name = name;
-  return error;
+  return new DOMException(message, name);
 }
 
 function __cToArrayBuffer(bytes: Buffer): ArrayBuffer {
   const out: ArrayBuffer = new ArrayBuffer(Number(bytes.length));
-  const view: Uint8Array = new Uint8Array(out);
-  for (let i = 0; i < Number(bytes.length); i++) view[i] = bytes[i];
+  new Uint8Array(out).set(bytes);
   return out;
 }
 
@@ -3765,13 +3761,24 @@ function __cWebGenerateKey(algorithm: any, extractable: any, usages: any): any {
 
 const __cSubtle: any = {
   digest(algorithm: any, data: any): any {
-    let name: any = algorithm;
-    if (algorithm !== null && typeof algorithm === "object") name = algorithm.name;
-    const resolved: string = __cWebCryptoDigest(name);
-    const base64: string = __cToBase64(data, undefined, "data");
-    const payload: string = __cPayload(__cNative.cryptoHashOne(resolved, base64, -1));
-    const bytes: Buffer = Buffer.from(payload, "base64");
-    return Promise.resolve(bytes);
+    return __cWebPromise(function (): any {
+      const alg: any = __cAlgorithm(algorithm);
+      const resolved: string = __cWebCryptoDigest(alg.name);
+      const bytes: Buffer = __cSourceBuffer(data, "data");
+      let length: number = -1;
+      if (resolved === "shake128" || resolved === "shake256") {
+        // cSHAKE with neither a function name nor a customization is SHAKE.
+        if (alg.length === undefined) throw new NodeTypeError("ERR_MISSING_OPTION", "algorithm.length is required");
+        for (const name of ["functionName", "customization"]) {
+          if (alg[name] !== undefined && Number(__cSourceBuffer(alg[name], name).length) > 0) {
+            throw __cDomError("NotSupportedError", "Non zero-length " + name + " is not supported");
+          }
+        }
+        if (Number(alg.length) % 8 !== 0) throw __cDomError("NotSupportedError", "Unsupported CShakeParams length");
+        length = Number(alg.length) / 8;
+      }
+      return __cToArrayBuffer(Buffer.from(__cPayload(__cNative.cryptoHashOne(resolved, bytes.toString("base64"), length)), "base64"));
+    });
   },
   importKey(format: any, keyData: any, algorithm: any, extractable: any, usages: any): any {
     return __cWebPromise(function (): any {
@@ -3862,7 +3869,10 @@ function __cWebCryptoDigest(name: any): string {
   if (upper === "SHA-256") return "sha256";
   if (upper === "SHA-384") return "sha384";
   if (upper === "SHA-512") return "sha512";
-  throw new NodeError("NotSupportedError", "Unrecognized algorithm name");
+  if (upper === "SHA3-256" || upper === "SHA3-384" || upper === "SHA3-512") return upper.toLowerCase();
+  if (upper === "CSHAKE128") return "shake128";
+  if (upper === "CSHAKE256") return "shake256";
+  throw __cDomError("NotSupportedError", "Unrecognized algorithm name");
 }
 
 const __cWebcrypto: any = {

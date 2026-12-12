@@ -196,7 +196,7 @@ fi
 # it is plain code over `crypto`/`net`/`assert`, so no Zun port is needed.
 JS_FIXTURE_DIR="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
 PRE_SPLICE_SRC="$SRC"
-if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|process-exit-code-cases\|http2\)')\|require('\./test-[A-Za-z0-9._-]*\.js')" "$SRC" 2>/dev/null; then
+if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|process-exit-code-cases\|http2\)')\|require('\./test-[A-Za-z0-9._-]*\.js')\|require('\.\./fixtures/crypto/[a-z0-9_-]*')" "$SRC" 2>/dev/null; then
   FIX_SRC="$(mktemp)"
   FIXTURE_DIR="$JS_FIXTURE_DIR" TEST_DIR="$(cd "$SRC_DIR" && pwd)" perl -0pe '
     sub __codefix {
@@ -210,6 +210,8 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|proce
       open(my $fh, "<", $file) or return undef;
       local $/; my $text = <$fh>; close($fh);
       $text =~ s/^\x{FEFF}//;
+      # A fixture one directory further down reaches the same helpers.
+      $text =~ s{require\(\x27\.\./\.\./common}{require(\x27../common}g;
       $text =~ s/^\s*["\x27]use strict["\x27];?//m;
       # Engine workaround (UrubuCode/zun#178): inside a function expression a
       # parameter that is reassigned *and* captured reads undefined.
@@ -231,6 +233,8 @@ if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/\(tls\|proce
     # `const { assert, connect, keys, tls } = require(fixtures.path(...))` is
     # how tests import tls-connect. It becomes one plain `const` per name.
     my $__n = 0;
+    # `require(\x27../fixtures/crypto/rsa\x27)`: the WebCrypto test vectors.
+    s{require\(\x27\.\./fixtures/(crypto/[\w-]+)\x27\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
     # `const { assertEqualCerts } = require(\x27../common/tls\x27)` likewise.
     s{^const\s*\{([\w\s,]+)\}\s*=\s*require\((?:fixtures\.path\(\x27([^\x27.]*)\x27\)|\x27(\.\./common/(?:tls|process-exit-code-cases|http2))\x27)\);}{
       my ($names, $fix) = ($1, defined $2 ? $2 : $3);
