@@ -853,11 +853,9 @@ class Socket extends Duplex {
       __netAfterFinish(self);
     });
     // test-net-socket-no-halfopen-enforcer.js counts exactly this listener.
-    if (self.allowHalfOpen !== true) {
-      self.on("end", function (): void {
-        __netOnReadableEnd(self);
-      });
-    }
+    self.on("end", function (): void {
+      if (self.allowHalfOpen !== true) __netOnReadableEnd(self);
+    });
 
     if (__netIsObj(options)) {
       const given: any = options.handle;
@@ -1258,6 +1256,7 @@ function __netOnReadable(self: any): void {
     __netOnReadableStatic(self, ops);
     return;
   }
+  let delivered: boolean = false;
   while (true) {
     const handle: number = Number(state.handle);
     if (handle === 0 || state.eof === true) return;
@@ -1276,9 +1275,13 @@ function __netOnReadable(self: any): void {
       return;
     }
     if (marker === "E") {
-      __netOnEnd(self);
+      // What the last chunk set in motion runs before the end is seen, as
+      // between two reads of libuv's: the handle stays readable at its end, so
+      // the next turn finds it again.
+      if (!delivered) __netOnEnd(self);
       return;
     }
+    delivered = true;
     const chunk: Buffer = __netFromBase64(text.slice(2));
     state.bytesRead = Number(state.bytesRead) + Number(chunk.length);
     __netResetTimeout(self);

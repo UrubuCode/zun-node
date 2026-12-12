@@ -1076,7 +1076,7 @@ function __httpIncomingDestroy(self: any, err: any, cb: any): void {
     // An aborted request takes its connection with it.
     sock.destroy(error);
   }
-  if (error !== undefined && error !== null && self.aborted === true && Number(self.listenerCount("error")) === 0) {
+  if (error !== undefined && error !== null && Number(self.listenerCount("error")) === 0) {
     // Node drops an error nobody listens for rather than crashing the server
     // over a client that went away.
     error = null;
@@ -1188,6 +1188,9 @@ class OutgoingMessage extends Writable {
   _destroySocket: any = false;
   _closeEmitted: any = false;
   _destroyErr: any = undefined;
+  // `destroy()` was called, as opposed to the message having been sent and
+  // closed, which sets `destroyed` as well.
+  _destroyCalled: any = false;
   _pendingSocketDestroy: any = false;
   // Body bytes counted for `strictContentLength`.
   _strictBytes: any = 0;
@@ -1219,11 +1222,36 @@ class OutgoingMessage extends Writable {
   // Legacy: Node's OutgoingMessage stays `writable` after `end()` (only a
   // destroy clears it), which error detection in user code relies on.
   get writable(): any {
-    return this.destroyed !== true;
+    return this._destroyCalled !== true;
   }
   set writable(value: any) {
     const w: any = this._writableState;
     if (w !== null && w !== undefined) w.writable = value === true;
+  }
+
+  get errored(): any {
+    return this._destroyErr === undefined ? null : this._destroyErr;
+  }
+
+  get closed(): any {
+    return this._closed === true;
+  }
+
+  // Bytes of this message still waiting for a socket.
+  get outputSize(): any {
+    let total: number = Number(this._writableState.length);
+    for (const item of this._out.queue) total = total + Number(__httpByteLen(item.data, item.enc));
+    return total;
+  }
+
+  // Ended, with nothing left in the message nor in its socket.
+  get writableFinished(): any {
+    const sock: any = this.socket;
+    return (
+      this.finished === true &&
+      Number(this._out.queue.length) === 0 &&
+      (sock === null || sock === undefined || Number(sock.writableLength) === 0)
+    );
   }
 
   get headersSent(): any {
@@ -1433,20 +1461,12 @@ class OutgoingMessage extends Writable {
       callback = enc;
       enc = undefined;
     }
-    if (this.destroyed === true) {
-      const gone: any = new ERR_STREAM_DESTROYED("write");
-      __httpTick(function (): void {
-        __httpInvoke(callback, [gone]);
-      });
+    if (this.finished === true || this._writableState.ending === true) {
+      __httpEmitErrorNT(this, new ERR_STREAM_WRITE_AFTER_END(), callback);
       return false;
     }
-    if (this.finished === true || this._writableState.ending === true) {
-      const err: any = new ERR_STREAM_WRITE_AFTER_END();
-      const self: any = this;
-      __httpTick(function (): void {
-        __httpInvoke(callback, [err]);
-        if (self._closed !== true) self.emit("error", err);
-      });
+    if (this.destroyed === true) {
+      __httpEmitErrorNT(this, new ERR_STREAM_DESTROYED("write"), callback);
       return false;
     }
     if (this._header === null || this._header === undefined) {
@@ -1482,14 +1502,9 @@ class OutgoingMessage extends Writable {
     }
     if (this.finished === true || this._writableState.ending === true) {
       if (data !== undefined && data !== null) {
-        const err: any = new ERR_STREAM_WRITE_AFTER_END();
-        const self: any = this;
-        __httpTick(function (): void {
-          __httpInvoke(callback, [err]);
-          self.emit("error", err);
-        });
+        __httpEmitErrorNT(this, new ERR_STREAM_WRITE_AFTER_END(), callback);
       } else if (callback !== undefined && callback !== null) {
-        if (this._writableState.finished === true) {
+        if (this.writableFinished === true) {
           const err2: any = new ERR_STREAM_ALREADY_FINISHED("end");
           __httpTick(function (): void {
             __httpInvoke(callback, [err2]);
@@ -1570,8 +1585,18 @@ class OutgoingMessage extends Writable {
   }
 }
 
+// `emitErrorNt`: the callback hears of it either way, the message only while it
+// is alive.
+function __httpEmitErrorNT(self: any, err: any, callback: any): void {
+  __httpTick(function (): void {
+    if (callback !== undefined && callback !== null) __httpInvoke(callback, [err]);
+    if (self.destroyed !== true) self.emit("error", err);
+  });
+}
+
 function __httpOutgoingDestroy(self: any, err: any, cb: any): any {
   if (self.destroyed === true) return self;
+  self._destroyCalled = true;
   self._destroyErr = err;
   const wstate: any = self._writableState;
   if (
@@ -1672,6 +1697,8 @@ function __httpStoreHeader(self: any, firstLine: string): void {
   if (self._removedConnection === true) {
     // The header is not sent, but an HTTP/1.1 connection still persists.
     self._last = self.shouldKeepAlive !== true;
+  } else if (!connection && self._limitReached === true) {
+    header = header + "Connection: close\r\n";
   } else if (!connection) {
     const sendKeep: boolean =
       self.shouldKeepAlive === true &&
@@ -1706,6 +1733,9 @@ function __httpStoreHeader(self: any, firstLine: string): void {
     throw new __HttpError("ERR_HTTP_TRAILER_INVALID", "Trailers are invalid with this transfer encoding");
   }
   self._header = header + "\r\n";
+  // The header waits for the first body chunk, except that a client which
+  // expects a go-ahead has to send it to get one.
+  if (self._cs !== undefined && __httpHdr(self._hdrs, "expect") !== undefined) __httpFlushHeader(self);
 }
 
 // Node's `strictContentLength(msg)`: the declared length is enforced.
@@ -1875,10 +1905,8 @@ class ServerResponse extends OutgoingMessage {
   }
 
   _rejectBody: any = false;
-
-  get writableFinished(): any {
-    return this._writableState.finished === true;
-  }
+  // `maxRequestsOnConnectionReached`
+  _limitReached: any = false;
 
   _implicitHeader(): void {
     this.writeHead(this.statusCode);
@@ -1958,6 +1986,8 @@ class ServerResponse extends OutgoingMessage {
     const link: any = hints["link"];
     if (link !== undefined && link !== null) {
       const links: any[] = Array.isArray(link) ? link : [link];
+      // Nothing to hint at: nothing is sent.
+      if (Number(links.length) === 0) return;
       let joined = "";
       for (const item of links) {
         const piece: string = String(item);
@@ -2145,8 +2175,14 @@ function __httpServerAttach(server: any, socket: any): void {
     // its header block is complete; read by the connection-checking sweep.
     msgStart: Date.now(),
     headersDone: false,
+    // `[event, listener]` of what this function adds to the socket.
+    listeners: [],
   };
   server._httpState.conns.push(conn);
+  const listen: any = function (event: string, listener: any): void {
+    conn.listeners.push([event, listener]);
+    socket.on(event, listener);
+  };
   const handler: any = {
     headers(info: any): any {
       return __httpServerOnHeaders(conn, info);
@@ -2176,7 +2212,7 @@ function __httpServerAttach(server: any, socket: any): void {
     throw new NodeError("ERR_HTTP_SOCKET_ENCODING", "Changing the socket encoding is not allowed per RFC7230 Section 3.");
   };
 
-  socket.on("data", function (chunk: any): void {
+  listen("data", function (chunk: any): void {
     if (conn.closed === true) return;
     if (conn.msgStart === 0) {
       conn.msgStart = Date.now();
@@ -2190,16 +2226,16 @@ function __httpServerAttach(server: any, socket: any): void {
       conn.headersDone = false;
     }
   });
-  socket.on("end", function (): void {
+  listen("end", function (): void {
     __httpServerOnSocketEnd(conn);
   });
-  socket.on("close", function (): void {
+  listen("close", function (): void {
     __httpServerOnSocketClose(conn);
   });
-  socket.on("error", function (err: any): void {
+  listen("error", function (err: any): void {
     __httpServerOnSocketError(conn, err);
   });
-  socket.on("timeout", function (): void {
+  listen("timeout", function (): void {
     __httpServerOnSocketTimeout(conn);
   });
   const timeout: number = Number(server.timeout);
@@ -2330,19 +2366,25 @@ function __httpServerAbortIncoming(conn: any): void {
   }
 }
 
+// A request is incoming until its response is finished, however complete it is:
+// Node's `abortIncoming` takes those too.
+function __httpServerAbortOpen(conn: any): void {
+  const open: any[] = conn.current === null ? [] : [conn.current];
+  for (const res of conn.waiting) open.push(res);
+  for (const res of open) {
+    const req: any = res.req;
+    if (req !== null && req !== undefined && req.destroyed !== true) req.destroy(__httpConnReset("aborted"));
+  }
+}
+
 function __httpServerOnSocketEnd(conn: any): void {
   const socket: any = conn.socket;
   __httpParserEof(conn.parser);
   conn.ended = true;
   if (conn.server.httpAllowHalfOpen !== true) {
     __httpServerAbortIncoming(conn);
-    if (conn.current !== null || Number(conn.waiting.length) > 0) {
-      // Let the responses in flight finish, then close.
-      const last: any = Number(conn.waiting.length) > 0 ? conn.waiting[Number(conn.waiting.length) - 1] : conn.current;
-      last._last = true;
-    } else if (socket.writable === true) {
-      socket.end();
-    }
+    __httpServerAbortOpen(conn);
+    if (socket.writable === true) socket.end();
   } else if (conn.current !== null || Number(conn.waiting.length) > 0) {
     const last2: any = Number(conn.waiting.length) > 0 ? conn.waiting[Number(conn.waiting.length) - 1] : conn.current;
     last2._last = true;
@@ -2357,10 +2399,12 @@ function __httpServerOnSocketClose(conn: any): void {
   const at: number = Number(conns.indexOf(conn));
   if (at >= 0) conns.splice(at, 1);
   __httpServerAbortIncoming(conn);
+  __httpServerAbortOpen(conn);
   const cur: any = conn.current;
   conn.current = null;
   if (cur !== null) {
     cur._closed = true;
+    cur.destroyed = true;
     if (cur._closeEmitted !== true) {
       cur._closeEmitted = true;
       cur.emit("close");
@@ -2370,6 +2414,7 @@ function __httpServerOnSocketClose(conn: any): void {
   conn.waiting = [];
   for (const res of waiting) {
     res._closed = true;
+    res.destroyed = true;
     if (res._closeEmitted !== true) {
       res._closeEmitted = true;
       res.emit("close");
@@ -2387,9 +2432,8 @@ function __httpServerOnUpgrade(conn: any, info: any, rest: string): void {
   const head: Buffer = __httpFromLatin1(rest);
   const event: string = info.method === "CONNECT" ? "connect" : "upgrade";
   // The socket is the application's now.
-  socket.removeAllListeners("data");
-  socket.removeAllListeners("end");
-  socket.removeAllListeners("timeout");
+  for (const entry of conn.listeners) socket.removeListener(entry[0], entry[1]);
+  conn.listeners = [];
   __httpSockSetTimeout(socket, 0);
   req.upgrade = true;
   req.complete = true;
@@ -2443,8 +2487,8 @@ function __httpServerOnHeaders(conn: any, info: any): any {
   if (Number(server.maxRequestsPerSocket) > 0) res._maxRequestsPerSocket = Number(server.maxRequestsPerSocket);
   res._uniqueHeaders = server._httpState.uniqueHeaders;
   if (res.shouldKeepAlive === true && Number(server.maxRequestsPerSocket) > 0 && Number(conn.requests) >= Number(server.maxRequestsPerSocket)) {
-    res.shouldKeepAlive = false;
-    res._last = true;
+    // Advertised, not enforced: the request after it is the one refused.
+    res._limitReached = true;
   }
   if (Number(info.versionMajor) < 1 || Number(info.versionMinor) < 1) res.shouldKeepAlive = info.shouldKeepAlive;
   res.on("finish", function (): void {
@@ -2456,8 +2500,22 @@ function __httpServerOnHeaders(conn: any, info: any): any {
     conn.waiting.push(res);
   }
   req.res = res;
+  // `autoDestroy`: a fully read request is destroyed once its 'end' listeners
+  // have run, which is its 'close'.
+  req.on("end", function (): void {
+    __httpTick(function (): void {
+      if (req.destroyed !== true) req.destroy();
+    });
+  });
   if (__perfBuiltinWanted(__PERF_TYPE_HTTP)) req._perfStart = performance.now();
   __dcBuiltinPublish("http.server.request.start", { request: req, response: res, socket: socket, server: conn.server });
+
+  if (Number(server.maxRequestsPerSocket) > 0 && Number(conn.requests) > Number(server.maxRequestsPerSocket)) {
+    server.emit("dropRequest", req, socket);
+    res.writeHead(503);
+    res.end();
+    return 0;
+  }
 
   // `parserOnIncoming`: an HTTP/1.1 request without `Host` is a 400 unless
   // the server opted out with `requireHostHeader: false`.
@@ -2566,6 +2624,7 @@ function __httpServerResFinish(conn: any, res: any): void {
     if (res._closeEmitted !== true) {
       res._closeEmitted = true;
       res._closed = true;
+      res.destroyed = true;
       res.emit("close");
     }
   });
@@ -2794,17 +2853,14 @@ function __httpAgentCreateSocket(agent: any, req: any, opts: any, cb: any): void
 }
 
 function __httpAgentInstall(agent: any, s: any, options: any): void {
-  s.on("free", function (): void {
+  const onFree: any = function (): void {
     agent.emit("free", s, options);
-  });
-  s.on("close", function (): void {
+  };
+  const onClose: any = function (): void {
     agent.removeSocket(s, options);
-  });
-  s.on("agentRemove", function (): void {
-    agent.removeSocket(s, options);
-  });
+  };
   // Node's agent `onTimeout`: an idle pooled socket that times out is closed.
-  s.on("timeout", function (): void {
+  const onTimeout: any = function (): void {
     const lists: any = agent.freeSockets;
     const names: string[] = Object.keys(lists);
     for (const name of names) {
@@ -2813,7 +2869,20 @@ function __httpAgentInstall(agent: any, s: any, options: any): void {
         return;
       }
     }
-  });
+  };
+  // The socket leaves the pool for good (an upgrade, or the request was told
+  // not to keep it): nothing of the agent's stays on it.
+  const onRemove: any = function (): void {
+    agent.removeSocket(s, options);
+    s.removeListener("close", onClose);
+    s.removeListener("free", onFree);
+    s.removeListener("timeout", onTimeout);
+    s.removeListener("agentRemove", onRemove);
+  };
+  s.on("free", onFree);
+  s.on("close", onClose);
+  s.on("timeout", onTimeout);
+  s.on("agentRemove", onRemove);
 }
 
 function __httpAgentOnFree(agent: any, socket: any, options: any): void {
@@ -3319,6 +3388,10 @@ function __httpClientInit(self: any, input: any, opts: any, cb: any): void {
   }
 
   if (callback !== undefined && callback !== null) self.once("response", callback);
+  if (!headersIsArray && self.hasHeader("expect")) {
+    if (self._header !== null && self._header !== undefined) throw __httpHeadersSent("render");
+    self._implicitHeader();
+  }
 
   if (options.signal !== undefined && options.signal !== null) {
     const signal: any = options.signal;
@@ -3360,6 +3433,7 @@ function __httpClientInit(self: any, input: any, opts: any, cb: any): void {
 
 function __httpClientOnSocketNT(req: any, socket: any, err: any): void {
   if (req.destroyed === true || (err !== undefined && err !== null)) {
+    req.destroyed = true;
     req._closed = true;
     if (socket !== undefined && socket !== null) {
       if ((err === undefined || err === null) && req.agent !== undefined && req.agent !== null && socket.destroyed !== true) {
@@ -3624,7 +3698,16 @@ function __httpClientOnUpgrade(cs: any, info: any, rest: string): void {
     socket.removeListener("error", cs.onError);
     socket.setTimeout(0);
     req.res = res;
+    // The socket is the application's from here on.
+    socket.emit("agentRemove");
+    if (req._timeoutCb !== null && req._timeoutCb !== undefined) {
+      socket.removeListener("timeout", req._timeoutCb);
+      req._timeoutCb = null;
+    }
+    socket._httpMessage = null;
+    req.destroyed = true;
     req.emit(evName, res, socket, head);
+    req._closed = true;
     req.emit("close");
   } else {
     socket.destroy();
@@ -3637,7 +3720,7 @@ function __httpClientResponseOnEnd(cs: any, res: any): void {
   req._ended = true;
   if (req.shouldKeepAlive !== true) {
     if (socket.writable === true) __httpSockDestroySoon(socket);
-  } else if (req.writableFinished === true && res.aborted !== true) {
+  } else if (req._writableState.finished === true && res.aborted !== true) {
     __httpClientResponseKeepAlive(cs);
   } else {
     req.once("finish", function (): void {

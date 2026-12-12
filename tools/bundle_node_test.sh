@@ -2209,6 +2209,9 @@ for my $i (0 .. $#scan) {
   if (!defined $cur && $l =~ /^\{\s*$/) { $cur = { from => $i, names => {} }; next; }
   if (defined $cur && $l =~ /^\}\s*$/) { $cur->{to} = $i; push @blocks, $cur; $count{$_}++ for keys %{$cur->{names}}; undef $cur; next; }
   if (defined $cur && $l =~ /^  (?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\(|class\s+([A-Za-z_\$][\w\$]*))/) { $cur->{names}{$1 // $2 // $3} = 1; }
+  # `const { signal } = controller;` has become `const t = controller; const
+  # signal = t.signal;` on the same line.
+  if (defined $cur && $l =~ /^  (?:const|let|var)\s/) { $cur->{names}{$1} = 1 while $l =~ /;\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=/g; }
   if (!defined $cur && $l =~ /^(?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=;]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\(|class\s+([A-Za-z_\$][\w\$]*))/) { $top{$1 // $2 // $3} = 1; }
   if (!defined $cur && $l =~ /^(?:let|var)\s+([^=;]+)/) { my $list = $1; $list =~ s/:.*//; $mutable{$_} = 1 for $list =~ /[A-Za-z_\$][\w\$]*/g; }
   if (!defined $cur && $l =~ /^(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)/) { $mutable{$1} = 1; }
