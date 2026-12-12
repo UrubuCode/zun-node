@@ -2175,7 +2175,7 @@ for my $l (@lines) {
 my %local = map { $_ => 1 } split ' ', ($ENV{LOCAL_DECLS} // '');
 # `const Writable = stream.Writable;` has become `const Writable = Writable;`
 # once the require rules spelled the member as the class itself.
-for my $l (@lines) { $l = '' if $l =~ /^\s*(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*\1\s*;\s*$/; }
+for my $l (@lines) { $l =~ s/(?<![\w\$.])(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*=\s*\1\s*;//g; }
 # Pass 1: top-level blocks (a line that is exactly `{` .. exactly `}`), and the
 # names each declares at its own indentation; and the top-level names.
 my (@blocks, %count, $cur, %top, %mutable);

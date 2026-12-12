@@ -328,6 +328,9 @@ function __h2SendTrailers(h: any, r: any, fields: any[]): void {
 
 function __h2SendReset(h: any, r: any, code: number): void {
   if (r.closed === true) return;
+  // What was written before the reset still goes out, as far as it fits.
+  while (Number(r.queue.length) > 0 && __h2PumpStream(h, r)) continue;
+  if (r.closed === true) return;
   __h2Frame(h, 3, 0, Number(r.id), __h2U32(code));
   __h2CloseStream(h, r, code);
 }
