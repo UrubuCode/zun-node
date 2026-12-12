@@ -208,8 +208,9 @@ case "$MODULE" in
   # `vm` is Zun TypeScript over the engine's own run-time compile path: the
   # checker lowers `new Function(...)` to the `functionConstruct` intrinsic and
   # the driver's `EvalHost` answers it with the project's compiler, so no
-  # syscall and no `--ext` is involved. The corpus is `test-vm-*`.
-  vm)     KIND="zun-ts";     PATTERNS="test-vm-";                          PATTERN="test-vm-";;
+  # syscall is involved. The corpus is `test-vm-*`; its kind is `zun-ts+ext`
+  # because several files spawn a child.
+  vm)     KIND="zun-ts+ext";    PATTERNS="test-vm-";                          PATTERN="test-vm-";;
   # `tty`'s corpus is two prefixes: `test-tty-` (the module) and `test-ttywrap`
   # (the libuv handle under it, which Node's tests reach through
   # `internalBinding('tty_wrap')`). The module is pure Zun TypeScript -- the
