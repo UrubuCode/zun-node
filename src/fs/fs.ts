@@ -1570,7 +1570,7 @@ function __fsUtimesSync(path: any, atime: any, mtime: any, follow: boolean): voi
 function __fsMkdirValidate(path: any, options?: any): void {
   __fsGetValidatedPath(path);
   if (options !== undefined && options !== null && typeof options === "object") {
-    if (options.recursive !== undefined && options.recursive !== null) {
+    if (options.recursive !== undefined) {
       __fsValidateBoolean(options.recursive, "options.recursive");
     }
   }
@@ -1582,7 +1582,7 @@ function __fsMkdirSync(path: any, options?: any): any {
   let mode: any = 0o777;
   if (options !== undefined && options !== null) {
     if (typeof options === "object") {
-      if (options.recursive !== undefined && options.recursive !== null) {
+      if (options.recursive !== undefined) {
         __fsValidateBoolean(options.recursive, "options.recursive");
         recursive = options.recursive === true;
       }

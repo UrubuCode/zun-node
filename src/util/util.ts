@@ -1261,10 +1261,9 @@ function __utilFormatValue(ctx: any, value: any, recurseTimes: number): string {
   // kept in this file for the same reason, and `node:buffer`'s accessor pair
   // writes through to it.
   //
-  // The engine's `Buffer` is a nominal alias for the `Uint8Array` byte-view
-  // floor, so `Buffer.isBuffer` cannot tell the two apart and a real
-  // `Uint8Array` inspects as a `Buffer` here; Node prints
-  // `Uint8Array(2) [ 1, 2 ]` for that one. No engine predicate separates them.
+  // A plain `Uint8Array` prints as one, `Uint8Array(2) [ 1, 2 ]`, whatever
+  // `customInspect` says: the engine brands a `Buffer`, so the two can be told
+  // apart.
   if ((value instanceof Uint8Array)) {
     return __utilFormatByteView(ctx, value, recurseTimes);
   }
@@ -1726,13 +1725,14 @@ function __utilByteViewHex(view: Buffer, count: number): string {
 
 function __utilFormatByteView(ctx: any, value: any, recurseTimes: number): string {
   const length = __utilByteViewLength(value);
+  const plain: boolean = !Buffer.isBuffer(value);
 
   // `lib/buffer.js`: `<Buffer 61 62 ... 3 more bytes>`, with the byte count
   // capped by `INSPECT_MAX_BYTES` and an empty buffer rendering as `<Buffer >`.
   // The "inspect special properties as well" tail of Node's inspector has no
   // counterpart here — a byte view carries no own non-index properties in this
   // engine — and the constructor-name lookup is always `Buffer`.
-  if (ctx.customInspect === true) {
+  if (ctx.customInspect === true && !plain) {
     const max = __utilInspectMaxBytes;
     const actualMax = length < max ? length : max;
     let str = __utilByteViewHex(value, actualMax);
@@ -1757,7 +1757,7 @@ function __utilFormatByteView(ctx: any, value: any, recurseTimes: number): strin
   // `customInspect: false` — which is how `assert` renders its diff — falls
   // through to the generic typed-array body.
   if ((recurseTimes > Number(ctx.depth) && ctx.depth !== null) || Number(ctx.depth) < 0) {
-    return __utilStylize(ctx, "[Buffer]", "special");
+    return __utilStylize(ctx, plain ? "[Uint8Array]" : "[Buffer]", "special");
   }
   const limit = ctx.maxArrayLength === Infinity ? length : Number(ctx.maxArrayLength);
   const shown = length < limit ? length : limit;
@@ -1776,7 +1776,8 @@ function __utilFormatByteView(ctx: any, value: any, recurseTimes: number): strin
     elements.push(__utilByteViewByte(value, shown));
     output.push("... " + String(remaining) + " more item" + (remaining > 1 ? "s" : ""));
   }
-  const braces: string[] = ["Buffer(" + String(length) + ") [Uint8Array] [", "]"];
+  const head: string = plain ? "Uint8Array(" + String(length) + ") [" : "Buffer(" + String(length) + ") [Uint8Array] [";
+  const braces: string[] = [head, "]"];
   if (Number(output.length) === 0) return braces[0] + braces[1];
   return __utilReduceToSingleString(ctx, output, "", braces, 2, recurseTimes, elements);
 }
