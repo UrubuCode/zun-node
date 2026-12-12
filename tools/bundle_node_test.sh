@@ -374,6 +374,7 @@ tls __node_tls TLSSocket,SecureContext
 _tls_common __node_tls -
 _tls_wrap __node_tls -
 https __node_https -
+http2 __node_http2 Http2ServerRequest,Http2ServerResponse
 dgram __node_dgram -
 internal/dgram __node_internal_dgram -
 cluster __node_cluster -
@@ -724,6 +725,22 @@ https src/http/http.ts
 https src/crypto/crypto.ts
 https src/tls/tls.ts
 https src/https/https.ts
+http2 src/buffer/buffer.ts
+http2 src/string_decoder/string_decoder.ts
+http2 src/stream/stream.ts
+http2 src/fs/fs.ts
+http2 src/fs/streams.ts
+http2 src/fs/watchers.ts
+http2 src/net/net.ts
+http2 src/http/http.ts
+http2 src/crypto/crypto.ts
+http2 src/tls/tls.ts
+http2 src/http2/constants.ts
+http2 src/http2/hpack.ts
+http2 src/http2/protocol.ts
+http2 src/http2/session.ts
+http2 src/http2/http2.ts
+http2 src/http2/compat.ts
 dgram src/buffer/buffer.ts
 dgram src/string_decoder/string_decoder.ts
 dgram src/stream/stream.ts

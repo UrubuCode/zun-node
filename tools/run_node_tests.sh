@@ -266,6 +266,9 @@ case "$MODULE" in
   # test/<module>/NODE_FIXTURES.txt.
   tls)    KIND="zun-ts+ext"; PATTERNS="test-tls-";                         PATTERN="test-tls-";;
   https)  KIND="zun-ts+ext"; PATTERNS="test-https-";                       PATTERN="test-https-";;
+  # `http2` is Zun TypeScript over `net` and `tls`, framing and HPACK included
+  # (src/http2), with no natives of its own.
+  http2)  KIND="zun-ts+ext"; PATTERNS="test-http2-";                       PATTERN="test-http2-";;
   # `dgram` is the second consumer of the shared I/O loop (`src/io/`), which
   # grew the datagram verbs in `src/io/udp.rs`; `src/dgram/dgram.ts` is the
   # module Node exposes: `Socket` as an `EventEmitter` over a UDP handle.
