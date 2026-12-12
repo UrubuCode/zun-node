@@ -13,17 +13,17 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-assert.js` | ❌ type error | bundles/test-assert.ts:23330:9: error: [SEM0001] no field or setter 'code' on this type |
+| `test-assert.js` | ❌ type error | bundles/test-assert.ts:29440:9: error: [SEM0001] no field or setter 'code' on this type |
 | `test-assert-async.js` | ❌ assertion | AssertionError [fail]: Failed |
 | `test-assert-checktag.js` | ✅ pass | |
 | `test-assert-class.js` | ❌ timeout | AssertionError [throws]: Expected values to be strictly deep-equal: |
-| `test-assert-class-destructuring.js` | ❌ type error | bundles/test-assert-class-destructuring.ts:20936:29: error: [SEM0001] argument type DynamicObject does not mat |
-| `test-assert-deep.js` | ❌ type error | bundles/test-assert-deep.ts:29945:5: error: [SEM0001] type Set has no fields |
+| `test-assert-class-destructuring.js` | ❌ type error | bundles/test-assert-class-destructuring.ts:25638:29: error: [SEM0001] argument type DynamicObject does not mat |
+| `test-assert-deep.js` | ❌ type error | bundles/test-assert-deep.ts:37092:5: error: [SEM0001] type Set has no fields |
 | `test-assert-deep-with-error.js` | ✅ pass | |
 | `test-assert-esm-cjs-message-verify.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-assert-esm-cjs-message-verify.js: |
 | `test-assert-fail.js` | ✅ pass | |
 | `test-assert-first-line.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-assert-first-line.js: |
-| `test-assert-if-error.js` | ❌ type error | bundles/test-assert-if-error.ts:20942:13: error: [SEM0001] no field or setter 'stack' on this type |
+| `test-assert-if-error.js` | ❌ type error | bundles/test-assert-if-error.ts:25644:13: error: [SEM0001] no field or setter 'stack' on this type |
 | `test-assert-myers-diff.js` | ✅ pass | |
-| `test-assert-partial-deep-equal.js` | ❌ type error | bundles/test-assert-partial-deep-equal.ts:31132:19: error: [SEM0001] array index must be an integer |
-| `test-assert-typedarray-deepequal.js` | ❌ runtime | not ok - equalArrayPairs: Float16Array is not defined |
+| `test-assert-partial-deep-equal.js` | ❌ type error | bundles/test-assert-partial-deep-equal.ts:39687:19: error: [SEM0001] array index must be an integer |
+| `test-assert-typedarray-deepequal.js` | ❌ runtime |  |

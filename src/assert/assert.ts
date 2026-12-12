@@ -1786,16 +1786,25 @@ function __asWaitForActual(promiseOrFn: any): any {
   });
 }
 
+// The validation step of `rejects`, as a named top-level function: an engine
+// stack names closures `<closure@N>`, so without a frame whose name contains
+// `rejects` an AssertionError raised here would not say where it came from
+// (Node's stack carries `rejects`, and test-assert-async.js matches on it).
+function __as_rejects(actual: any, state: any): any {
+  __asExpectsError(
+    "rejects", actual, state.args[0], state.args[1],
+    Number(state.args.length) + 2, state.diff,
+  );
+  return undefined;
+}
+
 function __asRejects(promiseOrFn: any, args: any[], diff: any): any {
   const state: any = { args: args, diff: diff };
   const settled: any = __asWaitForActual(promiseOrFn);
   return new Promise(function (resolve: any, reject: any): any {
     const onSettled: any = function (actual: any): any {
       try {
-        __asExpectsError(
-          "rejects", actual, state.args[0], state.args[1],
-          Number(state.args.length) + 2, state.diff,
-        );
+        __as_rejects(actual, state);
         resolve(undefined);
       } catch (failure) {
         reject(failure);
