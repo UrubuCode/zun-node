@@ -463,7 +463,12 @@ run_one() {
       fi
       # A `zun-ts+ext` module is TypeScript whose own facts are syscalls in the
       # extension, so its bundle needs the bundler *and* --ext.
-      if [ "$KIND" = "zun-ts+ext" ]; then
+      if [ "$KIND" = "zun-ts+ext" ] && [ "$MODULE" = worker_threads ]; then
+        # Node runs its tests from the repository root, and
+        # `test-worker-unsupported-path.js` builds a relative path from the
+        # working directory that must not start with `../`.
+        err="$(cd "$WORK" && runner "$ZUN" run --ext "$EXT" "$bundle" 2>&1 >/dev/null)"; code=$?
+      elif [ "$KIND" = "zun-ts+ext" ]; then
         err="$(runner "$ZUN" run --ext "$EXT" "$bundle" 2>&1 >/dev/null)"; code=$?
       else
         err="$(runner "$ZUN" run "$bundle" 2>&1 >/dev/null)"; code=$?

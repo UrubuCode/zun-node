@@ -73,7 +73,7 @@
 //     `tools/bundle_node_test.sh` rewrites the spelling Node programs use,
 //     exactly as it does for `console`, `performance` and `crypto`. The two
 //     names denote the same class. `MessagePort`, `MessageEvent`,
-//     `BroadcastChannel` and `__WtDOMException` are *not* in the prelude, so they
+//     `BroadcastChannel` are *not* in the prelude, so they
 //     keep their own names.
 //   * **No `[util.inspect.custom]` on a port or a channel.** A symbol-keyed own
 //     property written onto a *class instance* reads back `undefined`, through
@@ -130,7 +130,7 @@
 //     prototype, which a side table gives for free.
 
 // ---------------------------------------------------------------------------
-// __WtDOMException
+// DOMException
 // ---------------------------------------------------------------------------
 
 // The legacy error-code table from the DOM spec, reduced to the names this
@@ -180,17 +180,16 @@ function __wtDomCode(name: string): number {
   return index + 1;
 }
 
-class __WtDOMException extends Error {
-  code: number = 0;
-  constructor(message: string = "", name: string = "Error") {
-    super(message);
-    this.name = name;
-    this.code = __wtDomCode(name);
-  }
+// The engine's own `DOMException` (name, legacy `code`, `instanceof Error`) is
+// the one raised, so `err.constructor === DOMException` and
+// `DOMException.name === 'DOMException'` hold as they do in Node.
+function __wtDomError(message: string, name: string): any {
+  const Ctor: any = DOMException;
+  return new Ctor(message, name);
 }
 
 function __wtDataCloneError(message: string): any {
-  return new __WtDOMException(message, "DataCloneError");
+  return __wtDomError(message, "DataCloneError");
 }
 
 // ---------------------------------------------------------------------------
@@ -558,6 +557,29 @@ const __wtUncloneable: any = new Map();
 // half of the rule that `test-worker-message-port-arraybuffer.js` checks.
 const __wtDetachedBuffers: any = new Map();
 
+// A byte copy of an `ArrayBuffer`.
+function __wtCopyBuffer(value: any): any {
+  const source: any = new Uint8Array(value);
+  const span = Number(source.length);
+  const copy: any = new ArrayBuffer(span);
+  const target: any = new Uint8Array(copy);
+  for (let i = 0; i < span; i++) target[i] = source[i];
+  return copy;
+}
+
+// Detach a transferred `ArrayBuffer` the way Node does (`byteLength` 0
+// afterwards). The engine's `ArrayBuffer.prototype.transfer()` detaches; it is
+// called rather than tested, because a method read as a value through `any`
+// answers `undefined` here.
+function __wtDetachBuffer(value: any): void {
+  try {
+    value.transfer();
+  } catch (ignored) {
+    // An engine without `transfer()` keeps the bytes; the side table above
+    // still makes a second transfer a `DataCloneError`.
+  }
+}
+
 function __wtMarkAsUntransferable(value: any): void {
   if (!__wtIsObjectLike(value)) return;
   __wtUntransferable.set(value, true);
@@ -854,6 +876,8 @@ class MessagePort extends EventTarget {
   // drain was armed can `ref()` it -- see `__wtArmDrain`.
   __wtDrainHandle: any = null;
   __wtClosing: boolean = false;
+  // The id `async_hooks` knows this port by (0: no hook module present).
+  __wtAsyncId: any = 0;
 
   constructor(guard: any = undefined) {
     super();
@@ -1020,7 +1044,25 @@ class MessagePort extends EventTarget {
 const __WT_PORT_GUARD: any = { token: "zun-node:MessagePort" };
 
 function __wtNewPort(): any {
-  return new MessagePort(__WT_PORT_GUARD);
+  const port: any = new MessagePort(__WT_PORT_GUARD);
+  port.__wtAsyncId = __wtAsyncInit("MESSAGEPORT", port);
+  return port;
+}
+
+// Announce a resource to `async_hooks.createHook` (../async_hooks), when that
+// module is in the program; otherwise there is nobody to tell.
+function __wtAsyncInit(type: string, resource: any): number {
+  const g: any = globalThis;
+  const announce: any = g.__zunAsyncInit;
+  if (typeof announce !== "function") return 0;
+  return Number(announce(type, resource));
+}
+
+function __wtAsyncDestroy(id: any): void {
+  const g: any = globalThis;
+  const announce: any = g.__zunAsyncDestroy;
+  if (typeof announce !== "function" || Number(id) === 0) return;
+  announce(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -1145,6 +1187,9 @@ function __wtReceiveMessage(port: any): any {
   const queue: any[] = port.__wtQueue;
   if (Number(queue.length) === 0) return undefined;
   const entry: any = queue.shift();
+  // A `BroadcastChannel` queues the cloned value itself; a port queues an
+  // entry carrying it (and the ports that travelled with it).
+  if (port instanceof BroadcastChannel) return { message: entry };
   return { message: entry.data };
 }
 
@@ -1224,7 +1269,7 @@ function __wtPrepareTransfer(port: any, list: any[]): any[] {
 function __wtResolveTransferList(options: any): any[] {
   if (options === null || options === undefined) return [];
   if (!__wtIsObjectLike(options)) {
-    throw new ERR_INVALID_ARG_TYPE_MESSAGE("Optional transferList argument must be an iterable");
+    throw ERR_INVALID_ARG_TYPE_MESSAGE("Optional transferList argument must be an iterable");
   }
   const direct: any[] | null = __wtReadIterable(options);
   if (direct !== null) return direct;
@@ -1232,7 +1277,7 @@ function __wtResolveTransferList(options: any): any[] {
   if (transfer === undefined) return [];
   const listed: any[] | null = __wtReadIterable(transfer);
   if (listed === null) {
-    throw new ERR_INVALID_ARG_TYPE_MESSAGE(
+    throw ERR_INVALID_ARG_TYPE_MESSAGE(
       "Optional options.transfer argument must be an iterable",
     );
   }
@@ -1242,10 +1287,16 @@ function __wtResolveTransferList(options: any): any[] {
 // `ERR_INVALID_ARG_TYPE` with a message that is not built from an argument
 // name: the two `postMessage` transfer-list errors are raised in C++ with a
 // literal string, and `test-worker-message-port.js` matches it verbatim.
-class ERR_INVALID_ARG_TYPE_MESSAGE extends NodeTypeError {
-  constructor(message: string) {
-    super("ERR_INVALID_ARG_TYPE", message);
-  }
+// The C++ `THROW_ERR_INVALID_ARG_TYPE` of `src/node_messaging.cc`: a plain
+// `TypeError` (`err.constructor === TypeError`) carrying the code, not a
+// JavaScript `NodeError` subclass.
+function ERR_INVALID_ARG_TYPE_MESSAGE(message: string): any {
+  const error: any = new TypeError(message);
+  error.code = "ERR_INVALID_ARG_TYPE";
+  // `new TypeError().constructor` is not the global `TypeError` in this
+  // engine (zun#140); a non-enumerable own property restores the identity.
+  Object.defineProperty(error, "constructor", { value: TypeError, enumerable: false, writable: true, configurable: true });
+  return error;
 }
 
 function __wtPortPostMessage(port: any, value: any, options: any): void {
@@ -1268,7 +1319,7 @@ function __wtPortPostMessage(port: any, value: any, options: any): void {
   for (const item of buffers) {
     __wtDetachedBuffers.set(item, true);
     moved.push(item);
-    replacements.push(item);
+    replacements.push(__wtCopyBuffer(item));
   }
 
   let data: any = undefined;
@@ -1277,8 +1328,12 @@ function __wtPortPostMessage(port: any, value: any, options: any): void {
   } catch (error: any) {
     // The clone failed after the list was moved, which is the order Node has
     // too: the transfer is not undone, and the message is simply not sent.
+    for (const item of buffers) __wtDetachBuffer(item);
     throw error;
   }
+  // Detached only now: a view in the message over a transferred buffer was
+  // cloned from the live bytes.
+  for (const item of buffers) __wtDetachBuffer(item);
 
   // A worker's `parentPort` has no in-process sibling: its other end is the
   // `Worker` object in the parent process, reached over the link.
@@ -1358,6 +1413,8 @@ function __wtFinishClose(port: any): void {
   if (sibling !== null && sibling !== undefined) {
     __wtHybridDispatch(sibling, undefined, "close", new Event("close"));
   }
+  __wtAsyncDestroy(port.__wtAsyncId);
+  if (sibling !== null && sibling !== undefined) __wtAsyncDestroy(sibling.__wtAsyncId);
 }
 
 function __wtDrainOnClose(port: any): void {
@@ -1474,8 +1531,10 @@ class BroadcastChannel extends EventTarget {
     __wtBroadcastList(this.__wtName).push(this);
   }
 
-  get name(): string {
-    return this.__wtName;
+  get name(): any {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
+    return self.__wtName;
   }
 
   addEventListener(type: any, listener: any, options: any = null): void {
@@ -1534,8 +1593,10 @@ class BroadcastChannel extends EventTarget {
 
   // A rest parameter for the reason `MessagePort.prototype.postMessage` gives.
   postMessage(...rest: any[]): void {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     if (this.__wtOpen !== true) {
-      throw new __WtDOMException("BroadcastChannel is closed.", "InvalidStateError");
+      throw __wtDomError("BroadcastChannel is closed.", "InvalidStateError");
     }
     const message: any = rest[0];
     if (Number(rest.length) === 0) {
@@ -1545,6 +1606,8 @@ class BroadcastChannel extends EventTarget {
   }
 
   close(): void {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     if (this.__wtOpen !== true) return;
     this.__wtOpen = false;
     this.__wtQueue = [];
@@ -1557,15 +1620,78 @@ class BroadcastChannel extends EventTarget {
   }
 
   ref(): any {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     this.__wtRefed = true;
     return this;
   }
 
   unref(): any {
+    const self: any = this;
+    __wtCheckBroadcastThis(self);
     this.__wtRefed = false;
     return this;
   }
 }
+
+// `isBroadcastChannel(this)` in lib/internal/worker/io.js. The test is the
+// instance's own declared name field, which the prototype object and a plain
+// receiver do not carry.
+function __wtCheckBroadcastThis(self: any): void {
+  if (self === null || self === undefined || typeof self !== "object" || typeof self.__wtName !== "string") {
+    throw new NodeTypeError("ERR_INVALID_THIS", 'Value of "this" must be of type BroadcastChannel');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The custom inspectors `lib/internal/worker/io.js` installs
+// ---------------------------------------------------------------------------
+//
+// Symbol-keyed properties on a class prototype now read back, so both are
+// installed the way Node installs them: on the prototype, under
+// `util.inspect.custom` (`Symbol.for`, so no import of `util` is needed).
+
+const __WT_INSPECT_CUSTOM: any = Symbol.for("nodejs.util.inspect.custom");
+
+// `MessagePort.prototype[inspect.custom]`: Node returns a fresh object with
+// `MessagePort.prototype` and the handle state (`active`, `refed`) in front of
+// the port's own enumerable fields, which on a Node port are all symbol-keyed
+// internals. The `__wt*` fields here are not Node's, so the state object is
+// formatted directly, under the prefix Node's `util.inspect` gives it
+// (`MessagePort [EventTarget]`, from `EventTarget.prototype[Symbol.toStringTag]`).
+function __wtPortInspect(this: any, depth: any, options: any, inspectFn: any): any {
+  const self: any = this;
+  if (!(self instanceof MessagePort)) return self;
+  const body: any = {};
+  if (self.__wtActive !== true) {
+    body.active = false;
+  } else {
+    body.active = true;
+    body.refed = self.hasRef();
+  }
+  if (typeof inspectFn !== "function") return body;
+  const inspector: any = inspectFn;
+  return "MessagePort [EventTarget] " + inspector(body, options);
+}
+
+// `BroadcastChannel.prototype[kInspect]`.
+function __wtBroadcastInspect(this: any, depth: any, options: any, inspectFn: any): any {
+  const self: any = this;
+  if (!(self instanceof BroadcastChannel)) {
+    throw new NodeTypeError("ERR_INVALID_THIS", 'Value of "this" must be of type BroadcastChannel');
+  }
+  if (depth !== null && depth !== undefined && Number(depth) < 0) return "BroadcastChannel";
+  const opts: any = Object.assign({}, options);
+  opts.depth = options === undefined || options === null || options.depth === null || options.depth === undefined
+    ? null
+    : Number(options.depth) - 1;
+  const body: any = { name: self.__wtName, active: self.__wtOpen === true };
+  const inspector: any = inspectFn;
+  return "BroadcastChannel " + inspector(body, opts);
+}
+
+(MessagePort as any).prototype[__WT_INSPECT_CUSTOM] = __wtPortInspect;
+(BroadcastChannel as any).prototype[__WT_INSPECT_CUSTOM] = __wtBroadcastInspect;
 
 function __wtBroadcastPost(channel: any, message: any): void {
   const data: any = __wtClone(message, [], []);
@@ -1828,10 +1954,12 @@ class Worker extends EventEmitter {
   stderr: any = null;
   resourceLimits: any = {};
   performance: any = null;
-  threadName: string = "WorkerThread";
+  threadName: any = "WorkerThread";
   // The parent's end of the link to the worker process (see "The Worker
   // process" below).
   __wtLinkRef: any = null;
+  // The native-handle stand-in `async_hooks` sees as the `WORKER` resource.
+  __wtHandle: any = null;
 
   constructor(filename: any, options: any = undefined) {
     super();
@@ -1926,6 +2054,14 @@ class Worker extends EventEmitter {
     if (typeof opts.name === "string" && opts.name !== "") this.threadName = opts.name;
     this.threadId = Number(__wtLinkState.nextThreadId);
     __wtLinkState.nextThreadId = Number(__wtLinkState.nextThreadId) + 1;
+    const handle: any = new __WtWorkerHandle();
+    this.__wtHandle = handle;
+    handle.asyncId = __wtAsyncInit("WORKER", handle);
+    // The worker's public port. Its messages travel over the link, so this
+    // in-process port only carries the ref state Node gives `kPublicPort`.
+    const publicPort: any = __wtNewPort();
+    publicPort.__wtRefed = false;
+    handle.port = publicPort;
     const link: any = __wtLinkNew(this);
     this.__wtLinkRef = link;
     __wtSpawnWorker(link, host, opts, code, script, data);
@@ -1989,11 +2125,22 @@ class Worker extends EventEmitter {
   ref(): void {
     const link: any = this.__wtLinkRef;
     if (link !== null && link !== undefined && link.child !== null) link.child.ref();
+    const handle: any = this.__wtHandle;
+    if (handle !== null) {
+      handle.refed = true;
+      // Node's `ref()` also refs the public port (`kPublicPort`).
+      if (handle.port !== null) handle.port.__wtRefed = true;
+    }
   }
 
   unref(): void {
     const link: any = this.__wtLinkRef;
     if (link !== null && link !== undefined && link.child !== null) link.child.unref();
+    const handle: any = this.__wtHandle;
+    if (handle !== null) {
+      handle.refed = false;
+      if (handle.port !== null) handle.port.__wtRefed = false;
+    }
   }
 
   // JavaScript ignores an extra argument, and test code passes one
@@ -2393,9 +2540,11 @@ function __wtCloneTransfer(value: any, list: any[]): any {
   for (const item of prepared[1]) {
     __wtDetachedBuffers.set(item, true);
     moved.push(item);
-    replacements.push(item);
+    replacements.push(__wtCopyBuffer(item));
   }
-  return __wtClone(value, moved, replacements);
+  const cloned: any = __wtClone(value, moved, replacements);
+  for (const item of prepared[1]) __wtDetachBuffer(item);
+  return cloned;
 }
 
 // ---- the link: framing over a loopback socket -------------------------------
@@ -2813,10 +2962,77 @@ function __wtOnClose(link: any, exitCode: any, signal: any): void {
     // did run.
     __wtLinkOnline(link);
   }
+  const handle: any = worker.__wtHandle;
+  if (handle !== null && handle !== undefined && handle.port !== null) {
+    // The public port is gone before `'exit'` is emitted; the worker handle
+    // itself is released one turn later, as Node's is.
+    const port: any = handle.port;
+    handle.port = null;
+    port.__wtActive = false;
+    __wtAsyncDestroy(port.__wtAsyncId);
+  }
+  // Node drops the handle before `'exit'`: `threadId` reads -1 and
+  // `threadName` null from then on.
+  worker.threadId = -1;
+  worker.threadName = null;
   worker.emit("exit", code);
+  if (handle !== null && handle !== undefined) {
+    setImmediate((): void => {
+      handle.closed = true;
+      __wtAsyncDestroy(handle.asyncId);
+    });
+  }
+}
+
+// The `WORKER` async resource: Node hands hooks the C++ `Worker` handle, whose
+// `hasRef()` is `undefined` once the handle is closed.
+class __WtWorkerHandle {
+  refed: boolean = true;
+  closed: boolean = false;
+  port: any = null;
+  asyncId: any = 0;
+
+  hasRef(): any {
+    if (this.closed) return undefined;
+    return this.refed;
+  }
 }
 
 // ---- the worker side -------------------------------------------------------
+
+// `lib/internal/bootstrap/switches/is_not_main_thread.js` and
+// `lib/internal/worker` wiring: the process-wide operations a worker may not
+// perform are replaced by stubs marked `disabled` that throw
+// `ERR_WORKER_UNSUPPORTED_OPERATION`, `process.channel`/`connected` throw on
+// read, and the main-thread-only debug hooks are absent.
+function __wtDisableWorkerProcessApis(): void {
+  const proc: any = process;
+  const names: string[] = ["abort", "chdir", "send", "disconnect"];
+  if (process.platform !== "win32") {
+    for (const extra of ["setuid", "seteuid", "setgid", "setegid", "setgroups", "initgroups"]) names.push(extra);
+  }
+  for (const name of names) {
+    const label: string = "process." + name + "()";
+    const stub: any = (): void => {
+      throw new ERR_WORKER_UNSUPPORTED_OPERATION(label);
+    };
+    stub.disabled = true;
+    proc[name] = stub;
+  }
+  for (const name of ["channel", "connected"]) {
+    const label: string = "process." + name;
+    Object.defineProperty(proc, name, {
+      configurable: true,
+      enumerable: false,
+      get(): any {
+        throw new ERR_WORKER_UNSUPPORTED_OPERATION(label);
+      },
+    });
+  }
+  for (const name of ["_startProfilerIdleNotifier", "_stopProfilerIdleNotifier", "_debugProcess", "_debugPause", "_debugEnd"]) {
+    delete proc[name];
+  }
+}
 
 function __wtBootWorker(module: any): void {
   const raw: any = process.env["ZUN_NODE_WORKER"];
@@ -2836,6 +3052,7 @@ function __wtBootWorker(module: any): void {
 
   module.isMainThread = false;
   __processState.isWorker = true;
+  __wtDisableWorkerProcessApis();
   module.threadId = Number(boot.threadId);
   module.threadName = String(boot.name);
   module.parentPort = port;
@@ -2946,7 +3163,7 @@ const __node_worker_threads: any = {
   getEnvironmentData: __wtGetEnvironmentData,
   receiveMessageOnPort(port: any): any {
     if (!(port instanceof MessagePort) && !(port instanceof BroadcastChannel)) {
-      throw new ERR_INVALID_ARG_TYPE_MESSAGE(
+      throw ERR_INVALID_ARG_TYPE_MESSAGE(
         'The "port" argument must be a MessagePort instance',
       );
     }
