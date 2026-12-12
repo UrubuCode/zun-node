@@ -1169,6 +1169,8 @@ function __netSocketOptions(options: any): any {
   };
   if (__netIsObj(options)) {
     if (options.highWaterMark !== undefined) settings.highWaterMark = options.highWaterMark;
+    if (options.readableHighWaterMark !== undefined) settings.readableHighWaterMark = options.readableHighWaterMark;
+    if (options.writableHighWaterMark !== undefined) settings.writableHighWaterMark = options.writableHighWaterMark;
     if (options.signal !== undefined) settings.signal = options.signal;
     if (options.readable === false) settings.readable = false;
     if (options.writable === false) settings.writable = false;
@@ -1723,7 +1725,16 @@ function __netSocketConnectOptions(self: any, options: any): any {
   // `src/zlib/zlib.ts`' header note). `_undestroy()` above already restored
   // both sides for the reconnect case, which is the only case that needs it.
 
-  const family: number = options.family === undefined ? 0 : Number(options.family);
+  // Node's `socketToDnsFamily`: `server.address()`'s 'IPv4' / 'IPv6' spelling
+  // is accepted as a family.
+  const family: number =
+    options.family === undefined
+      ? 0
+      : options.family === "IPv4"
+        ? 4
+        : options.family === "IPv6"
+          ? 6
+          : Number(options.family);
   state.connectOptions = options;
   const literal: number = __netIsIP(host);
   if (literal !== 0) {

@@ -127,6 +127,20 @@ const __HTTP_STATUS_CODES: any = {
 // `http.maxHeaderSize`, the `--max-http-header-size` default.
 const __HTTP_MAX_HEADER_SIZE: number = 16384;
 
+// `--insecure-http-parser`: every parser is lenient unless an option says
+// otherwise. The `zun` CLI has no Node flags, so it is read from
+// `NODE_OPTIONS` and the engine's option vector, as `dns` reads its order.
+const __httpInsecureDefault: boolean = __httpNodeFlag("--insecure-http-parser");
+
+function __httpNodeFlag(flag: string): boolean {
+  const raw: any = __processEnvGet("NODE_OPTIONS");
+  if (typeof raw === "string" && raw !== "") {
+    for (const word of raw.split(" ")) if (word === flag) return true;
+  }
+  for (const word of process.execArgv) if (String(word) === flag) return true;
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -684,7 +698,8 @@ function __httpParseHead(p: any): boolean {
       __httpParserError(p, "HPE_CR_EXPECTED", "Missing expected CR after header value");
       return false;
     }
-    if (badValue > 0) {
+    // `insecureHTTPParser` (llhttp's lenient headers) lets other CTLs through.
+    if (badValue > 0 && p.lenient !== true) {
       __httpParserError(p, "HPE_INVALID_HEADER_TOKEN", "Invalid header value char");
       return false;
     }
@@ -927,7 +942,8 @@ class IncomingMessage extends Readable {
   _trailersObj: any = null;
 
   constructor(socket?: any) {
-    super({ autoDestroy: false });
+    // Node: the message buffers as much as its socket does.
+    super({ autoDestroy: false, highWaterMark: __httpSocketHighWaterMark(socket) });
     this._in = { paused: false };
     // Node leaves `socket` undefined on a message made without one.
     this.socket = socket;
@@ -950,7 +966,8 @@ class IncomingMessage extends Readable {
   }
 
   get headers(): any {
-    if (this._headersObj === null) {
+    // `== null`: a null initializer reads undefined on a subclass built through `any` (zun#192).
+    if (this._headersObj === null || this._headersObj === undefined) {
       this._headersObj = __httpHeadersObject(this.rawHeaders, this.joinDuplicateHeaders === true, false);
     }
     return this._headersObj;
@@ -965,7 +982,7 @@ class IncomingMessage extends Readable {
   }
 
   get trailers(): any {
-    if (this._trailersObj === null) {
+    if (this._trailersObj === null || this._trailersObj === undefined) {
       this._trailersObj = __httpHeadersObject(this.rawTrailers, this.joinDuplicateHeaders === true, false);
     }
     return this._trailersObj;
@@ -986,6 +1003,22 @@ class IncomingMessage extends Readable {
     return this;
   }
 
+  // Node's `_addHeaderLine` (`matchKnownFields`): fold one header into `dest`
+  // with the same duplicate rules as `headers`.
+  _addHeaderLine(field: any, value: any, dest: any): void {
+    const name: string = String(field).toLowerCase();
+    if (name === "set-cookie") {
+      if (dest[name] !== undefined) dest[name].push(value);
+      else dest[name] = [value];
+    } else if (this.joinDuplicateHeaders !== true && __httpDropsDuplicates(name)) {
+      if (dest[name] === undefined) dest[name] = value;
+    } else if (typeof dest[name] === "string") {
+      dest[name] = dest[name] + (name === "cookie" ? "; " : ", ") + value;
+    } else {
+      dest[name] = value;
+    }
+  }
+
   // `_dump`: discard the body so the connection can be reused.
   _dump(): void {
     if (this._dumped !== true) {
@@ -994,6 +1027,12 @@ class IncomingMessage extends Readable {
       this.resume();
     }
   }
+}
+
+function __httpSocketHighWaterMark(socket: any): any {
+  if (socket === null || socket === undefined || typeof socket !== "object") return undefined;
+  const hwm: any = socket.readableHighWaterMark;
+  return typeof hwm === "number" ? hwm : undefined;
 }
 
 // `_read`: the consumer wants data, so the connection may be read again.
@@ -1131,6 +1170,8 @@ class OutgoingMessage extends Writable {
   _closeEmitted: any = false;
   _destroyErr: any = undefined;
   _pendingSocketDestroy: any = false;
+  // Body bytes counted for `strictContentLength`.
+  _strictBytes: any = 0;
 
   constructor(options?: any) {
     super({ autoDestroy: false, emitClose: false, decodeStrings: true });
@@ -1208,6 +1249,19 @@ class OutgoingMessage extends Writable {
     return this;
   }
 
+  // Node's `_renderHeaders`: the stored headers as `{ originalName: value }`.
+  _renderHeaders(): any {
+    if (this._header !== null && this._header !== undefined) throw __httpHeadersSent("render");
+    const out: any = {};
+    const map: any = this._hdrs;
+    if (map === null || map === undefined) return out;
+    for (const key of Object.keys(map)) {
+      const entry: any = map[key];
+      out[entry[0]] = entry[1];
+    }
+    return out;
+  }
+
   setHeaders(headers: any): any {
     if (this._header !== null && this._header !== undefined) throw __httpHeadersSent("set");
     // A built-in method read off a `Map` through `any` answers undefined
@@ -1223,9 +1277,15 @@ class OutgoingMessage extends Writable {
       throw new ERR_INVALID_ARG_TYPE("headers", ["Headers", "Map"], headers);
     }
     const pairs: any[] = [];
-    headers.forEach(function (value: any, key: any): void {
-      pairs.push([key, value]);
-    });
+    if (isMap) {
+      headers.forEach(function (value: any, key: any): void {
+        pairs.push([key, value]);
+      });
+    } else {
+      // Node walks a Headers with `for...of`; its `forEach` loses the
+      // callback's closure in this engine.
+      for (const entry of headers) pairs.push([entry[0], entry[1]]);
+    }
     // Node: `set-cookie` values from a Headers object are kept apart.
     const cookies: any[] = [];
     for (const pair of pairs) {
@@ -1373,6 +1433,19 @@ class OutgoingMessage extends Writable {
     if (this._header === null || this._header === undefined) {
       this._implicitHeader();
     }
+    // `rejectNonStandardBodyWrites`: a body for HEAD / 204 / 304 throws.
+    const asAny: any = this;
+    if (this._hasBody !== true && asAny._rejectBody === true) {
+      throw new __HttpError(
+        "ERR_HTTP_BODY_NOT_ALLOWED",
+        "Adding content for this request method or response status is not allowed.",
+      );
+    }
+    if (__httpStrictLength(this) && (typeof chunk === "string" || __httpIsBytes(chunk))) {
+      const total: number = Number(this._strictBytes) + Number(__httpByteLen(chunk, enc));
+      if (total > Number(this._contentLength)) throw __httpLengthMismatch(total, this._contentLength);
+      this._strictBytes = total;
+    }
     return __sWriteImpl(this, chunk, enc === undefined ? null : enc, callback) === true;
   }
 
@@ -1419,6 +1492,11 @@ class OutgoingMessage extends Writable {
     } else if (this._header === null || this._header === undefined) {
       this._contentLength = 0;
       this._implicitHeader();
+    }
+    if (__httpStrictLength(this)) {
+      const total: number =
+        Number(this._strictBytes) + (data !== undefined && data !== null ? Number(__httpByteLen(data, enc)) : 0);
+      if (total !== Number(this._contentLength)) throw __httpLengthMismatch(total, this._contentLength);
     }
     this.finished = true;
     __sWritableEnd(this, data, enc, callback);
@@ -1601,7 +1679,33 @@ function __httpStoreHeader(self: any, firstLine: string): void {
       self._last = true;
     }
   }
+  // A message that is not chunked ends at its header block or its length, so
+  // it cannot carry trailers.
+  if (trailerHdr && self.chunkedEncoding !== true) {
+    throw new __HttpError("ERR_HTTP_TRAILER_INVALID", "Trailers are invalid with this transfer encoding");
+  }
   self._header = header + "\r\n";
+}
+
+// Node's `strictContentLength(msg)`: the declared length is enforced.
+function __httpStrictLength(self: any): boolean {
+  return (
+    self.strictContentLength === true &&
+    self._contentLength !== null &&
+    self._contentLength !== undefined &&
+    self._hasBody === true &&
+    self._removedContLen !== true &&
+    self.chunkedEncoding !== true &&
+    !Object.hasOwn(self._hdrs, "transfer-encoding")
+  );
+}
+
+function __httpLengthMismatch(actual: any, expected: any): any {
+  return new __HttpError(
+    "ERR_HTTP_CONTENT_LENGTH_MISMATCH",
+    "Response body's content-length of " + String(actual) + " byte(s) does not match the content-length of " +
+      String(expected) + " byte(s) set in header",
+  );
 }
 
 // Hand bytes to the connection, or queue them until there is one.
@@ -1922,6 +2026,8 @@ class __HttpServer extends Server {
       checkTimer: null,
       uniqueHeaders: __httpParseUniqueHeaders(opts.uniqueHeaders),
       joinDuplicateHeaders: opts.joinDuplicateHeaders === true,
+      rejectNonStandardBodyWrites: opts.rejectNonStandardBodyWrites === true,
+      insecureHTTPParser: opts.insecureHTTPParser === undefined ? __httpInsecureDefault : opts.insecureHTTPParser === true,
       maxHeaderSize: opts.maxHeaderSize === undefined ? __HTTP_MAX_HEADER_SIZE : Number(opts.maxHeaderSize),
       incoming: opts.IncomingMessage !== undefined ? opts.IncomingMessage : null,
       response: opts.ServerResponse !== undefined ? opts.ServerResponse : null,
@@ -1941,7 +2047,21 @@ class __HttpServer extends Server {
     if (opts.joinDuplicateHeaders !== undefined && typeof opts.joinDuplicateHeaders !== "boolean") {
       throw new ERR_INVALID_ARG_TYPE("options.joinDuplicateHeaders", "boolean", opts.joinDuplicateHeaders);
     }
+    if (opts.insecureHTTPParser !== undefined && typeof opts.insecureHTTPParser !== "boolean") {
+      throw new ERR_INVALID_ARG_TYPE("options.insecureHTTPParser", "boolean", opts.insecureHTTPParser);
+    }
     const self: any = this;
+    // `Server.prototype[SymbolAsyncDispose]`: a promisified `close()`. An own
+    // property, as in dgram, because a class computed key must be a literal
+    // well-known symbol the checker recognises (zun#31).
+    (this as any)[Symbol.asyncDispose] = function (): any {
+      return new Promise((resolve: any, reject: any) => {
+        self.close(function (err: any): void {
+          if (err !== undefined && err !== null) reject(err);
+          else resolve(undefined);
+        });
+      });
+    };
     this.on("connection", function (socket: any): void {
       __httpServerAttach(self, socket);
     });
@@ -2027,6 +2147,7 @@ function __httpServerAttach(server: any, socket: any): void {
   };
   conn.parser = __httpNewParser(0, handler);
   conn.parser.maxHeaderSize = Number(server._httpState.maxHeaderSize);
+  conn.parser.lenient = server._httpState.insecureHTTPParser === true;
   socket.parser = conn.parser;
   // Node's `socketSetEncoding`: the byte stream is HTTP's.
   socket.setEncoding = function (enc?: any): any {
@@ -2060,8 +2181,20 @@ function __httpServerAttach(server: any, socket: any): void {
     __httpServerOnSocketTimeout(conn);
   });
   const timeout: number = Number(server.timeout);
-  if (timeout > 0) socket.setTimeout(timeout);
-  else if (Number(server.keepAliveTimeout) > 0) socket.setTimeout(Number(server.keepAliveTimeout));
+  if (timeout > 0) __httpSockSetTimeout(socket, timeout);
+  else if (Number(server.keepAliveTimeout) > 0) __httpSockSetTimeout(socket, Number(server.keepAliveTimeout));
+}
+
+// A server connection may be any Duplex handed to `emit('connection')`
+// (`duplexPair()` halves have no `setTimeout`); Node checks for the method.
+function __httpSockSetTimeout(socket: any, msecs: number): void {
+  if (typeof socket.setTimeout === "function") socket.setTimeout(msecs);
+}
+
+// Node's `if (typeof socket.destroySoon === 'function') ... else socket.end()`.
+function __httpSockDestroySoon(socket: any): void {
+  if (typeof socket.destroySoon === "function") socket.destroySoon();
+  else socket.end();
 }
 
 // `require('_http_server').kConnectionsCheckingInterval`: the key the sweep's
@@ -2104,7 +2237,7 @@ function __httpServerCheckConnections(server: any): void {
     const requestLate: boolean = requestTimeout > 0 && elapsed > requestTimeout;
     if (!headersLate && !requestLate) continue;
     conn.msgStart = 0;
-    conn.socket.setTimeout(0);
+    __httpSockSetTimeout(conn.socket, 0);
     __httpServerOnRequestTimeout(conn);
   }
 }
@@ -2243,7 +2376,7 @@ function __httpServerOnUpgrade(conn: any, info: any, rest: string): void {
   socket.removeAllListeners("data");
   socket.removeAllListeners("end");
   socket.removeAllListeners("timeout");
-  socket.setTimeout(0);
+  __httpSockSetTimeout(socket, 0);
   req.upgrade = true;
   req.complete = true;
   const conns: any = server._httpState.conns;
@@ -2256,7 +2389,9 @@ function __httpServerOnHeaders(conn: any, info: any): any {
   const server: any = conn.server;
   const socket: any = conn.socket;
   conn.headersDone = true;
-  const req: any = new IncomingMessage(socket);
+  // `createServer({ IncomingMessage, ServerResponse })` substitutes the classes.
+  const reqCtor: any = server._httpState.incoming;
+  const req: any = reqCtor !== null ? new reqCtor(socket) : new IncomingMessage(socket);
   req.httpVersionMajor = info.versionMajor;
   req.httpVersionMinor = info.versionMinor;
   req.httpVersion = String(info.versionMajor) + "." + String(info.versionMinor);
@@ -2283,9 +2418,11 @@ function __httpServerOnHeaders(conn: any, info: any): any {
 
   conn.req = req;
   conn.parser.incoming = req;
-  socket.setTimeout(Number(server.timeout));
+  __httpSockSetTimeout(socket, Number(server.timeout));
 
-  const res: any = new ServerResponse(req);
+  const resCtor: any = server._httpState.response;
+  const resOpts: any = { rejectNonStandardBodyWrites: server._httpState.rejectNonStandardBodyWrites === true };
+  const res: any = resCtor !== null ? new resCtor(req, resOpts) : new ServerResponse(req, resOpts);
   res._conn = conn;
   res.shouldKeepAlive = info.shouldKeepAlive;
   if (Number(server.keepAliveTimeout) > 0) res._keepAliveTimeout = Number(server.keepAliveTimeout);
@@ -2354,7 +2491,7 @@ function __httpServerAssign(conn: any, res: any): void {
   conn.current = res;
   res.assignSocket(conn.socket);
   const server: any = conn.server;
-  conn.socket.setTimeout(Number(server.timeout));
+  __httpSockSetTimeout(conn.socket, Number(server.timeout));
 }
 
 function __httpServerOnBody(conn: any, chunk: any): void {
@@ -2411,7 +2548,7 @@ function __httpServerResFinish(conn: any, res: any): void {
   if (conn.closed === true) return;
   if (res._last === true || res.shouldKeepAlive !== true) {
     // `destroySoon`: end the writable side, destroy once it is flushed.
-    socket.destroySoon();
+    __httpSockDestroySoon(socket);
     return;
   }
   if (Number(conn.waiting.length) > 0) {
@@ -2420,13 +2557,13 @@ function __httpServerResFinish(conn: any, res: any): void {
     return;
   }
   if (conn.ended === true) {
-    socket.destroySoon();
+    __httpSockDestroySoon(socket);
     return;
   }
   // Idle: the keep-alive timeout replaces the request timeout.
   const keep: number = Number(conn.server.keepAliveTimeout);
-  if (keep > 0) socket.setTimeout(keep);
-  else socket.setTimeout(0);
+  if (keep > 0) __httpSockSetTimeout(socket, keep);
+  else __httpSockSetTimeout(socket, 0);
   if (socket.isPaused !== undefined && socket.isPaused() === true && req !== null && req.complete === true) {
     socket.resume();
   }
@@ -2740,6 +2877,7 @@ class ClientRequest extends OutgoingMessage {
   reusedSocket: any = false;
   maxHeadersCount: any = null;
   insecureHTTPParser: any = false;
+  _maxHeaderSize: any = undefined;
   joinDuplicateHeaders: any = undefined;
   _ended: any = false;
   _cs: any = null;
@@ -2799,6 +2937,11 @@ class ClientRequest extends OutgoingMessage {
       });
     }
     return this;
+  }
+
+  // Node's `ClientRequest.prototype.clearTimeout`: `setTimeout(0, cb)`.
+  clearTimeout(callback?: any): void {
+    this.setTimeout(0, callback);
   }
 
   setNoDelay(noDelay?: any): void {
@@ -3045,9 +3188,13 @@ function __httpClientInit(self: any, input: any, opts: any, cb: any): void {
     self.timeout = options.timeout;
   }
   if (options.maxHeaderSize !== undefined) {
-    // accepted, applied by the response parser
+    self._maxHeaderSize = Number(options.maxHeaderSize);
   }
-  self.insecureHTTPParser = options.insecureHTTPParser === true;
+  if (options.insecureHTTPParser !== undefined && typeof options.insecureHTTPParser !== "boolean") {
+    throw new ERR_INVALID_ARG_TYPE("options.insecureHTTPParser", "boolean", options.insecureHTTPParser);
+  }
+  self.insecureHTTPParser =
+    options.insecureHTTPParser === undefined ? __httpInsecureDefault : options.insecureHTTPParser === true;
   if (options.joinDuplicateHeaders !== undefined) self.joinDuplicateHeaders = options.joinDuplicateHeaders;
 
   let method: any = options.method;
@@ -3246,6 +3393,8 @@ function __httpClientTickOnSocket(req: any, socket: any): void {
     },
   };
   cs.parser = __httpNewParser(1, handler);
+  cs.parser.lenient = req.insecureHTTPParser === true;
+  if (req._maxHeaderSize !== undefined) cs.parser.maxHeaderSize = Number(req._maxHeaderSize);
   req._cs = cs;
   req.socket = socket;
   socket._httpMessage = req;
@@ -3381,6 +3530,11 @@ function __httpClientOnHeaders(cs: any, info: any): any {
 
   res.on("end", function (): void {
     __httpClientResponseOnEnd(cs, res);
+    // Node's IncomingMessage is `autoDestroy`: a fully read response is
+    // destroyed once every 'end' listener has run, which is its 'close'.
+    __httpTick(function (): void {
+      if (res.destroyed !== true) res.destroy();
+    });
   });
   const hasListener: boolean = Number(req.listenerCount("response")) > 0;
   req.emit("response", res);
@@ -3442,7 +3596,7 @@ function __httpClientResponseOnEnd(cs: any, res: any): void {
   const socket: any = cs.socket;
   req._ended = true;
   if (req.shouldKeepAlive !== true) {
-    if (socket.writable === true) socket.destroySoon();
+    if (socket.writable === true) __httpSockDestroySoon(socket);
   } else if (req.writableFinished === true && res.aborted !== true) {
     __httpClientResponseKeepAlive(cs);
   } else {
@@ -3555,4 +3709,10 @@ const __node_http: any = {
   set globalAgent(value: any) {
     __httpGlobalAgent = value;
   },
+};
+
+// `require('internal/http')` (`--expose-internals`): `kOutHeaders` is the
+// key OutgoingMessage keeps its `{ lower: [name, value] }` map under.
+const __node_internal_http: any = {
+  kOutHeaders: "_hdrs",
 };
