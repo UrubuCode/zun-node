@@ -1,0 +1,2 @@
+# Fixtures read by test-util-parse-env.js
+test/fixtures/dotenv/valid.env

@@ -241,57 +241,36 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-util:start -->
 ### Node.js v25 `util` compatibility
 
-`██████████░░░░░░░░░░░░░░` **42.3%** — 11 / 26 Node `test-util*` tests passing
+`███████████░░░░░░░░░░░░░` **46.1%** — 12 / 26 Node `test-util*` tests passing
 <!-- node-util:end -->
 
 > `util` is implemented end to end — `inspect` with every option Node documents
-> (including the Node 25 regular-expression depth highlighter and the
-> `compact`/`breakLength` line-breaking algorithm), `format`/`formatWithOptions`,
-> `isDeepStrictEqual`, `promisify`, `callbackify`, `deprecate`, `debuglog`,
-> `types`, `styleText`, `stripVTControlCharacters`, `parseArgs`, `parseEnv`,
-> `MIMEType`, the `getSystemError*` trio over libuv's 85-row table, and the abort
-> helpers. It was taken before `stream` because `stream` cannot be written
-> without it, and because `assert` now formats its messages with `util.inspect`
-> and compares with `util.isDeepStrictEqual`, the way Node's `assert` does.
-> **No remaining failure is in `util.ts`**: eleven of the nineteen need a
-> harness module that does not exist (`vm`, `v8`, `worker_threads`, `url`,
-> `node:fs`, `child_process`, `internal/test/binding`, `internal/errors`), and
-> the other eight are engine gaps — four of them found by this work: typed arrays
-> and `ArrayBuffer` are completely opaque through an `any` lane, a symbol's
-> `description` panics the interpreter there, assigning to a built-in namespace
-> member (`Object.keys = fn`) panics, and a regex literal with a duplicate named
-> capture group is rejected although ES2025 and Node 25 accept it — that last one
-> is the *only* thing standing between
-> `test-util-inspect-regexp.js` and a pass, since all ~100 of its colour
-> expectations match byte for byte without it. All four were re-probed against
-> this engine build and all four still hold. One of the eight changed shape:
-> accessors **are** reflectable now (a class or object-literal accessor's
-> descriptor carries working `get`/`set` slots), but
-> `desc.get.apply(obj, [])` aborts the interpreter and `apply` threads no
-> receiver, so `getters: true` still cannot invoke a getter that reads `this` —
-> which is what `test-util-inspect-getters-accessing-this.js` is about. The
-> blocker-by-blocker table is in
+> (including the Node 25 regular-expression depth highlighter, the
+> `compact`/`breakLength` line-breaking algorithm and `vm` module namespaces),
+> `format`/`formatWithOptions`, `isDeepStrictEqual`, `promisify`, `callbackify`,
+> `deprecate`, `debuglog`, `types`, `styleText`, `stripVTControlCharacters`,
+> `parseArgs`, `parseEnv`, `MIMEType`, the `getSystemError*` trio over libuv's
+> 85-row table, and the abort helpers. It was taken before `stream` because
+> `stream` cannot be written without it, and because `assert` formats its
+> messages with `util.inspect` and compares with `util.isDeepStrictEqual`.
+>
+> Remeasured 2026-11-20: **12/26** (was 11). `test-util-parse-env.js` passes
+> after a real `parseEnv` fix (an unterminated quoted value keeps its quote) and
+> the dotenv fixture download; `inspect` now prints a module namespace as
+> `[Module: null prototype] { a: <uninitialized>, … }`, which makes
+> `test-util-inspect-namespace.js` pass when run without `--ext`. Of the
+> fourteen remaining failures, every first blocker is in the engine:
+> `--ext` disabling `new Function` (zun#107: `test-util.js`, and the namespace
+> test), function-name inference (zun#123), `super()` in `extends Error`
+> (zun#115), stack frames without file:line (zun#127), run-time prototype
+> methods on a class (zun#180), Tier-0 throughput (zun#177), proxy
+> introspection (zun#175), duplicate named groups (zun#41), private symbols
+> (zun#176), boxed-primitive expandos (zun#179) and function expandos through
+> `any` (zun#50); `test-util-inspect.js`/`test-util-types.js` also need harness
+> bindings (zun-node#1). The study is in
+> [`docs/reports/util.md`](docs/reports/util.md), the blocker table in
 > [`test/util/README.md`](test/util/README.md), the per-test breakdown in
 > [`test/util/RESULTS.md`](test/util/RESULTS.md).
->
-> One file joined the passing set without a line of `util.ts` changing:
-> `test-util-deprecate.js` needed a one-field fix one module over.
-> `ProcessWarning.code` in `src/process/process.ts` was declared `string = ""`,
-> so a warning raised with no code reported `''` where Node reports `undefined`.
-> A warning has a `code` only when one was passed, which is what the field says
-> now (`any = undefined`).
->
-> One `inspect` bug came out of this engine update and is fixed here: a
-> `functionBox` record reports `typeof === "function"` now rather than
-> `"object"`, so the unwrap guard stopped opening it — and because a box is
-> tagged `[object Object]` exactly like a class, every ordinary function reached
-> through an array, an object property or an `any` lane printed as
-> `[class (anonymous)]`. Functions print `[Function (anonymous)]` again
-> (`[Function: name]` waits on
-> [zun#25](https://github.com/UrubuCode/zun/issues/25)) and classes print
-> `[class Foo]`. A second one came for free: a function-valued property is
-> visible to `Object.keys` now, so `inspect({ fn() {} })` is
-> `{ fn: [Function (anonymous)] }` rather than `{}`.
 
 <!-- node-assert:start -->
 ### Node.js v25 `assert` compatibility

@@ -2059,7 +2059,7 @@ function __vmModTransform(code: string): any {
         const names: string[] = __vmModDeclNames(code.substring(k2 + kind.length, end));
         let pubs = "";
         for (let p = 0; p < names.length; p++) {
-          locals.push({ exported: names[p], local: names[p], late: true });
+          locals.push({ exported: names[p], local: names[p], late: true, isVar: kind === "var" });
           pubs = pubs + "__zunVmM.pub(" + JSON.stringify(names[p]) + ", () => " + names[p] + ");\n";
         }
         out = out + code.substring(k, end) + "\n" + pubs;
@@ -2116,14 +2116,26 @@ function __vmModTransform(code: string): any {
 function __vmModNewNamespace(): any {
   const ns: any = Object.create(null);
   Object.defineProperty(ns, Symbol.toStringTag, { value: "Module" });
-  const g: any = globalThis;
-  if (g.__zunVmNamespaces === undefined) g.__zunVmNamespaces = [];
-  g.__zunVmNamespaces.push(ns);
   return ns;
 }
 
+// Registers a record's namespace for `util.types.isModuleNamespaceObject` and
+// `util.inspect`, next to the bindings published so far (`null` for a
+// synthetic module, whose exports are never in a TDZ), so `inspect` can print
+// a not-yet-evaluated `const` export as `<uninitialized>`.
+function __vmModRegisterNamespace(rec: any): any {
+  const g: any = globalThis;
+  if (g.__zunVmNamespaces === undefined) {
+    g.__zunVmNamespaces = [];
+    g.__zunVmNamespaceValues = [];
+  }
+  g.__zunVmNamespaces.push(rec.ns);
+  g.__zunVmNamespaceValues.push(rec.kind === "synthetic" ? null : rec.values);
+  return rec;
+}
+
 function __vmModNewRecord(mod: any, kind: string, context: any, identifier: any): any {
-  return {
+  return __vmModRegisterNamespace({
     module: mod,
     kind: kind,
     context: context,
@@ -2154,7 +2166,7 @@ function __vmModNewRecord(mod: any, kind: string, context: any, identifier: any)
     dyn: undefined,
     pub: undefined,
     ready: undefined,
-  };
+  });
 }
 
 function __vmModRec(m: any): any {
@@ -2266,6 +2278,12 @@ function __vmModInstantiate(rec: any): void {
   rec.exportNames = names;
   for (let i = 0; i < names.length; i++) {
     if (!(names[i] in rec.ns)) rec.ns[names[i]] = undefined;
+  }
+  // A `var` binding is initialized to `undefined` at instantiation; every
+  // other declaration stays in its TDZ until the body publishes it.
+  for (let i = 0; i < rec.locals.length; i++) {
+    const local: any = rec.locals[i];
+    if (local.isVar === true && !(local.exported in rec.values)) rec.values[local.exported] = undefined;
   }
   // imports must resolve now: a missing name is a SyntaxError at link time
   for (let i = 0; i < rec.imports.length; i++) {
