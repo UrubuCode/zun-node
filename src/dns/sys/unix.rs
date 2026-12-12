@@ -71,13 +71,17 @@ pub(in crate::dns) fn getaddrinfo(
     Ok(addresses)
 }
 
+/// `NI_MAXSERV` of `<netdb.h>`. The `libc` crate exports `NI_MAXHOST` but not
+/// this one for Linux; the value is 32 on every platform that defines it.
+const NI_MAXSERV: usize = 32;
+
 /// `getnameinfo(3)` as `uv_getnameinfo` calls it, with `NI_NAMEREQD`: libuv
 /// passes that flag, so an address with no PTR record is an **error** rather
 /// than the numeric form echoed back — which is the behavior
 /// `test-dns-lookupService-promises.js` asserts for an RFC 5737 address.
 pub(in crate::dns) fn getnameinfo(address: SocketAddr) -> Result<(String, String), i64> {
     let mut host = [0i8; libc::NI_MAXHOST as usize];
-    let mut service = [0i8; libc::NI_MAXSERV as usize];
+    let mut service = [0i8; NI_MAXSERV];
     let (storage, length) = socket_addr_to_sockaddr(address);
     // SAFETY: `storage` holds a valid `sockaddr_in`/`sockaddr_in6` of `length`
     // bytes, and both buffers are sized by the platform's own maxima.
