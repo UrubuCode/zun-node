@@ -1051,6 +1051,7 @@ class ChildProcess extends EventEmitter {
   _closesGot: any = 0;
   // The IPC link of a `fork()` / `stdio: [..., 'ipc']` child, or null.
   _ipc: any = null;
+  _patience: any = false;
   killSignal: any = "SIGTERM";
 
   constructor() {
@@ -1188,6 +1189,16 @@ function __cpOnExit(child: any, exitCode: any, signalCode: any): void {
     } else {
       __cpIpcClose(link, true);
     }
+  }
+  // A dead child can send nothing more: whatever it wrote is already in the
+  // pipe, so it is read now and the channel is closed. Waiting for the EOF
+  // instead races the loop -- the parent's end of the channel holds no ref, so
+  // once the process handle is gone the loop could end with the EOF unread and
+  // `'disconnect'` never emitted (test-domain-uncaught-exception, about one run
+  // in two).
+  if (link !== null && link !== undefined && link.closed !== true && Number(link.id) !== 0) {
+    __cpIpcRead(link);
+    if (link.closed !== true) __cpIpcClose(link, true);
   }
   const state: any = child._cp;
   if (Number(state.proc) !== 0) {
@@ -1468,6 +1479,15 @@ function __cpSpawnInto(child: any, o: any, killSignal: string): void {
   if (ipcLink !== null) {
     child._ipc = ipcLink;
     child.connected = true;
+    // A child with a channel is, in this corpus, the engine re-executing a
+    // test (`fork(__filename)`), and a cold one spends longer bundling and
+    // compiling than the harness's I/O deadline: hold `__ioPatience` until it
+    // exits, as a `Worker` does (src/worker_threads/worker_threads.ts).
+    // Once per child: a re-execution above may already hold it.
+    if (child._patience !== true) {
+      child._patience = true;
+      __ioPatience.holders = Number(__ioPatience.holders) + 1;
+    }
     // Node's `_closesNeeded++` for the channel: 'close' also waits for
     // 'disconnect'.
     child._closesNeeded = Number(child._closesNeeded) + 1;

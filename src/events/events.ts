@@ -1085,6 +1085,19 @@ function __evRemoveAllListeners(target: any, type: any, hasType: boolean): any {
 // emit
 // ---------------------------------------------------------------------------
 
+// The dispatch `EventEmitter.prototype.emit` performs, for library code that
+// emits on another module's emitter without going through the method: it takes
+// the `node:domain` route when that module is loaded (Node's `emit` *is* the
+// domain's patched one), and is plain `__evEmit` otherwise. `src/stream` emits
+// its `'error'` events through it, so a stream added to a domain reports there.
+function __evEmitRouted(target: any, type: any, args: any[]): boolean {
+  const route: any = __domainHooks.emit;
+  if (route !== null && route !== undefined) {
+    return __evCall(route, [target, type, args]) === true;
+  }
+  return __evEmit(target, type, args);
+}
+
 function __evEmit(target: any, type: any, args: any[]): boolean {
   let doError = type === "error";
 

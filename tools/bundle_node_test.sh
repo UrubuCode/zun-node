@@ -1491,6 +1491,12 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # tiering and have no observable result, and the engine rejects `eval` of a
   # string outright, so a whole-statement `eval('%Name(...)')` is dropped.
   printf '%s\n' "s#^\([[:space:]]*\)eval(['\"]%[A-Za-z]*([^)]*)['\"]);#\1/* V8 natives syntax dropped */;#"
+  # `Function.call.bind(<fn>)` -- Node's idiom for a receiver-taking built-in,
+  # e.g. `Function.call.bind(Object.prototype.propertyIsEnumerable)` -- dies on
+  # `Function.call` being undefined (https://github.com/UrubuCode/zun/issues/166).
+  # It is spelled as the arrow it denotes, with `.apply` because a spread into
+  # a call does not lower (zun#92); `.apply` on the bound value works.
+  printf '%s\n' "s#Function\.call\.bind(\([A-Za-z_\$][A-Za-z0-9_\$.]*\))#((__o: any, ...__a: any[]): any => (\1 as any).apply(__o, __a))#g"
 
   # `crypto` as a *receiver* becomes `__zunCrypto`, for the same reason and by
   # the same rules as `console` and `performance` above: the engine's prelude
@@ -1764,9 +1770,15 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
       done
 
       # `const <canon> = require('<name>');`  -> the binding already exists.
-      printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat"
+      # Indented too: a test that requires inside its parent branch
+      # (`} else { const assert = require('assert'); ... }`) would otherwise
+      # bind the module through an `any` local, and a call through it panics
+      # the interpreter on `assert`'s rest parameter
+      # (https://github.com/UrubuCode/zun/issues/11). The deleted local named
+      # the very value the outer binding holds.
+      printf "s#^[[:space:]]*\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat"
       # `const <canon> = require('<name>').<canon>;`  (events' two spellings).
-      printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s\.%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat" "$canon"
+      printf "s#^[[:space:]]*\(const\|let\|var\)[[:space:]]\{1,\}%s[[:space:]]*=[[:space:]]*%s\.%s[[:space:]]*;[[:space:]]*\$##\n" "$canon" "$pat" "$canon"
       # A destructuring that names the canonical binding keeps that name bound
       # to the existing one; drop it from the brace list -- wherever it sits in
       # the list -- and let the rest come from the module object.
