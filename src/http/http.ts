@@ -3486,8 +3486,10 @@ function __httpClientOnParseError(cs: any, err: any): void {
   const req: any = cs.req;
   cs.socket._hadError = true;
   req._errored = true;
-  // Node frees the parser first: the socket no longer feeds it.
+  // Node frees the parser first: the socket no longer feeds it, and only
+  // `net`'s own `'end'` listener is left (test-http-client-parse-error.js).
   cs.socket.removeListener("data", cs.onData);
+  cs.socket.removeListener("end", cs.onEnd);
   __httpClientEmitError(req, err);
   cs.socket.destroy();
 }

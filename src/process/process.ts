@@ -2252,20 +2252,18 @@ function __processHandleClosed(owner: any): void {
 // (`FSReqCallback` for `node:fs`). A module calls `__processRequestOpened`
 // when it issues a request and `__processRequestClosed` with the returned
 // object when the request's callback is about to run.
-const __processRequestTable: any = { requests: [] };
+// A `Set`, so closing one of thousands in flight (test-fs-sir-writes-alot.js)
+// does not rescan the rest; it iterates in issue order.
+const __processRequestTable: any = { requests: new Set() };
 
 function __processRequestOpened(provider: string): any {
   const request: any = { provider: provider };
-  __processRequestTable.requests.push(request);
+  __processRequestTable.requests.add(request);
   return request;
 }
 
 function __processRequestClosed(request: any): void {
-  const kept: any[] = [];
-  for (const existing of __processRequestTable.requests) {
-    if (existing !== request) kept.push(existing);
-  }
-  __processRequestTable.requests = kept;
+  __processRequestTable.requests.delete(request);
 }
 
 // `process.ref(x)` / `process.unref(x)`.

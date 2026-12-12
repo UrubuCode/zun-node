@@ -81,6 +81,10 @@ function __harnessFail(message: string): void {
   process.exitCode = 1;
 }
 
+// Read once at load: a test may replace `globalThis.process` before its first
+// `mustCall` (test-timers-process-tampering.js).
+const __commonTraceCalls: boolean = process.env.ZUN_NODE_MUSTCALL_TRACE !== undefined;
+
 // `common.mustCall` / `common.mustCallAtLeast` share this wrapper.
 function __mustCallInner(fn: any, criteria: any, field: string, bare?: any): any {
   let target: any = fn;
@@ -102,7 +106,7 @@ function __mustCallInner(fn: any, criteria: any, field: string, bare?: any): any
   // Debugging aid: with ZUN_NODE_MUSTCALL_TRACE set, a mismatch also prints
   // where the wrapper was created (the engine's stack frames carry source
   // offsets into the bundle).
-  if (process.env.ZUN_NODE_MUSTCALL_TRACE !== undefined) record.site = String(new Error("site").stack);
+  if (__commonTraceCalls) record.site = String(new Error("site").stack);
   __mustCallChecks.push(record);
 
   // A function expression (not a declaration) with no declared parameters, so
@@ -114,12 +118,13 @@ function __mustCallInner(fn: any, criteria: any, field: string, bare?: any): any
     const count = Number(arguments.length);
     for (let i = 0; i < count; i++) passed.push(arguments[i]);
     // The receiver passes through: `mustCall(function () { this.close(); })`.
-    // Without one the call is a plain spread call, because `apply` loses a
-    // function-valued result (zun#169): `mustCall((next) => () => ...)` in
-    // test-readline-keys.js.
+    // `Reflect.apply`, because the other two spellings each lose something in
+    // this engine: `apply` drops a function-valued result (zun#169), which
+    // `mustCall((next) => () => ...)` in test-readline-keys.js returns, and a
+    // plain call of a function declaration that mentions `this` shifts its
+    // arguments (zun#117), as `handler` of test-fs-mkdtemp.js does.
     const receiver: any = this;
-    if (receiver === undefined || receiver === null) return __evCall(target, passed);
-    return __evCallOn(target, receiver, passed);
+    return Reflect.apply(__evUnbox(target), receiver, passed);
   };
   // `bare` asks for the wrapper itself rather than the box -- see the
   // `__commonMustCall` family below for the one caller that needs it. That

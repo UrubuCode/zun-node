@@ -2061,12 +2061,17 @@ for my $i (0 .. $#lines) {
 }
 # Pass 2: inside each block, a name another block declares too gets a
 # block-unique spelling. Quoted text, member reads and object keys are left alone.
+# A shorthand property (`{ signal }`, also one per line) keeps its key and
+# renames its value: `{ signal: signal__zb1 }`. Telling it from a call argument
+# or an array element takes the innermost open bracket, tracked across lines.
 my $n = 0;
 for my $b (@blocks) {
   $n++;
   my @names = grep { $count{$_} > 1 } keys %{$b->{names}};
   next unless @names;
   my $alt = join '|', map { quotemeta } @names;
+  my (@open, $before);
+  $before = '';
   for my $i ($b->{from} + 1 .. $b->{to} - 1) {
     $lines[$i] =~ s{\b((?:const|let|var|function)\s+\*?\s*|function\s*\*\s*)($alt)\b}{$1$2__zb$n}g;
     # A method shorthand (`write(chunk, enc, cb) {` inside
@@ -2075,7 +2080,29 @@ for my $b (@blocks) {
     my $shield = '';
     if ($lines[$i] =~ s{^(\s*(?:(?:async|get|set|static)\s+)*\*?\s*)($alt)(\s*\([^;()]*\)\s*\{\s*)$}{$1\x00$3}) { $shield = $2; }
     # (Template literals are not skipped: their `${...}` holes are code.)
-    $lines[$i] =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($alt)\b(?!\s*:(?!:))}{defined $1 ? $1 : "$2__zb$n"}ge;
+    my ($line, $out) = ($lines[$i], '');
+    while ($line =~ m{\G(?:(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(//.*)|(?<![.\w\$])($alt)\b(?!\s*:(?!:))|(.))}gcs) {
+      my ($quoted, $comment, $name, $char) = ($1, $2, $3, $4);
+      if (defined $name) {
+        my $rest = substr($line, pos($line));
+        # Between `{` or `,` and `,` or `}`; the closing brace may be on the
+        # next line.
+        my $short = @open && $open[-1] eq '{' && $before =~ /^[{,]$/
+          && ($rest =~ /^\s*[,}]/ || $rest =~ /^\s*$/ && $lines[$i + 1] =~ /^\s*\}/);
+        $out .= $short ? "$name: ${name}__zb$n" : "${name}__zb$n";
+        $before = 'x';
+        next;
+      }
+      my $text = defined $quoted ? $quoted : defined $comment ? $comment : $char;
+      $out .= $text;
+      next if defined $comment || $text =~ /^\s$/;
+      $before = $text;
+      if (!defined $quoted) {
+        if ($text =~ /[\[({]/) { push @open, $text; }
+        elsif ($text =~ /[\])}]/) { pop @open; }
+      }
+    }
+    $lines[$i] = $out;
     $lines[$i] =~ s{\x00}{$shield} if $shield ne '';
   }
 }
