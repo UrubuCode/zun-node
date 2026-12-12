@@ -454,6 +454,9 @@ function __h2SessionInit(self: any, type: number, options: any, socket: any): vo
     flushing: false,
     rejected: 0,
     views: {},
+    started: performance.now(),
+    bytesWritten: 0,
+    bytesRead: 0,
   };
   self._h2 = s;
   Object.defineProperty(self, __h2kSocket, {
@@ -499,7 +502,9 @@ function __h2SetupHandle(self: any): void {
   s.handle = h;
   if (Number(s.type) === 1) __h2Write(self, __H2_PREFACE);
   socket.on("data", function (chunk: any): void {
-    if (s.destroyed !== true) __h2Receive(h, __httpLatin1(chunk));
+    if (s.destroyed === true) return;
+    s.bytesRead = Number(s.bytesRead) + Number(chunk.length);
+    __h2Receive(h, __httpLatin1(chunk));
   });
   self.settings(typeof s.options.settings === "object" ? s.options.settings : {});
   if (Number(s.type) === 0 && Array.isArray(s.options.origins)) __h2SendOrigins(self, s.options.origins);
@@ -522,6 +527,7 @@ function __h2Flush(self: any, done: any): void {
   s.flushing = false;
   const text: string = s.out.join("");
   s.out = [];
+  s.bytesWritten = Number(s.bytesWritten) + Number(text.length);
   const socket: any = s.socket;
   if (Number(text.length) === 0 || socket === undefined || socket.destroyed === true || socket.writable !== true) {
     if (done !== undefined) done();
@@ -868,6 +874,19 @@ function __h2CloseSession(self: any, code: number, error: any): void {
   __h2SendGoaway(h, code, 0, "");
   h.dead = true;
   __h2Flush(self, finish);
+  if (!__perfBuiltinWanted(__PERF_TYPE_HTTP2)) return;
+  const count = Number(h.streamCount);
+  __perfBuiltinPublish(__PERF_TYPE_HTTP2, "Http2Session", s.started, {
+    bytesRead: s.bytesRead,
+    bytesWritten: s.bytesWritten,
+    framesReceived: h.framesReceived,
+    framesSent: h.framesSent,
+    maxConcurrentStreams: h.maxOpen,
+    pingRTT: h.pingRtt,
+    streamAverageDuration: count === 0 ? 0 : Number(h.streamTime) / count,
+    streamCount: count,
+    type: Number(s.type) === 0 ? "server" : "client",
+  });
 }
 
 function __h2FinishClose(self: any, error: any): void {

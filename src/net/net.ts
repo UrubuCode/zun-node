@@ -1716,6 +1716,7 @@ function __netSocketConnectOptions(self: any, options: any): any {
     });
   }
   state.connectPending = true;
+  state.connectStart = performance.now();
   state.attempted = [];
   if (pipePath !== null) {
     // A pipe (Unix domain socket / Windows named pipe; see `src/io/pipe.rs`)
@@ -2093,6 +2094,12 @@ function __netSettleConnect(self: any): void {
 // `'ready'`, and start reading.
 function __netAfterConnect(self: any): void {
   const state: any = self._sockState;
+  if (state.pipe === null && state.connectStart !== undefined) {
+    __perfBuiltinPublish(__PERF_TYPE_NET, "connect", state.connectStart, {
+      host: state.requestedHost === "" ? self.remoteAddress : state.requestedHost,
+      port: state.requestedPort,
+    });
+  }
   self.emit("connect");
   const queued: any = self._connectQueue;
   self._connectQueue = null;

@@ -189,6 +189,16 @@ function __h2StreamWrite(self: any, views: any[], cb: any): void {
       cb();
     });
   });
+  // Node decides a tick later, so that `write(x); end()` and `end(x)` put
+  // END_STREAM on the last DATA frame instead of on an empty one after it.
+  process.nextTick(function (): void {
+    if (st.session === undefined) return;
+    const w: any = self._writableState;
+    if (w.ending === true && Number(w.bufferedRequestCount) === 0 && st.hasTrailers !== true) {
+      st.record.endsWithQueue = true;
+    }
+    __h2Pump(st.session._h2.handle);
+  });
 }
 
 function __h2StreamFinal(self: any, cb: any): void {
@@ -340,6 +350,18 @@ function __h2StreamDestroy(self: any, given: any, cb: any): void {
   if (st.record !== undefined) {
     if (st.record.closed !== true && s.destroyed !== true) __h2SendReset(s.handle, st.record, code);
     s.streams.delete(st.id);
+    const r: any = st.record;
+    s.handle.streamTime = Number(s.handle.streamTime) + performance.now() - Number(r.opened);
+    if (__perfBuiltinWanted(__PERF_TYPE_HTTP2)) {
+      __perfBuiltinPublish(__PERF_TYPE_HTTP2, "Http2Stream", r.opened, {
+        bytesRead: r.bytesReceived,
+        bytesWritten: r.bytesSent,
+        id: r.id,
+        timeToFirstByte: r.firstByte,
+        timeToFirstByteSent: r.firstByteSent,
+        timeToFirstHeader: r.firstHeader,
+      });
+    }
   } else {
     s.pending.delete(self);
   }

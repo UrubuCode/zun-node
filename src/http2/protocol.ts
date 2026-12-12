@@ -99,11 +99,19 @@ function __h2NewHandle(server: boolean, hooks: any, options: any): any {
     // The header block being continued: { id, flags, text, promised }.
     block: null,
     dead: false,
+    // For the performance timeline.
+    framesSent: 0,
+    framesReceived: 0,
+    streamCount: 0,
+    streamTime: 0,
+    maxOpen: 0,
+    pingRtt: 0,
   };
 }
 
 function __h2Frame(h: any, type: number, flags: number, id: number, payload: string): void {
   if (h.dead === true) return;
+  h.framesSent = Number(h.framesSent) + 1;
   const n = Number(payload.length);
   const head: string = String.fromCharCode(Math.floor(n / 65536), Math.floor(n / 256) % 256, n % 256, type, flags);
   h.hooks.write(head + __h2U32(id) + payload);
@@ -121,6 +129,8 @@ function __h2NewStream(h: any, id: number): any {
     // a slice of a long string costs its whole length in this engine.
     queue: [],
     shutdown: null,
+    // The queue ends the stream, though its shutdown was not asked for yet.
+    endsWithQueue: false,
     trailers: false,
     trailersAsked: false,
     sentHeaders: false,
@@ -128,6 +138,12 @@ function __h2NewStream(h: any, id: number): any {
     gotHeaders: false,
     gotEnd: false,
     closed: false,
+    opened: performance.now(),
+    firstHeader: 0,
+    firstByte: 0,
+    firstByteSent: 0,
+    bytesSent: 0,
+    bytesReceived: 0,
     head: false,
     // The header limit is the one in force when the stream opened.
     maxHeaderSize: Number(h.local.maxHeaderListSize),
@@ -135,6 +151,8 @@ function __h2NewStream(h: any, id: number): any {
     expect: -1,
   };
   h.streams.set(id, r);
+  h.streamCount = Number(h.streamCount) + 1;
+  h.maxOpen = Math.max(Number(h.maxOpen), Number(h.streams.size));
   return r;
 }
 
@@ -204,7 +222,8 @@ function __h2SendBlock(h: any, type: number, flags: number, id: number, prefix: 
   }
 }
 
-// `views` are byte views; `done` runs once the last of them is on its way.
+// `views` are byte views; `done` runs once the last of them is on its way. The
+// caller pumps, once it knows whether this was the last write.
 function __h2SendData(h: any, r: any, views: any[], done: any): void {
   if (r.closed === true || r.sentEnd === true) {
     done();
@@ -214,7 +233,6 @@ function __h2SendData(h: any, r: any, views: any[], done: any): void {
   for (let i = 0; i < count; i++) {
     r.queue.push({ view: views[i], size: Number(views[i].length), offset: 0, done: i === count - 1 ? done : null });
   }
-  __h2Pump(h);
 }
 
 // No more DATA: END_STREAM goes out after what is queued, or the trailers do.
@@ -262,8 +280,10 @@ function __h2PumpStream(h: any, r: any): boolean {
       r.queue.shift();
     }
     if (size === 0 && Number(finished.length) === 0) return false;
-    const last = Number(r.queue.length) === 0 && r.shutdown !== null && r.trailers !== true;
+    const last = Number(r.queue.length) === 0 && (r.shutdown !== null || r.endsWithQueue === true) && r.trailers !== true;
     if (last) r.sentEnd = true;
+    if (Number(r.firstByteSent) === 0) r.firstByteSent = performance.now() - Number(r.opened);
+    r.bytesSent = Number(r.bytesSent) + size;
     r.sendWindow = Number(r.sendWindow) - size;
     h.sendWindow = Number(h.sendWindow) - size;
     if (size > 0 || last) __h2Frame(h, 0, last ? 1 : 0, Number(r.id), parts.join(""));
@@ -426,6 +446,7 @@ function __h2Receive(h: any, text: string): void {
 }
 
 function __h2OnFrame(h: any, type: number, flags: number, id: number, raw: string): void {
+  h.framesReceived = Number(h.framesReceived) + 1;
   if (h.block !== null) {
     // Nothing may interleave with a header block.
     if (type !== 9 || id !== Number(h.block.id)) {
@@ -516,7 +537,10 @@ function __h2OnPing(h: any, flags: number, id: number, payload: string): void {
   }
   const sent: any = h.pings.shift();
   if (sent === undefined) __h2ProtocolError(h);
-  else sent.done(true, performance.now() - Number(sent.at), payload);
+  else {
+    h.pingRtt = performance.now() - Number(sent.at);
+    sent.done(true, h.pingRtt, payload);
+  }
 }
 
 function __h2OnGoaway(h: any, payload: string): void {
@@ -589,6 +613,8 @@ function __h2OnData(h: any, flags: number, id: number, payload: string, size: nu
       return;
     }
   }
+  if (Number(r.firstByte) === 0) r.firstByte = performance.now() - Number(r.opened);
+  r.bytesReceived = Number(r.bytesReceived) + Number(payload.length);
   r.unacked = Number(r.unacked) + size;
   if (end) r.gotEnd = true;
   if (Number(payload.length) > 0) h.hooks.data(id, payload);
@@ -775,6 +801,7 @@ function __h2OnBlock(h: any): void {
     return;
   }
   if (end) r.gotEnd = true;
+  if (Number(r.firstHeader) === 0) r.firstHeader = performance.now() - Number(r.opened);
   h.hooks.headers(id, category, flags & 5, fields);
   if (end) {
     h.hooks.end(id);

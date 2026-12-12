@@ -912,7 +912,22 @@ function __perfRecountObservers(): void {
 
 {
   const registry: any = globalThis;
-  registry.__zunPerfBinding = { observerCounts: __perfObserverCounts };
+  registry.__zunPerfBinding = {
+    observerCounts: __perfObserverCounts,
+    // For the built-in modules; see `__perfBuiltinPublish` in ../console.
+    publish: function (type: any, name: any, start: any, detail: any): void {
+      const began: number = Number(start);
+      const entry: any = new PerformanceNodeEntry(
+        __PERF_TOKEN,
+        name,
+        __PERF_NATIVE_ENTRY_TYPES[Number(type)],
+        began,
+        __perfNow() - began,
+      );
+      entry.detail = detail;
+      __perfEnqueue(entry);
+    },
+  };
 }
 
 function __perfObserverDisconnect(id: any): void {

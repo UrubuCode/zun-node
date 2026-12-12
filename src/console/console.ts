@@ -505,6 +505,25 @@ function __dcBuiltinPublish(name: string, message: any): void {
   target.publish(message);
 }
 
+// The same arrangement for the entries other built-in modules put on the
+// performance timeline (`http`, `http2`, `net`): `perf_hooks` installs the hook,
+// and without it, or without an observer of that type, nothing is recorded.
+// `type` is an index into Node's NODE_PERFORMANCE_ENTRY_TYPE_*.
+const __PERF_TYPE_HTTP2: number = 1;
+const __PERF_TYPE_HTTP: number = 2;
+const __PERF_TYPE_NET: number = 3;
+
+function __perfBuiltinWanted(type: number): boolean {
+  const binding: any = (globalThis as any).__zunPerfBinding;
+  return binding !== undefined && binding !== null && Number(binding.observerCounts[type]) > 0;
+}
+
+function __perfBuiltinPublish(type: number, name: string, start: any, detail: any): void {
+  if (!__perfBuiltinWanted(type)) return;
+  const publish: any = (globalThis as any).__zunPerfBinding.publish;
+  __evCall(publish, [type, name, start, detail]);
+}
+
 // Publish the *unformatted* argument list, which is the contract: a subscriber
 // may mutate the arguments and see the change in the output, which is what
 // `test-console-diagnostics-channels.js` asserts.

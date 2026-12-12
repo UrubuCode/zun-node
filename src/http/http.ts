@@ -2456,6 +2456,7 @@ function __httpServerOnHeaders(conn: any, info: any): any {
     conn.waiting.push(res);
   }
   req.res = res;
+  if (__perfBuiltinWanted(__PERF_TYPE_HTTP)) req._perfStart = performance.now();
   __dcBuiltinPublish("http.server.request.start", { request: req, response: res, socket: socket, server: conn.server });
 
   // `parserOnIncoming`: an HTTP/1.1 request without `Host` is a 400 unless
@@ -2534,6 +2535,13 @@ function __httpServerOnComplete(conn: any, trailers: any): void {
 // A response is fully written: decide between closing, serving the next queued
 // response and waiting idle for the next request.
 function __httpServerResFinish(conn: any, res: any): void {
+  const perfReq: any = res.req;
+  if (perfReq !== undefined && perfReq !== null && perfReq._perfStart !== undefined) {
+    __perfBuiltinPublish(__PERF_TYPE_HTTP, "HttpRequest", perfReq._perfStart, {
+      req: { method: perfReq.method, url: perfReq.url, headers: perfReq.headers },
+      res: { statusCode: res.statusCode, statusMessage: res.statusMessage, headers: res.getHeaders() },
+    });
+  }
   const socket: any = conn.socket;
   const req: any = res.req;
   __dcBuiltinPublish("http.server.response.finish", { request: req, response: res, socket: socket, server: conn.server });
@@ -3560,6 +3568,12 @@ function __httpClientOnHeaders(cs: any, info: any): any {
     });
   });
   __dcBuiltinPublish("http.client.response.finish", { request: req, response: res });
+  if (req._perfStart !== undefined && __perfBuiltinWanted(__PERF_TYPE_HTTP)) {
+    __perfBuiltinPublish(__PERF_TYPE_HTTP, "HttpClient", req._perfStart, {
+      req: { method: req.method, url: String(req.protocol) + "//" + String(req.host) + String(req.path), headers: req.getHeaders() },
+      res: { statusCode: res.statusCode, statusMessage: res.statusMessage, headers: res.headers },
+    });
+  }
   const hasListener: boolean = Number(req.listenerCount("response")) > 0;
   req.emit("response", res);
   if (!hasListener) res._dump();
@@ -3746,6 +3760,7 @@ const __node_internal_http: any = {
 function __httpClientPublishStart(req: any): void {
   if (req._dcStarted === true) return;
   req._dcStarted = true;
+  if (__perfBuiltinWanted(__PERF_TYPE_HTTP)) req._perfStart = performance.now();
   __dcBuiltinPublish("http.client.request.start", { request: req });
 }
 
