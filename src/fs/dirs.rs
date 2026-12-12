@@ -180,9 +180,11 @@ pub(crate) unsafe extern "C" fn fs_unlink(
 fn remove_file(path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
+        use std::os::windows::fs::MetadataExt;
         let metadata = fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() && fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
-        {
+        // FILE_ATTRIBUTE_DIRECTORY on the link itself: a directory symlink or
+        // a junction, dangling or not, is a directory entry to Win32.
+        if metadata.file_type().is_symlink() && metadata.file_attributes() & 0x10 != 0 {
             return fs::remove_dir(path);
         }
     }

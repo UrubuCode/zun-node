@@ -332,7 +332,8 @@ mod imp {
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
         FILE_ATTRIBUTE_READONLY, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
         FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES,
-        INVALID_FILE_ATTRIBUTES, OPEN_EXISTING, SYMBOLIC_LINK_FLAG_DIRECTORY,
+        INVALID_FILE_ATTRIBUTES, OPEN_EXISTING, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE,
+        SYMBOLIC_LINK_FLAG_DIRECTORY,
     };
 
     /// libuv's error *name* for a Windows error. libuv has no errno there, so
@@ -375,7 +376,19 @@ mod imp {
 
     /// A path as the NUL-terminated UTF-16 the wide Win32 entry points want.
     fn wide(path: &str) -> Vec<u16> {
-        Path::new(path).as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+        let long = long_path(path);
+        Path::new(&long).as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    /// `path.toNamespacedPath`, which Node applies before every Win32 call: a
+    /// drive-absolute path at or past `MAX_PATH` gets the `\\?\` prefix (with
+    /// its separators made `\`), so a deep tree `std` created is reachable.
+    fn long_path(path: &str) -> String {
+        let bytes = path.as_bytes();
+        if bytes.len() >= 248 && bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return format!("\\\\?\\{}", path.replace('/', "\\"));
+        }
+        path.to_string()
     }
 
     fn last_error() -> io::Error {
@@ -657,7 +670,17 @@ mod imp {
     /// `uv_fs_statfs`. `f_type` has no Windows equivalent and libuv reports 0;
     /// `f_files`/`f_ffree` likewise (NTFS has no inode table to count).
     pub(in crate::fs) fn statfs(path: &str) -> io::Result<RawStatFs> {
-        let wide = wide(path);
+        // libuv's `fs__statfs` retries a file's path (ERROR_DIRECTORY) with
+        // the directory that holds it; asking for that directory up front is
+        // the same answer.
+        let target: String = match std::fs::metadata(path) {
+            Ok(m) if !m.is_dir() => std::path::absolute(path)?
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string()),
+            _ => path.to_string(),
+        };
+        let wide = wide(&target);
         let mut free_to_caller = 0u64;
         let mut total = 0u64;
         let mut free = 0u64;
@@ -704,13 +727,22 @@ mod imp {
     /// the caller has already resolved Node's `type` into the
     /// `UV_FS_SYMLINK_DIR` bit.
     pub(in crate::fs) fn symlink(target: &str, path: &str, kind: i64) -> io::Result<()> {
+        // The link path is checked first so that an existing entry is EEXIST
+        // whether or not the process holds the symlink privilege (Windows
+        // checks the privilege before the name).
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(io::Error::from_raw_os_error(ERROR_ALREADY_EXISTS as i32));
+        }
+        if kind & super::super::consts::UV_FS_SYMLINK_JUNCTION != 0 {
+            return create_junction(target, path);
+        }
         let wide_target = wide(target);
         let wide_path = wide(path);
         let flags = if kind & super::super::consts::UV_FS_SYMLINK_DIR != 0 {
             SYMBOLIC_LINK_FLAG_DIRECTORY
         } else {
             0
-        };
+        } | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
         // SAFETY: two NUL-terminated wide paths and a flag word.
         if !unsafe { CreateSymbolicLinkW(wide_path.as_ptr(), wide_target.as_ptr(), flags) } {
             return Err(last_error());
@@ -718,6 +750,94 @@ mod imp {
         Ok(())
     }
 
+    /// libuv's `fs__create_junction`: an empty directory carrying an
+    /// `IO_REPARSE_TAG_MOUNT_POINT` reparse point. Junctions need no
+    /// privilege, which is why Node offers them; the target is made absolute
+    /// first, as a mount point cannot be relative.
+    fn create_junction(target: &str, path: &str) -> io::Result<()> {
+        use windows_sys::Win32::Foundation::GENERIC_WRITE;
+        use windows_sys::Win32::Storage::FileSystem::{CreateDirectoryW, RemoveDirectoryW};
+        use windows_sys::Win32::System::IO::DeviceIoControl;
+        const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
+        const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+
+        let absolute = std::path::absolute(target)?;
+        let mut print: Vec<u16> = absolute.as_os_str().encode_wide().collect();
+        // libuv normalizes separators and drops a trailing one.
+        for unit in print.iter_mut() {
+            if *unit == u16::from(b'/') {
+                *unit = u16::from(b'\\');
+            }
+        }
+        while print.len() > 3 && print.last() == Some(&u16::from(b'\\')) {
+            print.pop();
+        }
+        let mut substitute: Vec<u16> = "\\??\\".encode_utf16().collect();
+        substitute.extend_from_slice(&print);
+
+        let sub_bytes = substitute.len() * 2;
+        let print_bytes = print.len() * 2;
+        // MountPointReparseBuffer: four u16 offsets/lengths, then the two
+        // NUL-terminated names.
+        let data_len = 8 + sub_bytes + 2 + print_bytes + 2;
+        let mut buf: Vec<u8> = Vec::with_capacity(8 + data_len);
+        buf.extend_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
+        buf.extend_from_slice(&(data_len as u16).to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&(sub_bytes as u16).to_le_bytes());
+        buf.extend_from_slice(&((sub_bytes + 2) as u16).to_le_bytes());
+        buf.extend_from_slice(&(print_bytes as u16).to_le_bytes());
+        for unit in substitute.iter().chain(std::iter::once(&0)).chain(print.iter()).chain(std::iter::once(&0)) {
+            buf.extend_from_slice(&unit.to_le_bytes());
+        }
+
+        let wide_path = wide(path);
+        // SAFETY: a NUL-terminated wide path, no security attributes.
+        if unsafe { CreateDirectoryW(wide_path.as_ptr(), std::ptr::null()) } == 0 {
+            return Err(last_error());
+        }
+        // SAFETY: the directory just created, opened for its reparse point.
+        let handle = unsafe {
+            CreateFileW(
+                wide_path.as_ptr(),
+                GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                std::ptr::null_mut(),
+            )
+        };
+        let result = if handle == INVALID_HANDLE_VALUE {
+            Err(last_error())
+        } else {
+            let mut returned: u32 = 0;
+            // SAFETY: `buf` is a complete REPARSE_DATA_BUFFER of `buf.len()`
+            // bytes; no output buffer, synchronous call.
+            let ok = unsafe {
+                DeviceIoControl(
+                    handle,
+                    FSCTL_SET_REPARSE_POINT,
+                    buf.as_ptr().cast(),
+                    buf.len() as u32,
+                    std::ptr::null_mut(),
+                    0,
+                    &mut returned,
+                    std::ptr::null_mut(),
+                )
+            };
+            let result = if ok == 0 { Err(last_error()) } else { Ok(()) };
+            // SAFETY: the handle opened above.
+            unsafe { CloseHandle(handle) };
+            result
+        };
+        if result.is_err() {
+            // SAFETY: the empty directory created above.
+            unsafe { RemoveDirectoryW(wide_path.as_ptr()) };
+        }
+        result
+    }
 }
 
 pub(super) use imp::*;

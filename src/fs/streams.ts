@@ -865,10 +865,14 @@ __fsStreamHooks.createWriteStream = function (path: any, options?: any): any {
 __fsStreamHooks.handleReadStream = function (handle: any, options?: any): any {
   const settings: any = { ...__fsGetOptions(options, {}) };
   settings.fd = handle;
+  // `Readable`/`Writable` validate an explicit `signal`, null included.
+  if (settings.signal !== undefined) __evValidateAbortSignal(settings.signal, "options.signal");
   return new __FsReadStream(undefined, settings);
 };
 __fsStreamHooks.handleWriteStream = function (handle: any, options?: any): any {
   const settings: any = { ...__fsGetOptions(options, {}) };
   settings.fd = handle;
+  // `Readable`/`Writable` validate an explicit `signal`, null included.
+  if (settings.signal !== undefined) __evValidateAbortSignal(settings.signal, "options.signal");
   return new __FsWriteStream(undefined, settings);
 };

@@ -371,7 +371,24 @@ if command -v cygpath >/dev/null 2>&1; then WORK_NATIVE="$(cygpath -m "$WORK")";
 
 # `timeout` guards a hung test where available (Linux CI, git-bash); otherwise
 # run directly.
-runner() { if command -v timeout >/dev/null 2>&1; then timeout "$TIMEOUT" "$@"; else "$@"; fi; }
+#
+# Node's own runner starts every test with the checkout root as the working
+# directory, and some `fs` tests depend on it (`test-fs-realpath-native.js`
+# resolves `./test/parallel/<itself>`). For `fs` the scratch tree plays that
+# root, so the test runs from `$WORK`; the binaries are made absolute first.
+RUN_CWD="$PWD"
+if [ "$MODULE" = fs ]; then
+  RUN_CWD="$WORK"
+  case "$ZUN" in /*|[A-Za-z]:*) ;; *) ZUN="$PWD/$ZUN";; esac
+  case "$EXT" in /*|[A-Za-z]:*|"") ;; *) EXT="$PWD/$EXT";; esac
+fi
+runner() {
+  if command -v timeout >/dev/null 2>&1; then
+    (cd "$RUN_CWD" && timeout "$TIMEOUT" "$@")
+  else
+    (cd "$RUN_CWD" && "$@")
+  fi
+}
 
 # Reduce one stderr blob to a single short, table-safe markdown cell: the scratch
 # directory and the compiler's diagnostic wrapper carry no information, so they

@@ -973,31 +973,58 @@ class Dir {
     if (path === undefined) throw new ERR_MISSING_ARGS("handle");
     this.__dirPath = path;
     this.entries = entries === undefined ? [] : entries;
+    // `Dir.prototype[SymbolDispose]` / `[SymbolAsyncDispose]`: close unless
+    // already closed, so repeated disposal never throws. Own properties, as a
+    // class computed key must be a literal well-known symbol (zun#31).
+    const disposing: Dir = this;
+    (this as any)[Symbol.dispose] = function (): void {
+      if (!disposing.closed) disposing.closeSync();
+    };
+    (this as any)[Symbol.asyncDispose] = function (): any {
+      if (!disposing.closed) disposing.closeSync();
+      return Promise.resolve(undefined);
+    };
   }
   readSync(): any {
+    if (this.closed) throw new ERR_DIR_CLOSED();
     if (this.index >= Number(this.entries.length)) return null;
     const entry: any = this.entries[this.index];
     this.index = this.index + 1;
     return entry;
   }
   closeSync(): void {
+    if (this.closed) throw new ERR_DIR_CLOSED();
     this.closed = true;
   }
   read(callback?: any): any {
-    const entry: any = this.readSync();
     if (callback === undefined || callback === null) {
-      return Promise.resolve(entry);
+      if (this.closed) return Promise.reject(new ERR_DIR_CLOSED());
+      return Promise.resolve(this.readSync());
     }
+    if (this.closed) throw new ERR_DIR_CLOSED();
+    const entry: any = this.readSync();
     __fsDeliver(callback, [null, entry]);
     return undefined;
   }
   close(callback?: any): any {
-    this.closeSync();
     if (callback === undefined || callback === null) {
+      if (this.closed) return Promise.reject(new ERR_DIR_CLOSED());
+      this.closeSync();
       return Promise.resolve(undefined);
     }
+    if (this.closed) {
+      __fsDeliver(callback, [new ERR_DIR_CLOSED()]);
+      return undefined;
+    }
+    this.closeSync();
     __fsDeliver(callback, [null]);
     return undefined;
+  }
+}
+
+class ERR_DIR_CLOSED extends NodeError {
+  constructor() {
+    super("ERR_DIR_CLOSED", "Directory handle was closed");
   }
 }
 
@@ -1056,6 +1083,12 @@ function __fsDataToBase64(data: any, encoding: any): string {
     const bytes: Buffer = __fsAsBuffer(data);
     return bytes.toString("base64");
   }
+  // Any other view (`Int8Array`, `Float64Array`, `DataView`, ...) is written
+  // as the bytes it views, as `__fsWriteSync` does.
+  if (ArrayBuffer.isView(data)) {
+    const viewed: Buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    return viewed.toString("base64");
+  }
   throw new ERR_INVALID_ARG_TYPE(
     "data",
     ["string", "Buffer", "TypedArray", "DataView"],
@@ -1105,6 +1138,33 @@ function __fsExistsSync(path: any): boolean {
   }
 }
 
+// `fs.existsSync` itself: the same answer, plus DEP0187 (once per process) when
+// the argument's *type* is what made it false.
+const __fsExistsState: any = { warned: false };
+function __fsExistsSyncPublic(path: any): boolean {
+  let resolved: string = "";
+  try {
+    resolved = __fsGetValidatedPath(path);
+  } catch (error) {
+    const failure: any = error;
+    if (!__fsExistsState.warned && failure !== null && failure !== undefined &&
+        failure.code === "ERR_INVALID_ARG_TYPE") {
+      __fsExistsState.warned = true;
+      process.emitWarning(
+        "Passing invalid argument types to fs.existsSync is deprecated",
+        "DeprecationWarning",
+        "DEP0187",
+      );
+    }
+    return false;
+  }
+  try {
+    return __fsNative.fsExists(resolved);
+  } catch (error) {
+    return false;
+  }
+}
+
 function __fsAccessSync(path: any, mode?: any): void {
   const resolved: string = __fsGetValidatedPath(path);
   // `getValidMode`: an omitted or null mode is F_OK; anything else must
@@ -1126,7 +1186,19 @@ function __fsReadFileSync(path: any, options?: any): any {
   const target: string = __fsGetValidatedPath(path);
   // The flag is validated even though a plain read ignores everything but the
   // access mode, because Node validates it.
-  __fsStringToFlags(resolved.flag, "flag");
+  const flags: number = __fsStringToFlags(resolved.flag, "flag");
+  // Any flag other than plain `r` is honored by opening with it, as Node does
+  // (`a+` creates the file, `ax+` fails with EEXIST on an existing one).
+  if (flags !== __fsStringToFlags("r", "flag")) {
+    const fd: number = __fsOpenSync(target, resolved.flag, 0o666);
+    let bytes: Buffer = Buffer.alloc(0);
+    try {
+      bytes = __fsReadAllFromFd(fd);
+    } finally {
+      __fsCloseSync(fd);
+    }
+    return __fsDecode(bytes, encoding);
+  }
   const buffer: Buffer = __fsBufferOf(__fsOne(__fsNative.fsReadFile(target)));
   return __fsDecode(buffer, encoding);
 }
@@ -1161,11 +1233,13 @@ function __fsWriteFileSync(file: any, data: any, options?: any): void {
   const base64: string = __fsDataToBase64(data, resolved.encoding);
   const mode: number = __fsParseFileMode(resolved.mode, "mode", 0o666);
 
+  // The flush goes through the module object (`fs.fsyncSync`), as Node's
+  // does, so a test that mocks `fs.fsyncSync` observes it.
   if (typeof file === "number") {
     const fd: number = __fsGetValidatedFd(file);
     __fsOne(__fsNative.fsWrite(fd, base64, -1));
     // A descriptor the caller owns is flushed but never closed.
-    if (flush === true) __fsFsyncSync(fd);
+    if (flush === true) fs.fsyncSync(fd);
     return;
   }
   const target: string = __fsGetValidatedPath(file);
@@ -1176,13 +1250,44 @@ function __fsWriteFileSync(file: any, data: any, options?: any): void {
     __fsVoid(__fsNative.fsWriteFile(target, base64, flags, mode));
     const handle: number = __fsOpenSync(target, "r+", mode);
     try {
-      __fsFsyncSync(handle);
+      fs.fsyncSync(handle);
     } finally {
       __fsCloseSync(handle);
     }
     return;
   }
   __fsVoid(__fsNative.fsWriteFile(target, base64, flags, mode));
+}
+
+// The callback `writeFile`/`appendFile` with `flush: true`: write, then
+// `fs.fsync(fd, cb)` through the module object (Node's `writeAll` ends with
+// it, and `test-fs-write-file-flush.js` mocks `fs.fsync`), then close. Answers
+// `false` when no flush was asked for, so the caller takes its usual path.
+function __fsWriteFileFlushing(file: any, data: any, options: any, callback: any, flag: string): boolean {
+  const resolved: any = { ...__fsGetOptions(options, { encoding: "utf8", mode: 0o666, flag: flag, flush: false }) };
+  if (resolved.flag === undefined || resolved.flag === null) resolved.flag = flag;
+  if (resolved.flush !== true) return false;
+  const target: any = __fsMakeCallback(callback);
+  resolved.flush = false;
+  const owned: boolean = typeof file !== "number";
+  let fd: number = -1;
+  try {
+    __fsWriteFileSync(file, data, resolved);
+    fd = owned ? __fsOpenSync(file, "r+") : __fsGetValidatedFd(file);
+  } catch (error) {
+    __fsDeliver(target, [error]);
+    return true;
+  }
+  const flushed: number = fd;
+  fs.fsync(flushed, function (err: any): void {
+    if (owned) {
+      try {
+        __fsCloseSync(flushed);
+      } catch (closeError) {}
+    }
+    __evCall(target, [err === undefined ? null : err]);
+  });
+  return true;
 }
 
 function __fsAppendFileSync(file: any, data: any, options?: any): void {
@@ -1305,7 +1410,9 @@ function __fsWriteSync(fd: any, data: any, a?: any, b?: any, c?: any): number {
   const resolvedFd: number = __fsGetValidatedFd(fd);
   if (typeof data === "string") {
     let position: any = a;
-    const encoding: any = b === undefined || b === null ? "utf8" : b;
+    // The binding's `ParseEncoding(args[3], UTF8)`: anything that is not a
+    // string (`fh.write(str, 0, str.length)` passes a number) is utf8.
+    const encoding: any = typeof b === "string" ? b : "utf8";
     // `validateEncoding`: an odd-length string has no hex decoding.
     if (encoding === "hex" && Number(data.length) % 2 !== 0) {
       throw new ERR_INVALID_ARG_VALUE(
@@ -1456,6 +1563,17 @@ function __fsUtimesSync(path: any, atime: any, mtime: any, follow: boolean): voi
   const a: number = __fsToUnixTimestamp(atime, "atime") * 1000;
   const m: number = __fsToUnixTimestamp(mtime, "mtime") * 1000;
   __fsVoid(__fsNative.fsUtimes(resolved, a, m, follow));
+}
+
+// `fs.mkdir`'s synchronous half: Node validates the path and the options
+// before anything is scheduled, so a bad argument throws from the call.
+function __fsMkdirValidate(path: any, options?: any): void {
+  __fsGetValidatedPath(path);
+  if (options !== undefined && options !== null && typeof options === "object") {
+    if (options.recursive !== undefined && options.recursive !== null) {
+      __fsValidateBoolean(options.recursive, "options.recursive");
+    }
+  }
 }
 
 function __fsMkdirSync(path: any, options?: any): any {
@@ -2017,6 +2135,61 @@ function __fsPromiseAbortable(options: any, work: any): any {
   });
 }
 
+// `isCustomIterable` of `lib/internal/fs/promises.js`: `fsPromises.writeFile`
+// also takes a (sync or async) iterable or a stream of chunks. A generator
+// object is recognised by its `next`, because this engine does not expose
+// `[Symbol.iterator]` on one.
+function __fsIsCustomIterable(data: any): boolean {
+  if (data === null || data === undefined || typeof data === "string") return false;
+  if (typeof data !== "object") return false;
+  if (__fsIsUint8Array(data) || ArrayBuffer.isView(data)) return false;
+  return (
+    typeof data[Symbol.iterator] === "function" ||
+    typeof data[Symbol.asyncIterator] === "function" ||
+    typeof data.next === "function"
+  );
+}
+
+// `writeFileHandle`'s iterable branch: every chunk must be a string or a byte
+// view, strings are encoded with the options' encoding, and the signal is
+// checked before each chunk.
+async function __fsWriteIterable(file: any, data: any, options: any): Promise<any> {
+  const resolved: any = __fsGetOptions(options, { encoding: "utf8", mode: 0o666, flag: "w" });
+  const signal: any = __fsSignalOf(options);
+  const encoding: any = resolved.encoding === undefined || resolved.encoding === null ? "utf8" : resolved.encoding;
+  if (signal !== undefined && signal.aborted === true) {
+    throw new AbortError(undefined, { cause: signal.reason });
+  }
+  const owned: boolean = typeof file !== "number";
+  const fd: number = owned ? __fsOpenSync(file, resolved.flag, resolved.mode) : file;
+  try {
+    // Node's `open` is a trip through the thread pool, so an abort scheduled
+    // by the caller (`process.nextTick(() => ac.abort())`) lands before the
+    // first chunk; yielding a macrotask reproduces that ordering.
+    await new Promise(function (resolve: any): void {
+      setImmediate(resolve);
+    });
+    if (signal !== undefined && signal.aborted === true) {
+      throw new AbortError(undefined, { cause: signal.reason });
+    }
+    for await (const chunk of data) {
+      if (signal !== undefined && signal.aborted === true) {
+        throw new AbortError(undefined, { cause: signal.reason });
+      }
+      if (typeof chunk === "string") {
+        __fsWriteSync(fd, chunk, null, encoding);
+      } else if (__fsIsUint8Array(chunk) || ArrayBuffer.isView(chunk)) {
+        __fsWriteSync(fd, chunk);
+      } else {
+        throw new ERR_INVALID_ARG_TYPE("data", ["string", "Buffer", "TypedArray", "DataView"], chunk);
+      }
+    }
+  } finally {
+    if (owned) __fsCloseSync(fd);
+  }
+  return undefined;
+}
+
 // The options/callback tail every `fs` callback function accepts: the last
 // argument is the callback, and the one before it may be options.
 function __fsTail(options: any, callback: any): any[] {
@@ -2059,7 +2232,7 @@ const fs: any = {
     __fsCpSync(src, dest, options);
   },
   existsSync(path: any): boolean {
-    return __fsExistsSync(path);
+    return __fsExistsSyncPublic(path);
   },
   fchmodSync(fd: any, mode: any): void {
     __fsFchmodSync(fd, mode);
@@ -2184,6 +2357,7 @@ const fs: any = {
   },
   appendFile(file: any, data: any, options?: any, callback?: any): void {
     const tail: any[] = __fsTail(options, callback);
+    if (__fsWriteFileFlushing(file, data, tail[0], tail[1], "a")) return;
     __fsRunAbortable(tail[1], tail[0], function (): any {
       __fsAppendFileSync(file, data, tail[0]);
       return undefined;
@@ -2321,6 +2495,7 @@ const fs: any = {
   },
   mkdir(path: any, options?: any, callback?: any): void {
     const tail: any[] = __fsTail(options, callback);
+    __fsMkdirValidate(path, tail[0]);
     __fsRunAsync(tail[1], function (): any {
       return __fsMkdirSync(path, tail[0]);
     });
@@ -2551,6 +2726,7 @@ const fs: any = {
   },
   writeFile(file: any, data: any, options?: any, callback?: any): void {
     const tail: any[] = __fsTail(options, callback);
+    if (__fsWriteFileFlushing(file, data, tail[0], tail[1], "w")) return;
     __fsRunAbortable(tail[1], tail[0], function (): any {
       __fsWriteFileSync(file, data, tail[0]);
       return undefined;
@@ -2695,24 +2871,66 @@ function __fsPromise(work: any): any {
   return Promise.resolve(value);
 }
 
+// `lib/internal/fs/promises.js`' `fsCall` guard: an operation on a closed
+// handle rejects with a plain `Error('file closed')` carrying `EBADF` and the
+// operation's syscall name, before any argument is looked at.
+class __FsClosedFileError extends NodeError {
+  syscall: string = "";
+  constructor(syscall: string) {
+    super("EBADF", "file closed");
+    this.syscall = syscall;
+  }
+}
+
+function __fsClosedHandle(syscall: string): any {
+  return Promise.reject(new __FsClosedFileError(syscall));
+}
+
 // `FileHandle` — `fs.promises.open`'s resolution. Node's is an object wrapping
 // the descriptor with a `Symbol.asyncDispose`; this is the same, over the same
 // descriptor table.
-class FileHandle {
+//
+// It is an `EventEmitter`, as Node's is: `close()` emits `'close'` once the
+// descriptor is released, and the streams `createReadStream` /
+// `createWriteStream` build over a handle listen for it.
+class FileHandle extends EventEmitter {
   fd: number = -1;
+  _fhClosing: any = null;
   constructor(fd: number) {
+    super();
     this.fd = fd;
+    // `FileHandle.prototype[SymbolAsyncDispose]` is `close()`. An own
+    // property, because a class computed key must be a literal well-known
+    // symbol the checker recognises (zun#31).
+    const disposing: FileHandle = this;
+    (this as any)[Symbol.asyncDispose] = function (): any {
+      return disposing.close();
+    };
   }
   close(): any {
+    // A second `close()` while the first is in flight shares its promise; a
+    // `close()` of an already closed handle resolves.
+    if (this._fhClosing !== null) return this._fhClosing;
     const fd: number = this.fd;
+    if (fd < 0) return Promise.resolve(undefined);
     this.fd = -1;
-    return __fsPromise(function (): any {
-      if (fd < 0) return undefined;
+    const handle: FileHandle = this;
+    const closing: any = __fsPromise(function (): any {
       __fsCloseSync(fd);
       return undefined;
     });
+    this._fhClosing = closing.then(function (): any {
+      handle._fhClosing = null;
+      handle.emit("close");
+      return undefined;
+    }, function (error: any): any {
+      handle._fhClosing = null;
+      throw error;
+    });
+    return this._fhClosing;
   }
   read(buffer?: any, offset?: any, length?: any, position?: any): any {
+    if (this.fd < 0) return __fsClosedHandle("read");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       let target: any = buffer;
@@ -2739,6 +2957,7 @@ class FileHandle {
     });
   }
   write(data?: any, a?: any, b?: any, c?: any): any {
+    if (this.fd < 0) return __fsClosedHandle("write");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       const written: number = __fsWriteSync(fd, data, a, b, c);
@@ -2746,6 +2965,7 @@ class FileHandle {
     });
   }
   writev(buffers: any, position?: any): any {
+    if (this.fd < 0) return __fsClosedHandle("writev");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       const written: number = __fsWritevSync(fd, buffers, position);
@@ -2753,6 +2973,7 @@ class FileHandle {
     });
   }
   readv(buffers: any, position?: any): any {
+    if (this.fd < 0) return __fsClosedHandle("readv");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       const read: number = __fsReadvSync(fd, buffers, position);
@@ -2760,12 +2981,14 @@ class FileHandle {
     });
   }
   stat(options?: any): any {
+    if (this.fd < 0) return __fsClosedHandle("fstat");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       return __fsFstatSync(fd, options);
     });
   }
   truncate(len?: any): any {
+    if (this.fd < 0) return __fsClosedHandle("ftruncate");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       __fsFtruncateSync(fd, len);
@@ -2773,6 +2996,7 @@ class FileHandle {
     });
   }
   sync(): any {
+    if (this.fd < 0) return __fsClosedHandle("fsync");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       __fsFsyncSync(fd);
@@ -2780,6 +3004,7 @@ class FileHandle {
     });
   }
   datasync(): any {
+    if (this.fd < 0) return __fsClosedHandle("fdatasync");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       __fsFdatasyncSync(fd);
@@ -2787,6 +3012,7 @@ class FileHandle {
     });
   }
   chmod(mode: any): any {
+    if (this.fd < 0) return __fsClosedHandle("fchmod");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       __fsFchmodSync(fd, mode);
@@ -2794,6 +3020,7 @@ class FileHandle {
     });
   }
   chown(uid: any, gid: any): any {
+    if (this.fd < 0) return __fsClosedHandle("fchown");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       __fsFchownSync(fd, uid, gid);
@@ -2801,6 +3028,7 @@ class FileHandle {
     });
   }
   utimes(atime: any, mtime: any): any {
+    if (this.fd < 0) return __fsClosedHandle("futimes");
     const fd: number = this.fd;
     return __fsPromise(function (): any {
       __fsFutimesSync(fd, atime, mtime);
@@ -2815,6 +3043,7 @@ class FileHandle {
   }
   writeFile(data: any, options?: any): any {
     const fd: number = this.fd;
+    if (__fsIsCustomIterable(data)) return __fsWriteIterable(fd, data, options);
     return __fsPromiseAbortable(options, function (): any {
       __fsWriteFileSync(fd, data, options);
       return undefined;
@@ -2997,6 +3226,7 @@ const __fsPromises: any = {
     });
   },
   writeFile(file: any, data: any, options?: any): any {
+    if (__fsIsCustomIterable(data)) return __fsWriteIterable(__fsHandleOrPath(file), data, options);
     return __fsPromiseAbortable(options, function (): any {
       __fsWriteFileSync(__fsHandleOrPath(file), data, options);
       return undefined;
@@ -3040,4 +3270,16 @@ process.pid = Number(__fsNative.fsPid());
 const __node_fs: any = fs;
 // For tools/harness/common.ts' `fixtures.readSync` (see src/io/io.ts).
 __libModules.fs = __node_fs;
+// `internal/util`'s customPromisifyArgs: the callbacks that settle with more
+// than one value resolve `util.promisify(fs.read)` and friends to an object.
+__node_fs.read[__customPromisifyArgsSymbol] = ["bytesRead", "buffer"];
+__node_fs.write[__customPromisifyArgsSymbol] = ["bytesWritten", "buffer"];
+__node_fs.readv[__customPromisifyArgsSymbol] = ["bytesRead", "buffers"];
+__node_fs.writev[__customPromisifyArgsSymbol] = ["bytesWritten", "buffers"];
+// `fs.exists`' callback takes no error, so its promisified form is custom.
+__node_fs.exists[__promisifyCustomSymbol] = function (path: any): any {
+  return new Promise(function (resolve: any): void {
+    resolve(__fsExistsSync(path));
+  });
+};
 const __node_fs_promises: any = __fsPromises;

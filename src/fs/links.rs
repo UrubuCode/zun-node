@@ -89,8 +89,26 @@ pub(crate) unsafe extern "C" fn fs_readlink(
         Err(status) => return status,
     };
     let payload = match fs::read_link(path) {
-        Ok(target) => ok_one(&target.to_string_lossy()),
+        Ok(target) => ok_one(&strip_nt_prefix(&target.to_string_lossy())),
         Err(err) => fail_io("readlink", &err, path),
     };
     unsafe { ret_str(out, &payload) }
+}
+
+/// libuv's `fs__readlink_handle` strips the NT object-manager prefix from a
+/// target that names a drive path, so `readlink` of a junction answers the
+/// plain `C:\x` it was created with (`std` hands it back with the `\\?\` prefix, and a
+/// raw substitute name reads `\??\C:\x`).
+fn strip_nt_prefix(target: &str) -> String {
+    if cfg!(windows) {
+        for prefix in ["\\??\\", "\\\\?\\"] {
+            if let Some(rest) = target.strip_prefix(prefix) {
+                let bytes = rest.as_bytes();
+                if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+                    return rest.to_string();
+                }
+            }
+        }
+    }
+    target.to_string()
 }

@@ -182,7 +182,7 @@ a round trip through a file containing NUL and invalid UTF-8 is covered by
 
 ## Results
 
-**139 of 227** (61.2%) on the current engine build (Windows, 2026-11-18),
+**164 of 227** (72.2%) on the current engine build (Windows, 2026-11-20; see ../../docs/reports/fs.md),
 up from 132. That round: uv errors print as a plain `Error`, `mkdir -p`
 reports `ENOTDIR` under a file, `copyFile`/`stringToFlags`/`rmdir` validation
 matches Node 25, and the bundler rewrites `common.must*` in a `.then()`
