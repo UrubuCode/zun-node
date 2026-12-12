@@ -1326,7 +1326,7 @@ function __netOnReadableStatic(self: any, ops: any): void {
     }
     const chunk: Buffer = __netFromBase64(text.slice(2));
     const nread: number = Number(chunk.length);
-    for (let i = 0; i < nread; i++) target[i] = chunk[i];
+    chunk.copy(target, 0, 0, nread);
     state.bytesRead = Number(state.bytesRead) + nread;
     __netResetTimeout(self);
     const callback: any = __evUnbox(onread.callback);

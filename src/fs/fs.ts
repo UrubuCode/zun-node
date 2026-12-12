@@ -1399,7 +1399,7 @@ function __fsReadSync(fd: any, buffer: any, offset?: any, length?: any, position
   // zun#38: the destination arrives as an `any`, so it has to be re-typed
   // before it can be indexed at all.
   const target: Buffer = __fsAsBuffer(buffer);
-  for (let i = 0; i < read; i++) target[base + i] = Number(piece[i]);
+  piece.copy(target, base, 0, read);
   return read;
 }
 

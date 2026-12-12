@@ -563,7 +563,7 @@ function __wtCopyBuffer(value: any): any {
   const span = Number(source.length);
   const copy: any = new ArrayBuffer(span);
   const target: any = new Uint8Array(copy);
-  for (let i = 0; i < span; i++) target[i] = source[i];
+  target.set(source);
   return copy;
 }
 
@@ -728,7 +728,7 @@ function __wtCloneValue(value: any, moved: any[], replacements: any[], seen: any
     const span = Number(source.length);
     const copy: any = new ArrayBuffer(span);
     const target: any = new Uint8Array(copy);
-    for (let i = 0; i < span; i++) target[i] = source[i];
+    target.set(source);
     seen.push(value);
     clones.push(copy);
     return copy;
