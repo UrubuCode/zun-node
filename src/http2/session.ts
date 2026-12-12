@@ -215,14 +215,10 @@ function __h2SingleError(key: string): any {
   return new __H2TypeError("ERR_HTTP2_HEADER_SINGLE_VALUE", 'Header field "' + key + '" must only have a single value');
 }
 
-// Header values are octets; a string beyond latin1 goes out as its UTF-8.
+// Header values are octets: the binding writes one byte per code unit, which
+// keeps the low half of anything beyond latin1.
 function __h2Octets(value: any): string {
-  const text: string = String(value);
-  const n = Number(text.length);
-  for (let i = 0; i < n; i++) {
-    if (Number(text.charCodeAt(i)) > 255) return Buffer.from(text, "utf8").toString("latin1");
-  }
-  return text;
+  return Buffer.from(String(value), "latin1").toString("latin1");
 }
 
 // Node's `buildNgHeaderString`: the flat `[name, value, sensitive, ...]` list
@@ -541,10 +537,11 @@ function __h2Hooks(self: any): any {
       if (stream === undefined || stream.destroyed === true) return;
       __h2Touch(stream);
       const record: any = stream._h2.record;
-      if (stream.push(__httpFromLatin1(text)) === true || record.reading === true) {
-        record.reading = false;
-        __h2Consume(s.handle, record);
-      }
+      // While the stream reads, its window is returned as bytes arrive; until
+      // the first read, and after a push that filled it, they stay owed.
+      const full: boolean = stream.push(__httpFromLatin1(text)) !== true;
+      if (record.reading === true) __h2Consume(s.handle, record);
+      if (full) record.reading = false;
     },
     end(id: any): void {
       const stream: any = s.streams.get(id);

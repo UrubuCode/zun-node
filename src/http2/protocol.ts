@@ -115,7 +115,7 @@ function __h2NewStream(h: any, id: number): any {
     sendWindow: Number(h.remote.initialWindowSize),
     recvWindow: Number(h.local.initialWindowSize),
     unacked: 0,
-    // The reader asked for more while nothing was owed.
+    // The stream is being read: what arrives is consumed at once.
     reading: false,
     // Queued DATA: { text, offset, done }.
     queue: [],
@@ -142,6 +142,8 @@ function __h2NewStream(h: any, id: number): any {
 function __h2SendSettings(h: any, settings: any, done: any): boolean {
   if (Number(h.settingsQueue.length) >= Number(h.maxSettings)) return false;
   h.settingsQueue.push({ settings: settings, done: done, at: Date.now() });
+  // Custom settings are ours to define, so they hold without an acknowledgement.
+  if (settings.customSettings) h.local.customSettings = settings.customSettings;
   if (settings.maxConcurrentStreams !== undefined) h.pendingMaxStreams = Number(settings.maxConcurrentStreams);
   __h2Frame(h, 4, 0, 0, __h2PackSettings(settings));
   return true;

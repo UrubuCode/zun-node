@@ -164,8 +164,8 @@ function __h2StreamRead(self: any): void {
   }
   st.didRead = true;
   if (st.record === undefined || st.session === undefined) return;
+  st.record.reading = true;
   if (Number(st.record.unacked) > 0) __h2Consume(st.session._h2.handle, st.record);
-  else st.record.reading = true;
 }
 
 function __h2StreamWrite(self: any, chunk: any, encoding: any, cb: any): void {
