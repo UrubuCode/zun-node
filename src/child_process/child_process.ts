@@ -355,6 +355,9 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
   // Does the command line run `process.execPath`? Only then does the child
   // need the re-execution variables (see below).
   let mentionsExec: boolean = String(file).indexOf(String(process.execPath)) !== -1;
+  // A direct spawn of `process.execPath` (no shell) hands its `argv[0]` over.
+  const directExec: boolean = String(file) === String(process.execPath) &&
+    (shell === undefined || shell === null || shell === false);
   for (let i = 0; i < Number(args.length); i++) {
     if (String(args[i]).indexOf(String(process.execPath)) !== -1) mentionsExec = true;
   }
@@ -418,8 +421,10 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
     const key: string = String(keys[i]);
     const value: any = sourceEnv[key];
     if (value === undefined) continue;
+    __cpValidateNullBytes(key, "options.env['" + key + "']");
+    __cpValidateNullBytes(String(value), "options.env['" + key + "']");
     // Set afresh below for a re-execution, never inherited (see there).
-    if (key === "ZUN_NODE_PPID") continue;
+    if (key === "ZUN_NODE_PPID" || key === "ZUN_NODE_ARGV0") continue;
     const folded: string = __cpIsWindows ? key.toUpperCase() : key;
     if (seen[folded] === true) continue;
     seen[folded] = true;
@@ -442,6 +447,10 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
     // the child's `zun` is not this process. `process.ppid` in the child reads
     // this instead (`__processInstallNative`).
     pairs.push("ZUN_NODE_PPID=" + String(process.pid));
+    // Likewise the child's `process.argv0`: the launcher's own `argv[0]` never
+    // reaches the child's `zun`, so the requested one (`options.argv0`, or the
+    // file) travels here.
+    pairs.push("ZUN_NODE_ARGV0=" + (directExec ? String(argv[0]) : String(process.execPath)));
   }
 
   return {
@@ -499,6 +508,13 @@ function __cpInputToBase64(input: any, encoding: any): string {
   }
   if (typeof input === "object") {
     const maybe: any = input;
+    // Any ArrayBufferView that is not a Buffer (Int8Array, Float64Array,
+    // DataView, ...) is read as its bytes, as Node's `getValidStdio` does.
+    if (!Buffer.isBuffer(maybe) && ArrayBuffer.isView(maybe)) {
+      const view: any = maybe;
+      const bytes: Buffer = Buffer.from(view.buffer, Number(view.byteOffset), Number(view.byteLength));
+      return bytes.toString("base64");
+    }
     if (typeof maybe.toString === "function" || maybe.length !== undefined) {
       const bytes: Buffer = maybe;
       return bytes.toString("base64");
@@ -539,10 +555,15 @@ function __cpRunSync(normalized: any, settings: any): any {
     settings.gid === undefined ? "" : String(settings.gid),
     settings.windowsVerbatimArguments ? "1" : "0",
   ];
+  // The native executes `argv[0]`, so it must be the file even when
+  // `options.argv0` renamed it (a re-executed child learns its argv0 from
+  // `ZUN_NODE_ARGV0`), as the asynchronous half already does.
+  const runArgv: string[] = [String(normalized.file)];
+  for (let i = 1; i < Number(normalized.argv.length); i++) runArgv.push(String(normalized.argv[i]));
   const request: string =
     __cpJoin(header, __CP_US) +
     __CP_RS +
-    __cpJoin(normalized.argv, __CP_US) +
+    __cpJoin(runArgv, __CP_US) +
     __CP_RS +
     __cpJoin(normalized.envPairs, __CP_US) +
     __CP_RS +
@@ -1072,6 +1093,11 @@ class ChildProcess extends EventEmitter {
   }
 }
 
+// `ChildProcess.prototype[SymbolDispose]`: kill a child that has not been.
+(ChildProcess.prototype as any)[Symbol.dispose] = function (this: any): void {
+  if (this.killed !== true) this.kill();
+};
+
 // `child.kill(sig)`.
 function __cpKill(child: any, sig: any): boolean {
   const signal: string =
@@ -1145,11 +1171,23 @@ function __cpOnExit(child: any, exitCode: any, signalCode: any): void {
   }
   if (child.stdin !== null && child.stdin !== undefined) child.stdin.destroy();
   child._handle = null;
+  if (child._patience === true) {
+    child._patience = false;
+    __ioPatience.holders = Number(__ioPatience.holders) - 1;
+  }
   // A child that exits without ever connecting its channel never sends the
   // EOF that would end it.
   const link: any = child._ipc;
   if (link !== null && link !== undefined && link.closed !== true && Number(link.id) === 0) {
-    __cpIpcClose(link, true);
+    // It may have connected, sent and exited before this loop saw the accept
+    // (`process.send('x'); process.exit()`): take a pending connection and
+    // read what it carried before deciding the channel never opened.
+    __cpIpcAccept(link);
+    if (Number(link.id) !== 0) {
+      __cpIpcRead(link);
+    } else {
+      __cpIpcClose(link, true);
+    }
   }
   const state: any = child._cp;
   if (Number(state.proc) !== 0) {
@@ -1399,6 +1437,18 @@ function __cpSpawnInto(child: any, o: any, killSignal: string): void {
   const errId: number = Number(fields[5]);
   state.proc = procId;
   child._handle = { id: procId };
+  // A re-execution of `process.execPath` (it carries `ZUN_NODE_PPID`, see
+  // `__cpNormalize`) spends its first seconds bundling and compiling the
+  // child script, which can outlast the harness's I/O deadline. Hold the
+  // loop's patience until it exits, as a `Worker` does; the runner's own
+  // timeout stays the guard against a child that never ends.
+  for (let i = 0; i < Number(envPairs.length); i++) {
+    if (String(envPairs[i]).indexOf("ZUN_NODE_PPID=") === 0) {
+      child._patience = true;
+      __ioPatience.holders = Number(__ioPatience.holders) + 1;
+      break;
+    }
+  }
 
   if (stdinId !== 0) {
     const sink: any = new __CpWritable();
@@ -1486,23 +1536,37 @@ function spawn(file?: any, args?: any, options?: any): any {
   }
 
   if (opts.signal !== undefined && opts.signal !== null) {
-    const signal: any = opts.signal;
-    const onAbort: any = function (): void {
-      if (child._handle === null) return;
-      if (child.kill(killSignal)) {
-        child.emit("error", new AbortError(undefined, { cause: signal.reason }));
-      }
-    };
-    if (signal.aborted === true) {
-      process.nextTick(onAbort);
-    } else {
-      signal.addEventListener("abort", onAbort, { once: true });
-      child.once("exit", function (): void {
-        signal.removeEventListener("abort", onAbort);
-      });
-    }
+    __cpWireAbortSignal(child, opts.signal, killSignal);
   }
   return child;
+}
+
+// `spawn`'s `signal` option: abort kills the child with `killSignal` and
+// raises an `AbortError`; the listener goes away when the child exits.
+function __cpWireAbortSignal(child: any, signal: any, killSignal: string): void {
+  // The listener reaches itself through a holder: a `const` named in its own
+  // initializer's closure is not visible there (UrubuCode/zun#103).
+  const holder: any = { fn: null };
+  const onAbort: any = function (): void {
+    __eventsTrackTargetListener(signal, "abort", holder.fn, false);
+    if (child._handle === null) return;
+    if (child.kill(killSignal)) {
+      child.emit("error", new AbortError(undefined, { cause: signal.reason }));
+    }
+  };
+  holder.fn = onAbort;
+  if (signal.aborted === true) {
+    process.nextTick(onAbort);
+    return;
+  }
+  signal.addEventListener("abort", onAbort, { once: true });
+  // The host EventTarget has no listener reader; tracked so
+  // `events.getEventListeners(signal, 'abort')` sees this one.
+  __eventsTrackTargetListener(signal, "abort", onAbort, true);
+  child.once("exit", function (): void {
+    signal.removeEventListener("abort", onAbort);
+    __eventsTrackTargetListener(signal, "abort", onAbort, false);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1545,6 +1609,9 @@ function execFile(file?: any, args?: any, options?: any, callback?: any): any {
     throw new ERR_OUT_OF_RANGE("options.maxBuffer", ">= 0", opts.maxBuffer);
   }
   opts.killSignal = __cpSanitizeKillSignal(opts.killSignal);
+  // `argv0` is not forwarded to `spawn`, but a null byte in it is still
+  // refused (test-child-process-reject-null-bytes.js).
+  if (typeof opts.argv0 === "string") __cpValidateNullBytes(opts.argv0, "options.argv0");
 
   const childOptions: any = {
     cwd: opts.cwd,
@@ -1575,9 +1642,17 @@ function execFile(file?: any, args?: any, options?: any, callback?: any): any {
     cmd: String(normalized.file),
   };
 
-  const join = function (parts: any[]): any {
-    if (encoding !== null || (child.stdout !== null && child.stdout.readableEncoding)) {
-      return parts.join("");
+  // Node checks each stream's own `readableEncoding`; a part that is already
+  // text (the stream was given an encoding after the fact) also means text.
+  const join = function (parts: any[], stream: any): any {
+    let text: boolean = encoding !== null || (stream !== null && stream !== undefined && !!stream.readableEncoding);
+    for (const part of parts) {
+      if (typeof part === "string") text = true;
+    }
+    if (text) {
+      let out: string = "";
+      for (const part of parts) out = out + (typeof part === "string" ? part : String(part.toString()));
+      return out;
     }
     const buffers: Buffer[] = [];
     for (const part of parts) {
@@ -1595,8 +1670,8 @@ function execFile(file?: any, args?: any, options?: any, callback?: any): any {
       state.timer = null;
     }
     if (done === undefined || done === null) return;
-    const stdout: any = join(state.stdout);
-    const stderr: any = join(state.stderr);
+    const stdout: any = join(state.stdout, child.stdout);
+    const stderr: any = join(state.stderr, child.stderr);
     const sig: any = signal === undefined ? null : signal;
     if (state.ex === null && code === 0 && sig === null) {
       __evCall(done, [null, stdout, stderr]);
@@ -2032,7 +2107,20 @@ function __cpIpcSendApi(target: any, link: any, message: any, handle: any, optio
   if (kind !== "string" && kind !== "object" && kind !== "number" && kind !== "boolean") {
     throw new ERR_INVALID_ARG_TYPE("message", ["string", "object", "number", "boolean"], message);
   }
-  const text: string = JSON.stringify(message) + "\n";
+  // Only sockets, servers and dgram sockets are sendable handles in Node; a
+  // primitive can be none of them. (Objects are accepted and dropped: handle
+  // passing is not implemented, UrubuCode/zun-node#12.)
+  if (handle !== undefined && handle !== null && typeof handle !== "object" && typeof handle !== "function") {
+    throw new NodeTypeError("ERR_INVALID_HANDLE_TYPE", "This handle type cannot be sent");
+  }
+  // `process.env` is built of accessors defined inside a function, which the
+  // engine's JSON.stringify skips (it serializes as `{}`); a spread copy is
+  // plain data. Messages such as `{ env: process.env }` are common in tests.
+  const envObject: any = process.env;
+  const text: string = JSON.stringify(message, function (_key: any, value: any): any {
+    if (value === envObject) return { ...value };
+    return value;
+  }) + "\n";
   link.out.push(Buffer.from(text, "utf8"));
   link.callbacks.push(cb);
   __cpIpcFlush(link);
@@ -2090,42 +2178,56 @@ function __cpIpcBootChild(): void {
     },
   });
   __cpIpcSyncRef(link);
+  // `process.send('x'); process.exit()` must still deliver: Node's pipe write
+  // completes synchronously, but this channel's connect (or a partial write)
+  // may still be in flight. Drive the loop a bounded number of turns until the
+  // queue drains, after the 'exit' listeners ran.
+  __processExitHooks.push(function (): void {
+    for (let turn = 0; turn < 500; turn++) {
+      if (link.closed === true || Number(link.out.length) === 0) return;
+      if (!__ioPumpOnce()) return;
+    }
+  });
 }
 
 // `util.promisify(exec)` / `util.promisify(execFile)`: resolves
 // `{ stdout, stderr }`, rejects with `stdout`/`stderr` on the error, and carries
 // the `ChildProcess` as `promise.child`.
-function __cpExecPromisified(command?: any, options?: any): any {
-  let child: any = null;
-  const promise: any = new Promise(function (resolve: any, reject: any): void {
-    child = exec(command, options === undefined ? {} : options, function (error: any, stdout: any, stderr: any): void {
-      if (error !== null && error !== undefined) {
-        error.stdout = stdout;
-        error.stderr = stderr;
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout, stderr: stderr });
-    });
+// Node's `customPromiseExecFunction`: the child is started *outside* the
+// promise executor, so invalid arguments throw synchronously instead of
+// becoming a rejection.
+function __cpPromiseWithResolvers(): any {
+  const out: any = { promise: null, resolve: null, reject: null };
+  out.promise = new Promise(function (resolve: any, reject: any): void {
+    out.resolve = resolve;
+    out.reject = reject;
   });
-  promise.child = child;
+  return out;
+}
+
+function __cpPromisifiedDone(pending: any): any {
+  return function (error: any, stdout: any, stderr: any): void {
+    if (error !== null && error !== undefined) {
+      error.stdout = stdout;
+      error.stderr = stderr;
+      pending.reject(error);
+      return;
+    }
+    pending.resolve({ stdout: stdout, stderr: stderr });
+  };
+}
+
+function __cpExecPromisified(command?: any, options?: any): any {
+  const pending: any = __cpPromiseWithResolvers();
+  const promise: any = pending.promise;
+  promise.child = exec(command, options === undefined ? {} : options, __cpPromisifiedDone(pending));
   return promise;
 }
 
 function __cpExecFilePromisified(file?: any, args?: any, options?: any): any {
-  let child: any = null;
-  const promise: any = new Promise(function (resolve: any, reject: any): void {
-    child = execFile(file, args === undefined ? [] : args, options === undefined ? {} : options, function (error: any, stdout: any, stderr: any): void {
-      if (error !== null && error !== undefined) {
-        error.stdout = stdout;
-        error.stderr = stderr;
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout, stderr: stderr });
-    });
-  });
-  promise.child = child;
+  const pending: any = __cpPromiseWithResolvers();
+  const promise: any = pending.promise;
+  promise.child = execFile(file, args === undefined ? [] : args, options === undefined ? {} : options, __cpPromisifiedDone(pending));
   return promise;
 }
 

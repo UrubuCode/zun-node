@@ -147,7 +147,7 @@ that cost an afternoon, so they are written down:
 | POSIX-only facts (`uid`/`gid`, `detached` groups, `SIGUSR1`, `.bat` files) | `uid-gid`, `spawn-windows-batch-file`, `silent` | Measured on Windows here. |
 | Engine failures that are not this module's | `exec-encoding` (interpreter panic at `value.rs:228`), `pipe-dataflow` (`type Boolean has no methods`), `cwd` (`a required parameter cannot follow a default parameter`), `prototype-tampering` (panic at `value.rs:197`) | Reported with the findings. |
 
-The 54 files that pass include the whole `spawnSync` validation file
+The 76 files that pass (see `docs/reports/child_process.md` for the fixes that took it from 54) include the whole `spawnSync` validation file
 (`test-child-process-spawnsync-validation-errors.js`, 250 lines of option
 validation), `spawn-event`, `spawn-error`, `spawn-controller` (AbortSignal),
 `kill`, `env`, `stdin`, `stdio`, `constructor`, `validate-stdio`, `exit-code`,

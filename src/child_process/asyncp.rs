@@ -336,7 +336,7 @@ fn start(text: &str) -> String {
     command.stdout(stdio_for(request.stdout, 1));
     command.stderr(stdio_for(request.stderr, 2));
 
-    let mut child = match command.spawn() {
+    let mut child = match spawn::spawn_command(&mut command, &request) {
         Ok(child) => child,
         Err(err) => return spawn_error(spawn::spawn_error_code(&err)),
     };

@@ -689,7 +689,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-child_process:start -->
 ### Node.js v25 `child_process` compatibility
 
-`███████████░░░░░░░░░░░░░` **49.5%** — 54 / 109 Node `test-child-process*` tests passing
+`█████████████████░░░░░░░` **69.7%** — 76 / 109 Node `test-child-process*` tests passing
 <!-- node-child_process:end -->
 
 > `child_process` is **TS over natives** (the `os` kind), **both halves**, the

@@ -989,12 +989,18 @@ function __processSetExitCode(code: any): void {
 // the code to hand the host — read *after* the listeners have run, because an
 // 'exit' listener may set `process.exitCode` and Node honours that (which is
 // the whole of `test-process-exit-recursive.js`).
+const __processExitHooks: any[] = [];
+
 function __processRunExit(code?: any): number {
   if (code !== undefined && code !== null) __processSetExitCode(code);
   if (!__exitState.emitted) {
     __exitState.emitted = true;
     process._exiting = true;
     __evEmit(__processEmitter, "exit", [__processResolvedExitCode()]);
+    // Library-internal work that must finish before the process goes, after
+    // the user's 'exit' listeners and invisible to `listenerCount('exit')`
+    // (a forked child's unflushed IPC messages, src/child_process).
+    for (const hook of __processExitHooks) hook();
   }
   return __processResolvedExitCode();
 }
@@ -1859,6 +1865,12 @@ const process: any = {
   reallyExit(code?: any): void {
     host.exitProcess(code === undefined || code === null ? 0 : Number(code));
   },
+  // The deprecated `process.openStdin()`: resume stdin and return it.
+  openStdin(): any {
+    const stdin: any = process.stdin;
+    stdin.resume();
+    return stdin;
+  },
   abort(): void {
     __processAbort();
   },
@@ -2228,6 +2240,10 @@ function __processInstallNative(ops: any): void {
       process.arch = String(row[3]);
       process.execPath = String(row[4]);
       process.argv = __processBuildArgv(String(row[4]));
+      // A re-executed child's `argv0` (src/child_process/child_process.ts).
+      if (host.envHas("ZUN_NODE_ARGV0")) {
+        process.argv0 = String(host.envGet("ZUN_NODE_ARGV0"));
+      }
     }
   }
 

@@ -368,6 +368,10 @@ fn bundle_into(
         .arg(bundler)
         .arg(&absolute)
         .arg(&partial)
+        // The child's stdin belongs to the script, never to the bundler: a
+        // tool in the pipeline that reads stdin would swallow what the parent
+        // writes before the script starts.
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .status()
         .map_err(|err| format!("cannot run bash {bundler}: {err}"))?;
@@ -387,7 +391,53 @@ fn bundle_into(
     Ok(output.to_path_buf())
 }
 
+/// Put this launcher, and so every process it starts (the bundler's `bash`,
+/// the `zun` that runs the script), in a job that is killed when the launcher's
+/// last handle to it closes — that is, when the launcher dies.
+///
+/// A test that kills or times out `process.execPath` kills *this* process;
+/// Node's child has no descendants, but this one does, and on Windows they
+/// survive it, keep the parent's pipes open and make a `spawnSync` timeout wait
+/// for the whole script (`test-child-process-spawnsync-timeout.js`). Breakaway
+/// stays allowed, so a `detached` spawn (src/child_process/spawn.rs) still
+/// outlives it, as Node's does. Any failure leaves the launcher as it was.
+#[cfg(windows)]
+fn contain_descendants() {
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: plain Win32 calls on a job handle this function owns; the info
+    // struct is zero-initialised as the API allows, and its size is passed.
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        let set = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        if set == 0 {
+            return;
+        }
+        // The handle is deliberately leaked: it closes when this process ends.
+        AssignProcessToJobObject(job, GetCurrentProcess());
+    }
+}
+
+#[cfg(not(windows))]
+fn contain_descendants() {}
+
 fn main() -> ExitCode {
+    contain_descendants();
     // A guard against runaway re-execution: a script that decides it is "the
     // parent" in every generation would otherwise fork-bomb the machine.
     let depth: u32 = variable("ZUN_NODE_DEPTH").and_then(|d| d.parse().ok()).unwrap_or(0);
