@@ -6,6 +6,11 @@
 // See the header of ./callback.ts for why the two public `Interface` classes
 // are two files.
 class Interface extends __RlInterface {
+  constructor(input?: any, output?: any, completer?: any, terminal?: any) {
+    super(input, output, completer, terminal);
+    this._awaitCompleter = true;
+  }
+
   // Displays `query` and resolves with the answer. `options.signal` rejects
   // with an `AbortError` carrying the signal's reason as its cause.
   question(query?: any, options?: any): any {

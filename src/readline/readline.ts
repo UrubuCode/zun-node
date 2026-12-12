@@ -1189,25 +1189,24 @@ function __rlFindLineEnding(text: string, from: number): number {
   return -1;
 }
 
-// `/^\s*(?:[^\w\s]+|\w+)?/`, as a length: the whitespace then one run of either
-// word or non-word-non-space characters.
-function __rlWordLeftLength(text: string): number {
-  const n = Number(text.length);
-  let i = 0;
-  while (i < n && __rlIsSpaceCode(__cc(text, i))) i = i + 1;
-  if (i < n) {
+// `/^\s*(?:[^\w\s]+|\w+)?/` over the reversed `text.slice(0, end)`, as a length,
+// scanning backwards from `end` instead of reversing.
+function __rlWordLeftLengthBack(text: string, end: number): number {
+  let i = end - 1;
+  while (i >= 0 && __rlIsSpaceCode(__cc(text, i))) i = i - 1;
+  if (i >= 0) {
     const c = __cc(text, i);
     if (__rlIsWordCode(c)) {
-      while (i < n && __rlIsWordCode(__cc(text, i))) i = i + 1;
+      while (i >= 0 && __rlIsWordCode(__cc(text, i))) i = i - 1;
     } else if (!__rlIsSpaceCode(c)) {
-      while (i < n) {
+      while (i >= 0) {
         const d = __cc(text, i);
         if (__rlIsWordCode(d) || __rlIsSpaceCode(d)) break;
-        i = i + 1;
+        i = i - 1;
       }
     }
   }
-  return i;
+  return end - 1 - i;
 }
 
 // `/^(?:\s+|[^\w\s]+|\w+)\s*/`, as a length.
@@ -1424,6 +1423,8 @@ class __RlInterface extends EventEmitter {
   _sawReturnAt: number = 0;
   _sawKeyPress: boolean = false;
   _previousKey: any = null;
+  // Set by `readline/promises`' `Interface`: see `_tabComplete`.
+  _awaitCompleter: boolean = false;
   _questionCallback: any = null;
   _questionReject: any = null;
   _lineBuffer: any = null;
@@ -1954,6 +1955,16 @@ class __RlInterface extends EventEmitter {
       return;
     }
     if (settled || returned === undefined) return;
+    // A synchronous completer's value is applied synchronously, as Node's
+    // `(v, cb) => cb(null, realCompleter(v))` wrapper does: the tab-complete
+    // tests read the output right after emitting the tab. Only a thenable
+    // waits.
+    // `readline/promises` always `await`s the completer, so there even a
+    // synchronous value lands a microtask later (`_awaitCompleter`).
+    if (!this._awaitCompleter && (returned === null || !__rlIsFn(returned.then))) {
+      finish(null, returned);
+      return;
+    }
     Promise.resolve(returned).then(
       function (value: any): void {
         finish(null, value);
@@ -2039,11 +2050,13 @@ class __RlInterface extends EventEmitter {
 
   _wordLeft(): void {
     if (this.cursor > 0) {
-      // Reverse the string and match a word near the beginning, to avoid
-      // quadratic time.
-      const leading: string = String(this.line).slice(0, this.cursor);
-      const reversed: string = __rlReverse(leading);
-      this._moveCursor(-__rlWordLeftLength(reversed));
+      // Node reverses the prefix and runs a regex over it. Scanning backwards
+      // from the cursor is the same match without building the reversed
+      // string, which over a 1e6-character line (test-readline-interface.js)
+      // cost minutes in the interpreter. Code units, not code points: the
+      // classes involved (`\s`, `\w`, the rest) never split a surrogate pair
+      // differently either way.
+      this._moveCursor(-__rlWordLeftLengthBack(String(this.line), Number(this.cursor)));
     }
   }
 
@@ -2081,8 +2094,10 @@ class __RlInterface extends EventEmitter {
     if (this.cursor > 0) {
       this._beforeEdit(this.line, this.cursor);
       let leading: string = String(this.line).slice(0, this.cursor);
-      const reversed: string = __rlReverse(leading);
-      leading = leading.slice(0, Number(leading.length) - __rlWordLeftLength(reversed));
+      leading = leading.slice(
+        0,
+        Number(leading.length) - __rlWordLeftLengthBack(leading, Number(leading.length)),
+      );
       this.line = leading + String(this.line).slice(this.cursor, Number(String(this.line).length));
       this.cursor = Number(leading.length);
       this._refreshLine();
@@ -2349,6 +2364,15 @@ class __RlInterface extends EventEmitter {
     const col: any = this.columns;
     let rows = 0;
     const text: string = stripVTControlCharacters(String(str));
+
+    // Fast path: printable ASCII only, so every character is one column. The
+    // per-character loop below is the same answer, but over a 1e6-character
+    // line it took minutes in the interpreter.
+    if (/^[\x20-\x7e]*$/.test(text)) {
+      const width = Number(text.length);
+      const c0 = width % col;
+      return { cols: c0, rows: (width - c0) / col };
+    }
 
     for (const char of text) {
       if (char === "\n") {
@@ -2631,14 +2655,6 @@ class __RlInterface extends EventEmitter {
   }
 }
 
-// `ArrayPrototypeJoin(ArrayPrototypeReverse(ArrayFrom(str)), '')` — reverse by
-// code point, which is what keeps a surrogate pair together.
-function __rlReverse(text: string): string {
-  const chars: any[] = [];
-  for (const ch of text) chars.push(ch);
-  chars.reverse();
-  return chars.join("");
-}
 
 
 // ---------------------------------------------------------------------------
@@ -2652,8 +2668,9 @@ class Readline {
 
   constructor(stream: any, options?: any) {
     if (
-      stream === null || stream === undefined ||
-      !(__rlHas(stream, "write") || __rlIsFn(stream))
+      // Node's `isWritableNodeStream`: an object with `write` and `on` methods.
+      stream === null || stream === undefined || typeof stream !== "object" ||
+      !__rlIsFn(stream.write) || !__rlIsFn(stream.on)
     ) {
       throw new ERR_INVALID_ARG_TYPE("stream", "Writable", stream);
     }
@@ -2678,7 +2695,7 @@ class Readline {
   }
 
   // Moves the cursor to the x and y coordinate on the stream.
-  cursorTo(x: any, y?: any): any {
+  cursorTo(x: any, y?: any, _extra?: any): any {
     __rlValidateInteger(x, "x");
     if (y !== undefined && y !== null) __rlValidateInteger(y, "y");
     const data: string = y === undefined || y === null
@@ -2689,7 +2706,7 @@ class Readline {
   }
 
   // Moves the cursor relative to its current location.
-  moveCursor(dx: any, dy: any): any {
+  moveCursor(dx: any, dy: any, _extra?: any): any {
     if (dx || dy) {
       __rlValidateInteger(dx, "dx");
       __rlValidateInteger(dy, "dy");
@@ -2711,7 +2728,7 @@ class Readline {
 
   // Clears the current line the cursor is on: -1 for left of the cursor, +1 for
   // right of it, 0 for the entire line.
-  clearLine(dir: any): any {
+  clearLine(dir: any, _extra?: any): any {
     __rlValidateInteger(dir, "dir", -1, 1);
     const data: string = dir < 0
       ? __RL_CLEAR_TO_LINE_BEGINNING

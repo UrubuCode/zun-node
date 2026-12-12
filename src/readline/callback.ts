@@ -30,19 +30,27 @@ class Interface extends __RlInterface {
       __rlValidateAbortSignal(opts.signal, "options.signal");
       if (opts.signal.aborted) return undefined;
 
-      const onAbort: any = function (): void {
+      // Node adds and removes the listener through the signal's own
+      // `addEventListener`/`removeEventListener` (test-readline-interface.js
+      // replaces the latter and checks it is called with `onAbort`).
+      const signal: any = opts.signal;
+      const onAbort: any = function onAbort(): void {
         self._questionCancel();
       };
-      const disposable: any = __eventsAddAbortListener(opts.signal, onAbort);
+      // A function expression's own name reads back empty (zun#146).
+      Object.defineProperty(onAbort, "name", { value: "onAbort", configurable: true });
+      signal.addEventListener("abort", onAbort, { once: true });
+      const cleanup: any = function (): void {
+        signal.removeEventListener("abort", onAbort);
+      };
       const originalCb: any = callback;
       if (__rlIsFn(originalCb)) {
         callback = function (answer: any): any {
-          const dispose: any = disposable.dispose;
-          if (__rlIsFn(dispose)) __evCall(dispose, []);
+          cleanup();
           return __evCall(originalCb, [answer]);
         };
       } else {
-        callback = disposable.dispose;
+        callback = cleanup;
       }
     }
 

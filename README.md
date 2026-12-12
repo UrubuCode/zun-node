@@ -963,7 +963,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-readline:start -->
 ### Node.js v25 `readline` compatibility
 
-`█████████████░░░░░░░░░░░` **54.5%** — 12 / 22 Node `test-readline*` tests passing
+`████████████████░░░░░░░░` **68.1%** — 15 / 22 Node `test-readline*` tests passing
 <!-- node-readline:end -->
 
 <!-- node-v8:start -->

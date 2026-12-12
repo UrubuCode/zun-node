@@ -959,22 +959,32 @@ function __utilAnsiLength(text: string, start: number): number {
 function stripVTControlCharacters(str: any): string {
   __utilValidateString(str, "str");
   const text: string = str;
+  // No escape introducer at all: nothing to strip. `indexOf` is one native
+  // pass, where the scan below pays an O(i) `charCodeAt` per index (zun#12).
+  if (text.indexOf("\x1b") === -1 && text.indexOf("\x9b") === -1) return text;
   const n = Number(text.length);
-  let out = "";
+  // Copied in runs between escapes rather than a character at a time: a
+  // per-character `out + c` is quadratic here, and readline strips a
+  // 1e6-character line (test-readline-interface.js) on every cursor move.
+  const parts: string[] = [];
+  let runStart = 0;
   let i = 0;
   while (i < n) {
     const code = __cc(text, i);
     if (code === 27 || code === 155) {
       const len = __utilAnsiLength(text, i);
       if (len > 0) {
+        if (i > runStart) parts.push(text.slice(runStart, i));
         i = i + len;
+        runStart = i;
         continue;
       }
     }
-    out = out + text.charAt(i);
     i = i + 1;
   }
-  return out;
+  if (runStart === 0) return text;
+  if (n > runStart) parts.push(text.slice(runStart, n));
+  return parts.join("");
 }
 
 function __utilRemoveColors(text: string): string {

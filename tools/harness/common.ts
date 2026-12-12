@@ -114,7 +114,12 @@ function __mustCallInner(fn: any, criteria: any, field: string, bare?: any): any
     const count = Number(arguments.length);
     for (let i = 0; i < count; i++) passed.push(arguments[i]);
     // The receiver passes through: `mustCall(function () { this.close(); })`.
-    return __evCallOn(target, this, passed);
+    // Without one the call is a plain spread call, because `apply` loses a
+    // function-valued result (zun#169): `mustCall((next) => () => ...)` in
+    // test-readline-keys.js.
+    const receiver: any = this;
+    if (receiver === undefined || receiver === null) return __evCall(target, passed);
+    return __evCallOn(target, receiver, passed);
   };
   // `bare` asks for the wrapper itself rather than the box -- see the
   // `__commonMustCall` family below for the one caller that needs it. That
