@@ -915,6 +915,10 @@ class __UnhandledRejectionError extends NodeError {
 
 function __processReasonText(reason: any): string {
   if (typeof reason === "string") return reason;
+  // A `DOMException` is no `Error` to this engine's `instanceof`.
+  if (reason !== null && typeof reason === "object" && typeof reason.name === "string" && typeof reason.message === "string") {
+    return reason.name + ": " + reason.message;
+  }
   // A hostile object (a proxy that throws) must not replace the report.
   try {
     return __evInspect(reason);

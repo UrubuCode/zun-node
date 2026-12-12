@@ -551,18 +551,22 @@ internal/streams/add-abort-signal src/stream/stream.ts
 crypto src/buffer/buffer.ts
 crypto src/string_decoder/string_decoder.ts
 crypto src/stream/stream.ts
+crypto src/crypto/webcrypto.ts
 crypto src/crypto/crypto.ts
 internal/crypto/x509 src/buffer/buffer.ts
 internal/crypto/x509 src/string_decoder/string_decoder.ts
 internal/crypto/x509 src/stream/stream.ts
+internal/crypto/x509 src/crypto/webcrypto.ts
 internal/crypto/x509 src/crypto/crypto.ts
 internal/crypto/util src/buffer/buffer.ts
 internal/crypto/util src/string_decoder/string_decoder.ts
 internal/crypto/util src/stream/stream.ts
+internal/crypto/util src/crypto/webcrypto.ts
 internal/crypto/util src/crypto/crypto.ts
 [.][.]/common/crypto src/buffer/buffer.ts
 [.][.]/common/crypto src/string_decoder/string_decoder.ts
 [.][.]/common/crypto src/stream/stream.ts
+[.][.]/common/crypto src/crypto/webcrypto.ts
 [.][.]/common/crypto src/crypto/crypto.ts
 [.][.]/common/crypto tools/harness/crypto_common.ts
 zlib src/buffer/buffer.ts
@@ -718,18 +722,21 @@ tls src/buffer/buffer.ts
 tls src/string_decoder/string_decoder.ts
 tls src/stream/stream.ts
 tls src/net/net.ts
+tls src/crypto/webcrypto.ts
 tls src/crypto/crypto.ts
 tls src/tls/tls.ts
 _tls_common src/buffer/buffer.ts
 _tls_common src/string_decoder/string_decoder.ts
 _tls_common src/stream/stream.ts
 _tls_common src/net/net.ts
+_tls_common src/crypto/webcrypto.ts
 _tls_common src/crypto/crypto.ts
 _tls_common src/tls/tls.ts
 _tls_wrap src/buffer/buffer.ts
 _tls_wrap src/string_decoder/string_decoder.ts
 _tls_wrap src/stream/stream.ts
 _tls_wrap src/net/net.ts
+_tls_wrap src/crypto/webcrypto.ts
 _tls_wrap src/crypto/crypto.ts
 _tls_wrap src/tls/tls.ts
 https src/buffer/buffer.ts
@@ -737,6 +744,7 @@ https src/string_decoder/string_decoder.ts
 https src/stream/stream.ts
 https src/net/net.ts
 https src/http/http.ts
+https src/crypto/webcrypto.ts
 https src/crypto/crypto.ts
 https src/tls/tls.ts
 https src/https/https.ts
@@ -748,6 +756,7 @@ http2 src/fs/streams.ts
 http2 src/fs/watchers.ts
 http2 src/net/net.ts
 http2 src/http/http.ts
+http2 src/crypto/webcrypto.ts
 http2 src/crypto/crypto.ts
 http2 src/tls/tls.ts
 http2 src/http2/constants.ts
@@ -764,6 +773,7 @@ internal/http2/util src/fs/streams.ts
 internal/http2/util src/fs/watchers.ts
 internal/http2/util src/net/net.ts
 internal/http2/util src/http/http.ts
+internal/http2/util src/crypto/webcrypto.ts
 internal/http2/util src/crypto/crypto.ts
 internal/http2/util src/tls/tls.ts
 internal/http2/util src/http2/constants.ts
@@ -780,6 +790,7 @@ internal/http2/core src/fs/streams.ts
 internal/http2/core src/fs/watchers.ts
 internal/http2/core src/net/net.ts
 internal/http2/core src/http/http.ts
+internal/http2/core src/crypto/webcrypto.ts
 internal/http2/core src/crypto/crypto.ts
 internal/http2/core src/tls/tls.ts
 internal/http2/core src/http2/constants.ts
@@ -1300,6 +1311,21 @@ $required
   esac
 fi
 
+# `globalThis.crypto.subtle` is this library's (src/crypto/webcrypto.ts), also in
+# a script that never requires `crypto`.
+if [ -n "${ZUN_NODE_EXT:-}" ]; then
+  case "$SRC_TEXT" in *subtle*)
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts src/crypto/webcrypto.ts src/crypto/crypto.ts; do
+      case "
+$FILES" in *"
+$required
+"*) continue;; esac
+      FILES="$FILES$required
+"
+    done;;
+  esac
+fi
+
 # `fixtures.readSync` (tools/harness/common.ts) reads through `node:fs`, which
 # a test calling only that helper never requires: the module is appended when
 # the bundle runs with the extension, with the append-once rule.
@@ -1560,6 +1586,14 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   printf "s|require('\\(node:\\)\\{0,1\\}path/posix')|posix|g\n"
   printf "s|require('\\(node:\\)\\{0,1\\}path/win32')|win32|g\n"
 
+  # The bare global `crypto`, in a test that binds no `crypto` of its own: the
+  # name belongs to the engine's prelude, the property to this library.
+  case "$SRC_TEXT" in *subtle*)
+    if ! grep -Eq "(const|let|var)[[:space:]]+crypto[[:space:]]*=|[{,][[:space:]]*crypto[[:space:]]*[},]" "$SRC"; then
+      printf '%s\n' "s#^crypto\.\(subtle\|getRandomValues\|randomUUID\)#globalThis.crypto.\1#"
+      printf '%s\n' "s#\([^'\"\`A-Za-z0-9_\$.]\)crypto\.\(subtle\|getRandomValues\|randomUUID\)#\1globalThis.crypto.\2#g"
+    fi;;
+  esac
   # `console` as a *receiver* becomes `__zunConsole`.
   #
   # The identifier `console` cannot carry a method call in this engine, for two

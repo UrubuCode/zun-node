@@ -2344,6 +2344,12 @@ function __wtEncodeValue(value: any, seen: any[], link: any): any {
   const id = Number(seen.length);
   seen.push(value);
 
+  // A `KeyObject` or a `CryptoKey`, when `node:crypto` is in the program.
+  if (__libModules.packKey !== undefined) {
+    const record: any = __libModules.packKey(value);
+    if (record !== undefined) return { $: "key", i: id, v: __wtEncodeValue(record, seen, link) };
+  }
+
   if (value instanceof __WtMessagePort) {
     if (link !== null && link !== undefined && value.__wtActive === true) {
       return { $: "p", i: id, k: __wtExportPort(value, link) };
@@ -2446,6 +2452,12 @@ function __wtDecodeValue(tree: any, refs: any[], link: any): any {
     return -0;
   }
   if (tag === "n") return BigInt(String(tree.v));
+  if (tag === "key") {
+    const record: any = __wtDecodeValue(tree.v, refs, link);
+    const key: any = __libModules.unpackKey === undefined ? record : __libModules.unpackKey(record);
+    refs[Number(tree.i)] = key;
+    return key;
+  }
   if (tag === "r") return refs[Number(tree.i)];
   const id = Number(tree.i);
   if (tag === "p") {

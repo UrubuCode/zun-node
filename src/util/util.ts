@@ -3045,10 +3045,12 @@ const __utilTypes: any = {
     return false;
   },
   isCryptoKey(value: any): boolean {
-    return false;
+    const ctor: any = __libModules.CryptoKey;
+    return ctor !== undefined && value instanceof ctor;
   },
   isKeyObject(value: any): boolean {
-    return false;
+    const ctor: any = __libModules.KeyObject;
+    return ctor !== undefined && value instanceof ctor;
   },
 
   // Answerable exactly.

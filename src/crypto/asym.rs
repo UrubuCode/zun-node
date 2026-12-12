@@ -335,10 +335,19 @@ macro_rules! curve_ops {
                 let shared = $krate::ecdh::diffie_hellman(secret.to_nonzero_scalar(), peer.as_affine());
                 Ok(shared.raw_secret_bytes().to_vec())
             }
+            /// A digest shorter than the field is a smaller number, not an
+            /// error: the crate turns down one below half the field's size
+            /// (SHA-256 over P-521), so it is widened with leading zeros.
+            fn widened(prehash: &[u8]) -> Vec<u8> {
+                let size = core::mem::size_of::<$krate::FieldBytes>();
+                let mut out = vec![0u8; size.saturating_sub(prehash.len())];
+                out.extend_from_slice(prehash);
+                out
+            }
             pub(super) fn sign(raw: &[u8], prehash: &[u8], p1363: bool) -> Res<Vec<u8>> {
                 let key = SigningKey::from_slice(raw).or_else(|_| bad())?;
                 let sig: Signature = key
-                    .sign_prehash(prehash)
+                    .sign_prehash(&widened(prehash))
                     .or_else(|_| super::err("ERR_OSSL_EVP_BAD_SIGNATURE", "bad signature"))?;
                 Ok(if p1363 {
                     sig.to_bytes().to_vec()
@@ -357,7 +366,7 @@ macro_rules! curve_ops {
                 };
                 let Ok(sig) = parsed else { return false };
                 let sig = sig.normalize_s().unwrap_or(sig);
-                key.verify_prehash(prehash, &sig).is_ok()
+                key.verify_prehash(&widened(prehash), &sig).is_ok()
             }
             pub(super) fn to_pkcs8(raw: &[u8]) -> Res<Vec<u8>> {
                 Ok(secret(raw)?

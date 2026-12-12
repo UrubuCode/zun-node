@@ -40,6 +40,7 @@ use ghash::universal_hash::UniversalHash;
 use subtle::ConstantTimeEq;
 
 use super::ciphers::{self, Spec};
+use super::ocb::Ocb;
 
 /// Why a cipher could not be constructed.
 #[derive(Debug)]
@@ -66,6 +67,21 @@ enum BlockKey {
 }
 
 impl BlockKey {
+    /// The block cipher in each direction, as a function of one block.
+    fn sealer(&self) -> impl Fn([u8; 16]) -> [u8; 16] + '_ {
+        |mut block| {
+            self.encrypt(&mut block);
+            block
+        }
+    }
+
+    fn opener(&self) -> impl Fn([u8; 16]) -> [u8; 16] + '_ {
+        |mut block| {
+            self.decrypt(&mut block);
+            block
+        }
+    }
+
     fn new(key: &[u8]) -> Option<BlockKey> {
         Some(match key.len() {
             16 => BlockKey::Aes128(aes::Aes128::new_from_slice(key).ok()?),
@@ -268,6 +284,8 @@ enum Mode {
     /// the message is part of the first MAC block, so OpenSSL takes the whole
     /// message in one `update` and so does this.
     Ccm(Ccm),
+    /// AES-OCB (RFC 7253).
+    Ocb(Ocb),
 }
 
 /// The state of an AES-CCM handle until its single `update`.
@@ -412,6 +430,18 @@ impl Cipher {
                     failed: false,
                 })
             }
+            "ocb" => {
+                // Node asks for the length up front, which the TS layer enforces.
+                let tag_length = match auth_tag_length {
+                    -1 => 16,
+                    1..=16 => auth_tag_length as usize,
+                    _ => return Err(InitError::InvalidAuthTagLength),
+                };
+                if !(1..=15).contains(&iv.len()) {
+                    return Err(InitError::Unsupported);
+                }
+                Mode::Ocb(Ocb::new(&block_key.sealer(), iv, tag_length))
+            }
             _ => return Err(InitError::Unsupported),
         };
 
@@ -432,7 +462,7 @@ impl Cipher {
     }
 
     pub(crate) fn is_aead(&self) -> bool {
-        matches!(self.mode, Mode::Gcm(_) | Mode::ChaChaPoly(_) | Mode::Ccm(_))
+        matches!(self.mode, Mode::Gcm(_) | Mode::ChaChaPoly(_) | Mode::Ccm(_) | Mode::Ocb(_))
     }
 
     /// `cipher.setAAD(buffer)`. Legal only before the first data byte.
@@ -453,6 +483,10 @@ impl Cipher {
             }
             Mode::Ccm(ccm) => {
                 ccm.aad.extend_from_slice(aad);
+                Ok(())
+            }
+            Mode::Ocb(ocb) => {
+                ocb.update_aad(&self.key.sealer(), aad);
                 Ok(())
             }
             _ => Err(Error::InvalidState),
@@ -483,6 +517,7 @@ impl Cipher {
             Mode::Gcm(gcm) => gcm.tag_length,
             Mode::ChaChaPoly(state) => state.tag_length,
             Mode::Ccm(ccm) => ccm.tag_length,
+            Mode::Ocb(ocb) => ocb.tag_length,
             _ => 0,
         }
     }
@@ -591,6 +626,13 @@ impl Cipher {
                         *failed = true;
                         Vec::new()
                     }
+                }
+            }
+            Mode::Ocb(ocb) => {
+                if encrypt {
+                    ocb.update(&key.sealer(), true, data)
+                } else {
+                    ocb.update(&key.opener(), false, data)
                 }
             }
             Mode::Ecb | Mode::Cbc { .. } => Vec::new(),
@@ -724,7 +766,13 @@ impl Cipher {
             }
             return Ok(Vec::new());
         }
+        let mut last = Vec::new();
         let tag = match &mut self.mode {
+            Mode::Ocb(ocb) => {
+                let (bytes, tag) = ocb.finish(&self.key.sealer(), self.encrypt);
+                last = bytes;
+                tag
+            }
             Mode::Gcm(gcm) => {
                 gcm.ghash.pad();
                 let mut lengths = [0u8; 16];
@@ -752,7 +800,7 @@ impl Cipher {
 
         if self.encrypt {
             self.produced_tag = Some(tag);
-            return Ok(Vec::new());
+            return Ok(last);
         }
         let expected = self.expected_tag.as_ref().ok_or(Error::AuthFailed)?;
         // The comparison is length-first and then constant-time: a tag of the
@@ -762,7 +810,7 @@ impl Cipher {
         if expected.len() != n || tag.len() != n || !bool::from(tag[..n].ct_eq(&expected[..n])) {
             return Err(Error::AuthFailed);
         }
-        Ok(Vec::new())
+        Ok(last)
     }
 }
 
@@ -1187,6 +1235,46 @@ mod key_wrap_tests {
         let mut bad = wrapped.clone();
         bad[3] ^= 1;
         assert!(tdes_unwrap(&key, &bad).is_none());
+    }
+
+    /// RFC 7253 appendix A, with key 000102..0F and a 128-bit tag.
+    #[test]
+    fn ocb_rfc7253_vectors() {
+        let key = hex("000102030405060708090A0B0C0D0E0F");
+        let bytes: Vec<u8> = (0u8..40).collect();
+        for (nonce, aad, plain, expected) in [
+            ("BBAA99887766554433221100", 0, 0, "785407BFFFC8AD9EDCC5520AC9111EE6"),
+            ("BBAA99887766554433221101", 8, 8, "6820B3657B6F615A5725BDA0D3B4EB3A257C9AF1F8F03009"),
+            ("BBAA99887766554433221102", 8, 0, "81017F8203F081277152FADE694A0A00"),
+            ("BBAA99887766554433221103", 0, 8, "45DD69F8F5AAE72414054CD1F35D82760B2CD00D2F99BFA9"),
+            (
+                "BBAA99887766554433221104", 16, 16,
+                "571D535B60B277188BE5147170A9A22C3AD7A4FF3835B8C5701C1CCEC8FC3358",
+            ),
+            (
+                "BBAA9988776655443322110D", 40, 40,
+                "D5CA91748410C1751FF8A2F618255B68A0A12E093FF454606E59F9C1D0DDC54B65E8628E568BAD7AED07BA06A4A69483A7035490C5769E60",
+            ),
+        ] {
+            let block = BlockKey::new(&key).unwrap();
+            let mut sealed = Ocb::new(&block.sealer(), &hex(nonce), 16);
+            sealed.update_aad(&block.sealer(), &bytes[..aad]);
+            // In uneven pieces: the state is online.
+            let mut out = Vec::new();
+            for piece in bytes[..plain].chunks(7) {
+                out.extend(sealed.update(&block.sealer(), true, piece));
+            }
+            let (last, tag) = sealed.finish(&block.sealer(), true);
+            out.extend(last);
+            let mut opened = Ocb::new(&block.sealer(), &hex(nonce), 16);
+            opened.update_aad(&block.sealer(), &bytes[..aad]);
+            let mut back = opened.update(&block.opener(), false, &out);
+            let (last, seen) = opened.finish(&block.sealer(), false);
+            back.extend(last);
+            assert_eq!((back.as_slice(), seen), (&bytes[..plain], tag.clone()));
+            out.extend(tag);
+            assert_eq!(out, hex(expected), "{nonce}");
+        }
     }
 
     #[test]

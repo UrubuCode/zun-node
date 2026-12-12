@@ -94,6 +94,7 @@ pub(crate) mod ff;
 pub(crate) mod hash;
 pub(crate) mod kdf;
 pub(crate) mod mac;
+pub(crate) mod ocb;
 pub(crate) mod pqc;
 pub(crate) mod random;
 
