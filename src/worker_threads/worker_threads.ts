@@ -2069,6 +2069,9 @@ class Worker extends EventEmitter {
       this.stdout = link.stdout;
       this.stderr = link.stderr;
     }
+    // Node's `worker_threads` diagnostics channel, published synchronously at
+    // the end of the constructor (lib/internal/worker.js).
+    __dcBuiltinPublish("worker_threads", { worker: this });
     // Node announces every new worker on `process`, one tick later.
     const self: any = this;
     process.nextTick((): void => {

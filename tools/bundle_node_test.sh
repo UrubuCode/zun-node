@@ -1594,6 +1594,14 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
     printf "s#^\(const\|let\|var\)[[:space:]]\{1,\}{[[:space:]]*Channel[[:space:]]*}[[:space:]]*=[[:space:]]*[A-Za-z_\$][A-Za-z0-9_\$]*[[:space:]]*;[[:space:]]*\$##\n"
   fi
 
+  # `http.Server` is published as a factory (a class cannot be called without
+  # `new` here; see `Server` in src/http/http.ts), so `x instanceof http.Server`
+  # -- test-diagnostics-channel-http.js' `isHTTPServer` -- tests against a plain
+  # function. The class behind it is `__HttpServer`.
+  if requires_module "http"; then
+    printf "s#\\\\binstanceof http\\\\.Server\\\\b#instanceof __HttpServer#g\n"
+  fi
+
   # `internal/util/inspect`'s `stripVTControlCharacters`, dropped from a
   # destructuring list.
   #
@@ -2158,10 +2166,19 @@ $obj
   # The ZUN_NODE_REQUIRE rename is undone the same way where it is not a call
   # (`'Please use require.main ...'`, DEP0144's text); a quoted `require(` stays
   # renamed so the unresolved-require check below does not fire on data.
+  #
+  # The `.then(common.mustCall` rewrite in the sed script is per line, so a
+  # reaction list that opens at the end of a line -- `p.then(\n
+  # common.mustCall(...),\n  common.mustNotCall()\n)`, the shape of every
+  # multi-line `tracePromise(...).then(` in the diagnostics_channel corpus --
+  # kept the boxed helpers, which `then` never invokes. The second perl pass
+  # tracks the open reaction list by parenthesis depth and rewrites each
+  # argument that starts a line at depth one. Line numbers do not move.
   BODY_OUT="$OUT.body"
   perl -pe "$CALL_STREAM_CLASSES" "$SRC" \
     | perl -pe 's/("(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#\brequire\(#__zunStrRequire(#g; $t/ge' \
     | sed -f "$REWRITE" \
+    | perl -ne 'if ($d > 0) { s/^(\s*)common\.must/$1__commonMust/ if $d == 1; my $o = () = /\(/g; my $c = () = /\)/g; $d += $o - $c; $d = 0 if $d < 0; print; next } print; $d = 1 if /\.(?:then|catch|finally)\(\s*$/;' \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t =~ s#__zunRequire(?!\()#require#g; $t/ge' \
     | awk -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$HOIST_FORWARD_CONSTS" \

@@ -734,6 +734,7 @@ class TLSSocket extends Socket {
     let ownsRaw = false;
     if (raw === undefined || raw === null) {
       raw = new Socket({ allowHalfOpen: opts.allowHalfOpen === true });
+      raw._dcSilent = true;
       ownsRaw = true;
     }
     this._tlsState = {
@@ -798,6 +799,7 @@ class TLSSocket extends Socket {
     const st: any = this._tlsState;
     const self: any = this;
     this.connecting = true;
+    __dcBuiltinPublish("net.client.socket", { socket: this });
     st.raw.once("connect", function (): void {
       __tlsOnRawConnect(self);
     });

@@ -1500,6 +1500,8 @@ class OutgoingMessage extends Writable {
     }
     this.finished = true;
     __sWritableEnd(this, data, enc, callback);
+    const started: any = this;
+    if (started._cs !== undefined && started._cs !== null) __httpClientPublishStart(started);
     return this;
   }
 
@@ -1850,6 +1852,7 @@ class ServerResponse extends OutgoingMessage {
     if (options !== undefined && options !== null && options.rejectNonStandardBodyWrites === true) {
       this._rejectBody = true;
     }
+    if (this.req !== null) __dcBuiltinPublish("http.server.response.created", { request: this.req, response: this });
   }
 
   _rejectBody: any = false;
@@ -2442,6 +2445,7 @@ function __httpServerOnHeaders(conn: any, info: any): any {
     conn.waiting.push(res);
   }
   req.res = res;
+  __dcBuiltinPublish("http.server.request.start", { request: req, response: res, socket: socket, server: conn.server });
 
   // `parserOnIncoming`: an HTTP/1.1 request without `Host` is a 400 unless
   // the server opted out with `requireHostHeader: false`.
@@ -2521,6 +2525,7 @@ function __httpServerOnComplete(conn: any, trailers: any): void {
 function __httpServerResFinish(conn: any, res: any): void {
   const socket: any = conn.socket;
   const req: any = res.req;
+  __dcBuiltinPublish("http.server.response.finish", { request: req, response: res, socket: socket, server: conn.server });
   if (req !== null && req !== undefined && req.complete !== true) {
     // The client has not finished sending: discard the rest of the body.
     req._dump();
@@ -2886,9 +2891,11 @@ class ClientRequest extends OutgoingMessage {
   _timeoutCb: any = null;
   _errored: any = false;
   _hasBodyMethod: any = true;
+  _dcStarted: any = false;
 
   constructor(input?: any, options?: any, cb?: any) {
     super();
+    __dcBuiltinPublish("http.client.request.created", { request: this });
     __httpClientInit(this, input, options, cb);
   }
 
@@ -3346,7 +3353,7 @@ function __httpClientOnSocketNT(req: any, socket: any, err: any): void {
     }
     if (error !== undefined && error !== null) {
       req._errored = true;
-      req.emit("error", error);
+      __httpClientEmitError(req, error);
     }
     req.emit("close");
     return;
@@ -3421,6 +3428,7 @@ function __httpClientTickOnSocket(req: any, socket: any): void {
   }
   req.emit("socket", socket);
   __httpFlushQueue(req);
+  if (req.finished === true) __httpClientPublishStart(req);
 }
 
 function __httpClientOnSocketError(cs: any, err: any): void {
@@ -3431,7 +3439,7 @@ function __httpClientOnSocketError(cs: any, err: any): void {
   }
   socket._hadError = true;
   req._errored = true;
-  req.emit("error", err);
+  __httpClientEmitError(req, err);
   socket.destroy();
 }
 
@@ -3441,7 +3449,7 @@ function __httpClientOnSocketEnd(cs: any): void {
   if ((req.res === null || req.res === undefined) && socket._hadError !== true) {
     socket._hadError = true;
     req._errored = true;
-    req.emit("error", new __HttpClientConnReset("socket hang up"));
+    __httpClientEmitError(req, new __HttpClientConnReset("socket hang up"));
   }
   __httpParserEof(cs.parser);
   socket.destroy();
@@ -3467,7 +3475,7 @@ function __httpClientOnSocketClose(cs: any): void {
     if (socket._hadError !== true && req.aborted !== true) {
       socket._hadError = true;
       req._errored = true;
-      req.emit("error", new __HttpClientConnReset("socket hang up"));
+      __httpClientEmitError(req, new __HttpClientConnReset("socket hang up"));
     }
     req._closed = true;
     req.emit("close");
@@ -3480,7 +3488,7 @@ function __httpClientOnParseError(cs: any, err: any): void {
   req._errored = true;
   // Node frees the parser first: the socket no longer feeds it.
   cs.socket.removeListener("data", cs.onData);
-  req.emit("error", err);
+  __httpClientEmitError(req, err);
   cs.socket.destroy();
 }
 
@@ -3536,6 +3544,7 @@ function __httpClientOnHeaders(cs: any, info: any): any {
       if (res.destroyed !== true) res.destroy();
     });
   });
+  __dcBuiltinPublish("http.client.response.finish", { request: req, response: res });
   const hasListener: boolean = Number(req.listenerCount("response")) > 0;
   req.emit("response", res);
   if (!hasListener) res._dump();
@@ -3716,3 +3725,16 @@ const __node_http: any = {
 const __node_internal_http: any = {
   kOutHeaders: "_hdrs",
 };
+// Node's `http.client.request.start` (published from `ClientRequest._finish`,
+// once the request is ended *and* has its socket) and
+// `http.client.request.error` (Node's `emitErrorEvent`) diagnostics channels.
+function __httpClientPublishStart(req: any): void {
+  if (req._dcStarted === true) return;
+  req._dcStarted = true;
+  __dcBuiltinPublish("http.client.request.start", { request: req });
+}
+
+function __httpClientEmitError(req: any, error: any): void {
+  __dcBuiltinPublish("http.client.request.error", { request: req, error: error });
+  req.emit("error", error);
+}

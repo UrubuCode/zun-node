@@ -486,6 +486,25 @@ function __consoleChannelFor(level: string): any {
   return __consoleChannels[level];
 }
 
+// The same hook serves the channels other built-in modules publish on
+// (`udp.socket` from `dgram`, `worker_threads` from `worker_threads`, the
+// `net.*` ones from `net`): those modules are inlined without
+// `diagnostics_channel` as often as with it, so they cannot name it either.
+// With no `diagnostics_channel` in the bundle nobody can subscribe, and the
+// call is a no-op.
+function __dcBuiltinChannel(name: string): any {
+  const factory: any = __consoleChannelHook.channel;
+  if (factory === undefined || factory === null) return undefined;
+  return __evCall(factory, [name]);
+}
+
+function __dcBuiltinPublish(name: string, message: any): void {
+  const target: any = __dcBuiltinChannel(name);
+  if (target === undefined || target === null) return;
+  if (target.hasSubscribers !== true) return;
+  target.publish(message);
+}
+
 // Publish the *unformatted* argument list, which is the contract: a subscriber
 // may mutate the arguments and see the change in the output, which is what
 // `test-console-diagnostics-channels.js` asserts.

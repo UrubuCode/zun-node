@@ -764,6 +764,9 @@ class Socket extends Duplex {
   _hadError: any = false;
   // `allowHalfOpen` is read off the instance by `Duplex` itself.
   allowHalfOpen: any = false;
+  // A transport another socket owns (the TCP socket under a `tls.TLSSocket`)
+  // does not announce itself on `net.client.socket`: the owner does.
+  _dcSilent: any = false;
 
   constructor(options?: any) {
     super(__netSocketOptions(options));
@@ -1627,6 +1630,9 @@ function __netSocketConnect(self: any, a: any, b: any, c: any, d: any): any {
 // `connect`, once the arguments have been reduced to one options object and the
 // callback has already been registered.
 function __netSocketConnectOptions(self: any, options: any): any {
+  // Node's `net.client.socket` channel, for every spelling of a client
+  // connection (`net.connect`, `createConnection`, `new Socket().connect`).
+  if (self._dcSilent !== true) __dcBuiltinPublish("net.client.socket", { socket: self });
   if (self.destroyed === true) {
     // Node re-arms the streams rather than refusing, which is what lets a
     // socket be reconnected after `destroy()`.
@@ -2633,6 +2639,10 @@ function __netServerListen(self: any, a: any, b: any, c: any, d: any): any {
   __netAttachListener(self, "listening", a, b, c, d);
   __netValidateListenArgument(a);
   const options: any = __netNormalizeOptions(a, b);
+  // Node's `net.server.listen` tracing channel: `asyncStart` when listening
+  // begins, then `asyncEnd` once bound or `error` if the bind fails
+  // (__netBindNow).
+  __dcBuiltinPublish("tracing:net.server.listen:asyncStart", { server: self, options: options });
 
   // The port is validated **before** the path is looked at: in
   // `listen(options, cb)` Node gives the port precedence, so
@@ -2769,6 +2779,12 @@ function __netListenSignal(self: any, signal: any): void {
 }
 
 // Bind, listen and register the handle.
+//
+// `request.deferEvents` is Node's order for a host that needs no lookup: the bind runs inside
+// `listen()` itself -- so `address()` answers at once, and the
+// `net.server.listen` tracing channel reports the outcome before `listen()`
+// returns, which test-diagnostics-channel-net.js relies on -- while the
+// `'error'`/`'listening'` events still arrive on a later tick.
 function __netBindNow(self: any, request: any): void {
   const state: any = self._srvState;
   // A bind deferred past a `close()` is dropped; a synchronous one is a new
@@ -2777,7 +2793,9 @@ function __netBindNow(self: any, request: any): void {
   if (state.closing === true && request.deferEvents !== true) return;
   const ops: any = __netOps();
   if (ops === null || ops === undefined) {
-    self.emit(
+    __netBindEmit(
+      self,
+      request,
       "error",
       new NodeError(
         "ERR_METHOD_NOT_IMPLEMENTED",
@@ -2798,6 +2816,7 @@ function __netBindNow(self: any, request: any): void {
     if (isPipe) {
       const pipeError: any = __netPipeError(info, "listen", String(request.path));
       pipeError.message = "listen " + String(info.code) + ": " + String(info.message) + " " + String(request.path);
+      __dcBuiltinPublish("tracing:net.server.listen:error", { server: self, error: pipeError });
       __netBindEmit(self, request, "error", pipeError);
       return;
     }
@@ -2807,7 +2826,9 @@ function __netBindNow(self: any, request: any): void {
     // composes the error with that name either way --
     // `test-net-better-error-messages-listen.js` asserts
     // `e.syscall === 'listen'` for a bind that could not get the address.
-    __netBindEmit(self, request, "error", __netSystemError(info, "listen", undefined, true));
+    const listenError: any = __netSystemError(info, "listen", undefined, true);
+    __dcBuiltinPublish("tracing:net.server.listen:error", { server: self, error: listenError });
+    __netBindEmit(self, request, "error", listenError);
     return;
   }
   const parts: any[] = __ioFields(payload);
@@ -2843,6 +2864,7 @@ function __netBindNow(self: any, request: any): void {
     state.unrefPending = false;
     __ioUnref(handle);
   }
+  __dcBuiltinPublish("tracing:net.server.listen:asyncEnd", { server: self });
   __netBindEmit(self, request, "listening", undefined);
 }
 
@@ -2955,6 +2977,7 @@ function __netAcceptSocket(self: any, handle: number, remote: any, local: any): 
     __netSetKeepAlive(socket, true, self.keepAliveInitialDelay);
   }
   if (self.pauseOnConnect === true) socket.pause();
+  __dcBuiltinPublish("net.server.socket", { socket: socket });
   self.emit("connection", socket);
 }
 

@@ -299,7 +299,8 @@ class Channel {
   // `runStores(data, fn, thisArg, ...args)`: publish `data` and call `fn` with
   // every bound store entered, with `thisArg` as its receiver (zun#1 is fixed,
   // so `apply` threads it); the arguments after it are forwarded exactly.
-  runStores(data: any, fn: any, thisArg?: any, ...args: any[]): any {
+  runStores(data: any, fn: any, thisArgIn?: any, ...args: any[]): any {
+    const thisArg: any = __dcReceiver(thisArgIn);
     const passed: any[] = __alsSpread(args);
     if (this._stores === undefined) return __evCallOn(fn, thisArg, passed);
     const self: any = this;
@@ -413,6 +414,18 @@ function __dcContext(context: any): any {
   return context;
 }
 
+// The same engine bug (zun#83) hands an omitted `thisArg` over as `null`, and
+// `arguments.length` counts the padded slot too, so the two cannot be told
+// apart: `runStores(data, fn)` would call `fn` with `this === null`, where
+// Node's strict-mode callee sees `undefined` (test-diagnostics-channel-bind-
+// store.js asserts exactly that). A `null` receiver is read as "no receiver";
+// the only behaviour lost is an explicit `null` receiver, which no file in the
+// corpus passes.
+function __dcReceiver(thisArg: any): any {
+  if (thisArg === null) return undefined;
+  return thisArg;
+}
+
 class TracingChannel {
   start: any = undefined;
   end: any = undefined;
@@ -467,7 +480,8 @@ class TracingChannel {
     return done;
   }
 
-  traceSync(fn: any, context?: any, thisArg?: any, ...args: any[]): any {
+  traceSync(fn: any, context?: any, thisArgIn?: any, ...args: any[]): any {
+    const thisArg: any = __dcReceiver(thisArgIn);
     const passed: any[] = __alsSpread(args);
     if (!this.hasSubscribers) return __evCallOn(fn, thisArg, passed);
     const ctx: any = __dcContext(context);
@@ -492,7 +506,8 @@ class TracingChannel {
     );
   }
 
-  tracePromise(fn: any, context?: any, thisArg?: any, ...args: any[]): any {
+  tracePromise(fn: any, context?: any, thisArgIn?: any, ...args: any[]): any {
+    const thisArg: any = __dcReceiver(thisArgIn);
     const passed: any[] = __alsSpread(args);
     if (!this.hasSubscribers) return __evCallOn(fn, thisArg, passed);
     const ctx: any = __dcContext(context);
@@ -537,7 +552,8 @@ class TracingChannel {
     );
   }
 
-  traceCallback(fn: any, position?: any, context?: any, thisArg?: any, ...args: any[]): any {
+  traceCallback(fn: any, position?: any, context?: any, thisArgIn?: any, ...args: any[]): any {
+    const thisArg: any = __dcReceiver(thisArgIn);
     const passed: any[] = __alsSpread(args);
     if (!this.hasSubscribers) return __evCallOn(fn, thisArg, passed);
     const ctx: any = __dcContext(context);
