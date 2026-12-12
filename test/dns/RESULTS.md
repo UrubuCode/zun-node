@@ -23,13 +23,13 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-dns-default-order-verbatim.js` | ✅ pass | |
 | `test-dns-get-server.js` | ✅ pass | |
 | `test-dns-lookup.js` | ✅ pass | |
-| `test-dns-lookup-promises.js` | ❌ type error | bundles/test-dns-lookup-promises.ts:25371:13: error: [SEM0001] 'getaddrinfoPositive' expects 0 to 1 argument(s |
+| `test-dns-lookup-promises.js` | ❌ type error | bundles/test-dns-lookup-promises.ts:26007:13: error: [SEM0001] 'getaddrinfoPositive' expects 0 to 1 argument(s |
 | `test-dns-lookup-promises-options-deprecated.js` | ✅ pass | |
 | `test-dns-lookupService.js` | ✅ pass | |
 | `test-dns-lookupService-promises.js` | ✅ pass | |
 | `test-dns-memory-error.js` | ✅ pass | |
 | `test-dns-multi-channel.js` | ✅ pass | |
-| `test-dns-perf_hooks.js` | ❌ type error | bundles/test-dns-perf_hooks.ts:27203:16: error: [SEM0001] spread arguments are not lowered yet |
+| `test-dns-perf_hooks.js` | ❌ type error | bundles/test-dns-perf_hooks.ts:27975:16: error: [SEM0001] spread arguments are not lowered yet |
 | `test-dns-promises-exists.js` | ✅ pass | |
 | `test-dns-resolve-promises.js` | ✅ pass | |
 | `test-dns-resolveany.js` | ✅ pass | |

@@ -18,14 +18,14 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-v8-collect-gc-profile.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-v8-collect-gc-profile.js: |
 | `test-v8-coverage.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-v8-coverage.js: |
 | `test-v8-cpu-profile.js` | ✅ pass | |
-| `test-v8-deserialize-buffer.js` | ❌ runtime | zun: runtime error: unhandled exception: Any(Any { tag: Object, payload: 1943260908328 }) |
+| `test-v8-deserialize-buffer.js` | ❌ runtime | zun: runtime error: unhandled exception: Any(Any { tag: Object, payload: 138427199647976 }) |
 | `test-v8-flag-pool-size-0.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: gc is not a function |
 | `test-v8-flag-type-check.js` | ✅ pass | |
-| `test-v8-flags.js` | ❌ runtime | zun: runtime error: unhandled exception: EvalError: code generation from strings disallowed |
+| `test-v8-flags.js` | ❌ assertion | AssertionError [==]: undefined == true |
 | `test-v8-getheapsnapshot-twice.js` | ✅ pass | |
 | `test-v8-global-setter.js` | ❌ parse | zun: runtime error: unhandled exception: SyntaxError: EvalError: code generation from strings disallowed |
-| `test-v8-query-objects.js` | ❌ type error | bundles/test-v8-query-objects.ts:31830:10: error: [SEM0001] duplicate function declaration |
-| `test-v8-serdes.js` | ❌ type error | bundles/test-v8-serdes.ts:35320:7: error: [SEM0001] no field or setter '_getDataCloneError' on this type |
+| `test-v8-query-objects.js` | ❌ runtime | zun: runtime error: unhandled exception: Error: v8.queryObjects() is not available in zun-node: counting live  |
+| `test-v8-serdes.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: Float16Array is not defined |
 | `test-v8-serialize-leak.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-v8-serialize-leak.js: |
 | `test-v8-startup-snapshot-api.js` | ✅ pass | |
 | `test-v8-stats.js` | ✅ pass | |

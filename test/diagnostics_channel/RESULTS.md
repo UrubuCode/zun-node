@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-diagnostics-channel*.js`. Gene
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`████████████░░░░░░░░░░░░` **53.0%** — 26 / 49 Node `test-diagnostics-channel*` tests passing
+`█████████████░░░░░░░░░░░` **55.1%** — 27 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -38,7 +38,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-module-require-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-diagnostics-channel-module-require-error.js: |
 | `test-diagnostics-channel-module-require.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: module is not defined |
 | `test-diagnostics-channel-net-client-socket-tls.js` | ✅ pass | |
-| `test-diagnostics-channel-net.js` | ❌ parse | Uncaught ReferenceError: server is not defined |
+| `test-diagnostics-channel-net.js` | ✅ pass | |
 | `test-diagnostics-channel-object-channel-pub-sub.js` | ✅ pass | |
 | `test-diagnostics-channel-process.js` | ✅ pass | |
 | `test-diagnostics-channel-pub-sub.js` | ✅ pass | |
@@ -49,7 +49,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-tracing-channel-callback-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-callback-error.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-callback-run-stores.js` | ✅ pass | |
-| `test-diagnostics-channel-tracing-channel-callback.js` | ❌ type error | bundles/test-diagnostics-channel-tracing-channel-callback.ts:23934:1: error: [SEM0001] type Any has no methods |
+| `test-diagnostics-channel-tracing-channel-callback.js` | ❌ type error | bundles/test-diagnostics-channel-tracing-channel-callback.ts:24530:1: error: [SEM0001] type Any has no methods |
 | `test-diagnostics-channel-tracing-channel-has-subscribers.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-error.js` | ✅ pass | |

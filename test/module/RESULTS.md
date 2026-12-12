@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-module-*|test-require-*.js`. G
 <!-- node-module:start -->
 ### Node.js v25 `module` compatibility
 
-`█████████░░░░░░░░░░░░░░░` **40.7%** — 22 / 54 Node `test-module-*|test-require-*` tests passing
+`███████████████░░░░░░░░░` **64.8%** — 35 / 54 Node `test-module-*|test-require-*` tests passing
 <!-- node-module:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -15,55 +15,55 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 |---|---|---|
 | `test-module-builtin.js` | ✅ pass | |
 | `test-module-cache.js` | ✅ pass | |
-| `test-module-children.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-module-circular-dependency-warning.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: __ModuleNotFoundError: Cannot find module 'C:\Users\<user>\AppData\Lo |
-| `test-module-circular-symlinks.js` | ✅ pass | |
-| `test-module-create-require-multibyte.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'filename' must be a file URL obj |
-| `test-module-create-require.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'filename' must be a file URL obj |
+| `test-module-children.js` | ✅ pass | |
+| `test-module-circular-dependency-warning.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: __ModuleNotFoundError: Cannot find module 'test/fixtures/cycles/warni |
+| `test-module-circular-symlinks.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.160310 |
+| `test-module-create-require-multibyte.js` | ✅ pass | |
+| `test-module-create-require.js` | ✅ pass | |
 | `test-module-globalpaths-nodepath.js` | ✅ pass | |
 | `test-module-isBuiltin.js` | ✅ pass | |
-| `test-module-loading-deprecated.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-module-loading-error.js` | ✅ pass | |
+| `test-module-loading-deprecated.js` | ✅ pass | |
+| `test-module-loading-error.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'execSync' before initialization |
 | `test-module-loading-globalpaths.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: __ModuleNotFoundError: Cannot find module '../common/shared-lib-util' |
-| `test-module-main-extension-lookup.js` | ❌ timeout | zun-node-run: the bundler failed for C:\Users\<user>\AppData\Local\Temp\tmp.4tZoRQwZgk\test\fixtures\es-module |
-| `test-module-main-fail.js` | ❌ assertion | AssertionError [match]: The input did not match the regular expression /MODULE_NOT_FOUND/. Input: |
-| `test-module-main-preserve-symlinks-fail.js` | ❌ assertion | zun-node-run: cannot read script: O sistema não pode encontrar o arquivo especificado. (os error 2) |
-| `test-module-multi-extensions.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
+| `test-module-main-extension-lookup.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'execFileSync' before initialization |
+| `test-module-main-fail.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'execFileSync' before initialization |
+| `test-module-main-preserve-symlinks-fail.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'execFileSync' before initialization |
+| `test-module-multi-extensions.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.153781 |
 | `test-module-nodemodulepaths.js` | ✅ pass | |
-| `test-module-parent-deprecation.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-module-parent-setter-deprecation.js` | ❌ parse | Mismatched function call: expected warning DeprecationWarning was never emitted |
+| `test-module-parent-deprecation.js` | ✅ pass | |
+| `test-module-parent-setter-deprecation.js` | ✅ pass | |
 | `test-module-print-timing.mjs` | ❌ unsupported import/require | zun: runtime error: unhandled exception: __ModuleNotFoundError: Cannot find module '../common/child_process.js |
-| `test-module-prototype-mutation.js` | ❌ unsupported import/require | bundles/test-module-prototype-mutation.ts:29423:8: error: [SEM0001] import() specifier must be a string |
-| `test-module-readonly.js` | ❌ assertion | AssertionError [ifError]: ifError got unwanted exception: Cannot compile C:\Users\<user>\AppData\Local\Temp\.t |
+| `test-module-prototype-mutation.js` | ❌ unsupported import/require | bundles/test-module-prototype-mutation.ts:30924:8: error: [SEM0001] import() specifier must be a string |
+| `test-module-readonly.js` | ✅ pass | |
 | `test-module-relative-lookup.js` | ✅ pass | |
-| `test-module-run-main-monkey-patch.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: join is not a function |
+| `test-module-run-main-monkey-patch.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'spawnSync' before initialization |
 | `test-module-setsourcemapssupport.js` | ✅ pass | |
 | `test-module-stat.js` | ✅ pass | |
 | `test-module-strip-types.js` | ✅ pass | |
-| `test-module-symlinked-peer-modules.js` | ✅ pass | |
-| `test-module-version.js` | ❌ assertion | AssertionError [==]: false == true |
-| `test-module-wrap.js` | ❌ runtime | zun: runtime error: unhandled exception: ChildProcessError: Command failed: C:/Users/<user>/Documents/zun/zun- |
-| `test-module-wrapper.js` | ❌ runtime | zun: runtime error: unhandled exception: ChildProcessError: Command failed: C:/Users/<user>/Documents/zun/zun- |
+| `test-module-symlinked-peer-modules.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.153840 |
+| `test-module-version.js` | ✅ pass | |
+| `test-module-wrap.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'execFileSync' before initialization |
+| `test-module-wrapper.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'execFileSync' before initialization |
 | `test-require-cache.js` | ✅ pass | |
-| `test-require-delete-array-iterator.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-require-dot.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-empty-main.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-enoent-dir.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-exceptions.js` | ❌ assertion | AssertionError [throws]: The input did not match the regular expression /^Error: blah$/. Input: |
-| `test-require-extension-over-directory.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-extensions-main.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-extensions-same-filename-as-dir-trailing-slash.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-extensions-same-filename-as-dir.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-invalid-main-no-exports.js` | ❌ assertion | AssertionError [strictEqual]: zun-node-run: cannot read script: O sistema não pode encontrar o caminho especi |
+| `test-require-delete-array-iterator.js` | ❌ runtime | thread '<unknown>' (1607485) has overflowed its stack |
+| `test-require-dot.js` | ✅ pass | |
+| `test-require-empty-main.js` | ✅ pass | |
+| `test-require-enoent-dir.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.154071 |
+| `test-require-exceptions.js` | ✅ pass | |
+| `test-require-extension-over-directory.js` | ✅ pass | |
+| `test-require-extensions-main.js` | ✅ pass | |
+| `test-require-extensions-same-filename-as-dir-trailing-slash.js` | ✅ pass | |
+| `test-require-extensions-same-filename-as-dir.js` | ✅ pass | |
+| `test-require-invalid-main-no-exports.js` | ❌ parse | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'spawnSync' before initialization |
 | `test-require-invalid-package.js` | ✅ pass | |
 | `test-require-json.js` | ✅ pass | |
-| `test-require-long-path.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
+| `test-require-long-path.js` | ✅ pass | |
 | `test-require-mjs.js` | ✅ pass | |
 | `test-require-node-prefix.js` | ✅ pass | |
 | `test-require-nul.js` | ✅ pass | |
 | `test-require-process.js` | ✅ pass | |
 | `test-require-resolve-invalid-paths.js` | ✅ pass | |
 | `test-require-resolve-opts-paths-relative.js` | ✅ pass | |
-| `test-require-resolve.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
-| `test-require-symlink.js` | ✅ pass | |
-| `test-require-unicode.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile C:\Users\<user>\AppData\L |
+| `test-require-resolve.js` | ✅ pass | |
+| `test-require-symlink.js` | ❌ runtime | zun: runtime error: unhandled exception: ReferenceError: Cannot access 'spawn' before initialization |
+| `test-require-unicode.js` | ❌ unsupported import/require | zun: runtime error: unhandled exception: ERR_ZUN_NO_RUNTIME_COMPILER: Cannot compile /tmp/.tmp.zun-node.154285 |

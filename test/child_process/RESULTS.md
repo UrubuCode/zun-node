@@ -6,20 +6,20 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-child-process*.js`. Generated 
 <!-- node-child_process:start -->
 ### Node.js v25 `child_process` compatibility
 
-`█████████████████░░░░░░░` **69.7%** — 76 / 109 Node `test-child-process*` tests passing
+`█████████████████░░░░░░░` **74.3%** — 81 / 109 Node `test-child-process*` tests passing
 <!-- node-child_process:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-child-process-advanced-serialization-largebuffer.js` | ❌ timeout | Mismatched function call: <anonymous> called 0 times, expected exactly 4 |
+| `test-child-process-advanced-serialization-largebuffer.js` | ❌ timeout |  |
 | `test-child-process-advanced-serialization-splitted-length-field.js` | ❌ timeout |  |
 | `test-child-process-advanced-serialization.js` | ❌ assertion | AssertionError [throws]: Missing expected exception. |
 | `test-child-process-bad-stdio.js` | ✅ pass | |
 | `test-child-process-can-write-to-stdout.js` | ✅ pass | |
-| `test-child-process-constructor.js` | ✅ pass | |
-| `test-child-process-cwd.js` | ❌ unsupported import/require | bundles/test-child-process-cwd.ts:36163:58: error: [SEM0001] a required parameter cannot follow a default para |
+| `test-child-process-constructor.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-child-process-cwd.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "path" argument must be of type string or a |
 | `test-child-process-default-options.js` | ✅ pass | |
 | `test-child-process-destroy.js` | ✅ pass | |
 | `test-child-process-detached.js` | ✅ pass | |
@@ -28,9 +28,9 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-double-pipe.js` | ✅ pass | |
 | `test-child-process-env.js` | ✅ pass | |
 | `test-child-process-exec-abortcontroller-promisified.js` | ✅ pass | |
-| `test-child-process-exec-any-shells-windows.js` | ❌ runtime | zun: runtime error: unhandled exception: __FsUvError: EPERM: operation not permitted, symlink 'undefined\Syste |
+| `test-child-process-exec-any-shells-windows.js` | ✅ pass | |
 | `test-child-process-exec-cwd.js` | ✅ pass | |
-| `test-child-process-exec-encoding.js` | ❌ engine panic | thread '<unnamed>' (20452) panicked at crates\zun_interp\src\value.rs:228:22: |
+| `test-child-process-exec-encoding.js` | ✅ pass | |
 | `test-child-process-exec-env.js` | ✅ pass | |
 | `test-child-process-exec-error.js` | ✅ pass | |
 | `test-child-process-exec-kill-throws.js` | ❌ runtime | Uncaught RangeError: stdout maxBuffer length exceeded |
@@ -42,7 +42,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-exec-timeout-not-expired.js` | ✅ pass | |
 | `test-child-process-execFile-promisified-abortController.js` | ✅ pass | |
 | `test-child-process-execfile-maxbuf.js` | ✅ pass | |
-| `test-child-process-execfile.js` | ✅ pass | |
+| `test-child-process-execfile.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-child-process-execfilesync-maxbuf.js` | ✅ pass | |
 | `test-child-process-execsync-maxbuf.js` | ✅ pass | |
 | `test-child-process-exit-code.js` | ✅ pass | |
@@ -57,37 +57,37 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-fork-exec-argv.js` | ✅ pass | |
 | `test-child-process-fork-exec-path.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-child-process-fork-exec-path.js: |
 | `test-child-process-fork-getconnections.js` | ❌ assertion | AssertionError [==]: undefined == true |
-| `test-child-process-fork-net-server.js` | ❌ runtime | Uncaught ReferenceError: onReady is not defined |
-| `test-child-process-fork-net-socket.js` | ❌ assertion | Uncaught ReferenceError: onReady is not defined |
+| `test-child-process-fork-net-server.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'on') |
+| `test-child-process-fork-net-socket.js` | ❌ assertion | Uncaught TypeError: Cannot read properties of undefined (reading 'end') |
 | `test-child-process-fork-net.js` | ❌ parse | ReferenceError: closeEmitted is not defined |
 | `test-child-process-fork-no-shell.js` | ✅ pass | |
 | `test-child-process-fork-ref.js` | ✅ pass | |
 | `test-child-process-fork-ref2.js` | ✅ pass | |
 | `test-child-process-fork-stdio-string-variant.js` | ✅ pass | |
 | `test-child-process-fork-stdio.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'write') |
-| `test-child-process-fork-timeout-kill-signal.js` | ❌ type error | bundles/test-child-process-fork-timeout-kill-signal.ts:32209:10: error: [SEM0001] no field or setter 'aborted' |
+| `test-child-process-fork-timeout-kill-signal.js` | ✅ pass | |
 | `test-child-process-fork-url.mjs` | ❌ unsupported import/require | bundles/test-child-process-fork-url.ts: error: OXC adapter: unsupported expression 'ImportMeta' |
 | `test-child-process-fork.js` | ✅ pass | |
 | `test-child-process-fork3.js` | ✅ pass | |
 | `test-child-process-http-socket-leak.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-child-process-internal.js` | ✅ pass | |
 | `test-child-process-ipc-next-tick.js` | ✅ pass | |
-| `test-child-process-ipc.js` | ❌ parse | Mismatched function call: <anonymous> called 1 times, expected exactly 2 |
+| `test-child-process-ipc.js` | ❌ timeout |  |
 | `test-child-process-kill.js` | ✅ pass | |
-| `test-child-process-net-reuseport.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-child-process-net-reuseport.js: |
+| `test-child-process-net-reuseport.js` | ✅ pass | |
 | `test-child-process-no-deprecation.js` | ✅ pass | |
-| `test-child-process-pipe-dataflow.js` | ✅ pass | |
-| `test-child-process-promisified.js` | ❌ timeout |  |
-| `test-child-process-prototype-tampering.mjs` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in tmp.FvB8I7TzHp: |
+| `test-child-process-pipe-dataflow.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[0]' is not supported by th |
+| `test-child-process-promisified.js` | ✅ pass | |
+| `test-child-process-prototype-tampering.mjs` | ✅ pass | |
 | `test-child-process-recv-handle.js` | ❌ parse | zun: runtime error: unhandled exception: TypeError: Cannot read properties of undefined (reading 'readStop') |
 | `test-child-process-reject-null-bytes.js` | ✅ pass | |
 | `test-child-process-send-after-close.js` | ✅ pass | |
 | `test-child-process-send-cb.js` | ✅ pass | |
-| `test-child-process-send-keep-open.js` | ❌ timeout | Uncaught TypeError: Cannot read properties of undefined (reading 'write') |
-| `test-child-process-send-returns-boolean.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-child-process-send-keep-open.js` | ✅ pass | |
+| `test-child-process-send-returns-boolean.js` | ❌ runtime | TypeError [ERR_INVALID_HANDLE_TYPE]: This handle type cannot be sent |
 | `test-child-process-send-type-error.js` | ✅ pass | |
 | `test-child-process-send-utf8.js` | ❌ timeout |  |
-| `test-child-process-server-close.js` | ❌ timeout | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-child-process-server-close.js` | ❌ assertion | Uncaught TypeError: The argument 'stdio[1]' is not supported by this runtime (use 'pipe', 'ignore', 'inherit'  |
 | `test-child-process-set-blocking.js` | ✅ pass | |
 | `test-child-process-silent.js` | ✅ pass | |
 | `test-child-process-spawn-args.mjs` | ❌ parse | zun: runtime error: malformed bytecode: async turn went idle with the entry point still suspended at __timerDr |
@@ -98,7 +98,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-spawn-shell.js` | ✅ pass | |
 | `test-child-process-spawn-timeout-kill-signal.js` | ✅ pass | |
 | `test-child-process-spawn-typeerror.js` | ✅ pass | |
-| `test-child-process-spawn-windows-batch-file.js` | ❌ runtime | '.' n�o � reconhecido como um comando interno |
+| `test-child-process-spawn-windows-batch-file.js` | ✅ pass | |
 | `test-child-process-spawnsync-args.js` | ✅ pass | |
 | `test-child-process-spawnsync-env.js` | ✅ pass | |
 | `test-child-process-spawnsync-input.js` | ✅ pass | |
@@ -114,11 +114,11 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-stdio-inherit.js` | ✅ pass | |
 | `test-child-process-stdio-merge-stdouts-into-cat.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[1]' is not supported by th |
 | `test-child-process-stdio-overlapped.js` | ✅ pass | |
-| `test-child-process-stdio-reuse-readable-stdio.js` | ✅ pass | |
+| `test-child-process-stdio-reuse-readable-stdio.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_VALUE: The argument 'stdio[0]' is not supported by th |
 | `test-child-process-stdio.js` | ✅ pass | |
 | `test-child-process-stdout-flush-exit.js` | ✅ pass | |
 | `test-child-process-stdout-flush.js` | ✅ pass | |
 | `test-child-process-stdout-ipc.js` | ✅ pass | |
-| `test-child-process-uid-gid.js` | ❌ assertion | AssertionError [throws]: Missing expected exception. |
+| `test-child-process-uid-gid.js` | ✅ pass | |
 | `test-child-process-validate-stdio.js` | ✅ pass | |
 | `test-child-process-windows-hide.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |

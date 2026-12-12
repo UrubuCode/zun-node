@@ -18,7 +18,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-perf-hooks-resourcetiming.js` | ✅ pass | |
 | `test-perf-hooks-usertiming.js` | ✅ pass | |
 | `test-perf-hooks-worker-timeorigin.js` | ✅ pass | |
-| `test-performance-eventlooputil.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-performance-eventlooputil.js` | ❌ parse | Mismatched function call: r called 0 times, expected exactly 1 |
 | `test-performance-function-async.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "fn" argument must be of type function. Rec |
 | `test-performance-function.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-performance-gc.js` | ❌ runtime | zun: runtime error: unhandled exception: TypeError: gc is not a function |
@@ -30,6 +30,6 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-performance-nodetiming.js` | ✅ pass | |
 | `test-performance-resourcetimingbufferfull.js` | ✅ pass | |
 | `test-performance-resourcetimingbuffersize.js` | ✅ pass | |
-| `test-performance-timeline.mjs` | ✅ pass | |
+| `test-performance-timeline.mjs` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "callback" argument must be of type functio |
 | `test-performanceobserver-gc.js` | ✅ pass | |
-| `test-performanceobserver.js` | ❌ assertion | (zun-node) internal/test/binding: These APIs are for internal testing only. Do not use them. |
+| `test-performanceobserver.js` | ✅ pass | |

@@ -21,6 +21,22 @@ library is finished only when it passes 100% of the Node tests that apply to it.
    `zun run <bundle.ts>`, and a TypeScript-over-natives module's test is
    inlined **and** run with `--ext`.
 
+## Selecting tests
+
+```
+tools/select_tests.sh fs net --zun <zun> --ext <lib>     # two modules
+tools/select_tests.sh --filter 'abort' --list            # names only
+tools/select_tests.sh --failed ...                       # what RESULTS.md records as failing
+tools/select_tests.sh --changed ...                      # modules that differ from origin/main
+tools/select_tests.sh --shard 1/3 --tsv 1.tsv ...        # one machine of three
+tools/select_tests.sh all --from-tsv merged.tsv          # render the reports from the shards
+tools/select_tests.sh compare old.tsv new.tsv            # what was won and lost; exit 1 on a loss
+```
+
+`--node-src <checkout>` reads the tests from a `nodejs/node` clone at the pinned
+tag instead of downloading them one by one. A partial run never rewrites the
+reports.
+
 The measurements committed here are taken on **ubuntu-latest**, the platform the
 `node-compat` workflow runs on, so the repository's numbers are the ones CI
 reproduces.

@@ -36,7 +36,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-timers-linked-list.js` | ✅ pass | |
 | `test-timers-max-duration-warning.js` | ✅ pass | |
 | `test-timers-nan-duration-emit-once-per-process.js` | ✅ pass | |
-| `test-timers-nan-duration-warning-promises.js` | ✅ pass | |
+| `test-timers-nan-duration-warning-promises.js` | ❌ runtime | zun: runtime error: unhandled exception: ERR_INVALID_ARG_TYPE: The "callback" argument must be of type functio |
 | `test-timers-nan-duration-warning.js` | ✅ pass | |
 | `test-timers-negative-duration-warning-emit-once-per-process.js` | ✅ pass | |
 | `test-timers-negative-duration-warning.js` | ✅ pass | |
@@ -54,7 +54,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-timers-reset-process-domain-on-throw.js` | ✅ pass | |
 | `test-timers-same-timeout-wrong-list-deleted.js` | ✅ pass | |
 | `test-timers-setimmediate-infinite-loop.js` | ✅ pass | |
-| `test-timers-socket-timeout-removes-other-socket-unref-timer.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-timers-socket-timeout-removes-other-socket-unref-timer.js` | ✅ pass | |
 | `test-timers-this.js` | ✅ pass | |
 | `test-timers-throw-when-cb-not-function.js` | ✅ pass | |
 | `test-timers-timeout-promisified.js` | ✅ pass | |

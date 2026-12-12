@@ -15,4 +15,4 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 |---|---|---|
 | `test-string-decoder-end.js` | ✅ pass | |
 | `test-string-decoder-fuzz.js` | ❌ assertion | AssertionError [strictEqual]: Mismatch: |
-| `test-string-decoder.js` | ❌ type error | bundles/test-string-decoder.ts:24386:26: error: [SEM0001] 'writeSequences' expects 0 to 3 argument(s), found 4 |
+| `test-string-decoder.js` | ❌ type error | bundles/test-string-decoder.ts:24857:26: error: [SEM0001] 'writeSequences' expects 0 to 3 argument(s), found 4 |
