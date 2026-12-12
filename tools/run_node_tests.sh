@@ -360,9 +360,12 @@ if [ -f "$FIXTURES" ]; then
     [ -n "$fixture" ] || continue
     case "$fixture" in \#*) continue;; esac
     mkdir -p "$(dirname "$WORK/$fixture")"
-    # Fetched concurrently: `crypto` lists over a hundred key files.
+    # Fetched concurrently: `crypto` lists over a hundred key files. A
+    # non-ASCII path (`copy/utf/新建文件夹/`) is percent-encoded in the URL, and
+    # the body is written by the shell: a native Windows curl cannot open a
+    # UTF-8 `-o` path.
     ( curl -fsSL --max-time "$TIMEOUT" \
-        "https://raw.githubusercontent.com/nodejs/node/$TAG/$fixture" -o "$WORK/$fixture" \
+        "https://raw.githubusercontent.com/nodejs/node/$TAG/$(printf '%s' "$fixture" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("%%%02X", ord($1))/ge')" > "$WORK/$fixture" \
         || echo "warning: could not download fixture $fixture" >&2 ) &
   done < "$FIXTURES"
   wait
@@ -455,11 +458,12 @@ run_one() {
   # this test). `--dns-result-order` seeds `dns`' default order;
   # `--test-udp-no-try-send` makes `dgram` queue every send;
   # `--title=<name>` is read by `process.title`; `--insecure-http-parser` makes
-  # `http`'s parser lenient by default;
+  # `http`'s parser lenient by default; `--pending-deprecation` arms
+  # `module.parent`'s DEP0144;
   # `--[no-]network-family-autoselection[-attempt-timeout=N]` seed `net`'s
   # happy-eyeballs defaults.
   local forwarded
-  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--title=[^ ]*\|--insecure-http-parser\|--network-family-autoselection-attempt-timeout=[0-9]*\|--no-network-family-autoselection' | tr '\n' ' ')"
+  forwarded="$(grep -m1 '^// Flags:' "$src" | grep -o -- '--dns-result-order=[a-z0-9]*\|--test-udp-no-try-send\|--title=[^ ]*\|--pending-deprecation\|--insecure-http-parser\|--network-family-autoselection-attempt-timeout=[0-9]*\|--no-network-family-autoselection' | tr '\n' ' ')"
   if [ -n "$forwarded" ]; then export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$forwarded"; fi
 
   case "$KIND" in

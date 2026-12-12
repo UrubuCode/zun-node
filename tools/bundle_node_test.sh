@@ -2042,6 +2042,35 @@ $obj
       printf '__modRegisterBuiltin("%s", %s);\n' "$name" "$obj"
     done
     echo "__modInitMain();"
+    # Precompiled fixtures. The engine cannot compile a file at run time
+    # under `--ext` (zun#107: `new Function` throws EvalError once an
+    # extension is loaded), and every bundle of this corpus runs with `--ext`.
+    # So each `.js`/`.cjs` file the runner downloaded under
+    # `<test dir>/../fixtures` (test/module/NODE_FIXTURES.txt) is compiled
+    # *ahead of time*, here, as the body of Node's CommonJS wrapper
+    # `function (exports, require, module, __filename, __dirname)`, and
+    # registered under its absolute path. `Module._extensions['.js']` runs the
+    # registered body when the resolver lands on that file, so resolution,
+    # the cache, `module.children` and the parent chain are the real ones; a
+    # file the program writes at run time still has no compiled body and keeps
+    # throwing ERR_ZUN_NO_RUNTIME_COMPILER.
+    #
+    # A fixture's `require('<...>/common')` is the harness, which is not a file
+    # the resolver can find: it is spelled `__zunFixtureCommon`, an alias of
+    # the inlined harness object (a bare `common` would read the fixture's own
+    # `const common` in its temporal dead zone).
+    fixture_root="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
+    if [ -d "$fixture_root" ]; then
+      echo "const __zunFixtureCommon: any = common;"
+      find "$fixture_root" -type f \( -name '*.js' -o -name '*.cjs' \) | sort | while read -r fixture; do
+        native="$fixture"
+        if command -v cygpath >/dev/null 2>&1; then native="$(cygpath -w "$fixture")"; fi
+        echo "__modRegisterCompiled($(json_string "$native"), function (exports: any, __zunFixtureRequire: any, module: any, __filename: any, __dirname: any): any {"
+        perl -pe 's/^\x{FEFF}//; s/^\s*["\x27]use strict["\x27];?//; s/\brequire\(\s*["\x27](?:\.\.\/)+common["\x27]\s*\)/__zunFixtureCommon/g; s/(?<![\w\$.-])require(?=[.(\[])/__zunFixtureRequire/g' "$fixture"
+        echo
+        echo "});"
+      done
+    fi
   fi
   # The `console` receiver rule above is textual, so it also fires inside a
   # quoted string (`'Assertion failed: console.assert ...'` in
@@ -2050,11 +2079,14 @@ $obj
   # Likewise a `require('...')` inside a double-quoted literal is the source of
   # a `-e`/`-pe` child (test-timers-immediate-promisified.js), which bundles it
   # itself: it is masked before the rewrite and put back after it.
+  # The ZUN_NODE_REQUIRE rename is undone the same way where it is not a call
+  # (`'Please use require.main ...'`, DEP0144's text); a quoted `require(` stays
+  # renamed so the unresolved-require check below does not fire on data.
   BODY_OUT="$OUT.body"
   perl -pe "$CALL_STREAM_CLASSES" "$SRC" \
     | perl -pe 's/("(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#\brequire\(#__zunStrRequire(#g; $t/ge' \
     | sed -f "$REWRITE" \
-    | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t/ge' \
+    | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t =~ s#__zunRequire(?!\()#require#g; $t/ge' \
     | awk -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$HOIST_FORWARD_CONSTS" \
     | perl -e "$RENAME_BLOCK_LOCALS" > "$BODY_OUT"

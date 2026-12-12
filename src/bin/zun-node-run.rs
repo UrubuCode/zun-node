@@ -656,6 +656,21 @@ fn main() -> ExitCode {
     if flags.iter().any(|flag| flag.starts_with("--test-reporter-destination")) {
         std::env::set_var("ZUN_NODE_TEST_FS", "1");
     }
+    // A main module that does not exist is Node's MODULE_NOT_FOUND, printed
+    // the way Node prints an uncaught loader error, with exit code 1
+    // (`test-module-main-fail.js`, `test-module-main-preserve-symlinks-fail.js`).
+    let missing = !script.is_file() && !PathBuf::from(format!("{}.js", script.display())).is_file();
+    if missing {
+        let shown = std::path::absolute(&script).unwrap_or_else(|_| script.clone());
+        eprintln!(
+            "node:internal/modules/cjs/loader:1386\n  throw err;\n  ^\n\n\
+             Error: Cannot find module '{}'\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1383:15) {{\n  \
+             code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}}\n",
+            shown.display()
+        );
+        return ExitCode::from(1);
+    }
+
     let bundled = match bundle(&bundler, &script) {
         Ok(path) => path,
         Err(message) => return fail(&message),

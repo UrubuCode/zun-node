@@ -169,6 +169,9 @@ function __modNormalizeRequirableId(id: any): any {
   if (text.slice(0, 5) === "node:") {
     const bare: string = text.slice(5);
     if (__modCanBeRequiredByUsers(bare)) return bare;
+    // `sqlite` is experimental, but `--experimental-sqlite` defaults to on in
+    // Node 25, so `node:sqlite` is requirable (`quic`'s flag defaults off).
+    if (bare === "sqlite") return bare;
     return undefined;
   }
   if (__modCanBeRequiredWithoutScheme(text)) return text;
@@ -814,6 +817,21 @@ let __modMainModuleRecord: any = undefined;
 // The three loaders Node installs. `.json` is complete; the other two say what
 // this platform cannot do rather than faking it (see the header).
 
+// Bodies compiled ahead of time, by absolute filename. The engine cannot
+// compile source at run time under `--ext` (zun#107), so the bundler compiles
+// each fixture file it can see as the body of Node's CommonJS wrapper and
+// registers it here (see "Precompiled fixtures" in tools/bundle_node_test.sh).
+// The key is lower-cased on Windows, whose file system is case-insensitive.
+const __modCompiled: any = { __proto__: null };
+
+function __modCompiledKey(filename: string): string {
+  return process.platform === "win32" ? filename.toLowerCase() : filename;
+}
+
+function __modRegisterCompiled(filename?: any, body?: any): void {
+  __modCompiled[__modCompiledKey(String(filename))] = body;
+}
+
 // `.js` also serves `.cjs`, `.mjs` and every unregistered extension, because
 // `findLongestRegisteredExtension` falls back to it.
 function __modLoadJavaScript(module?: any, filename?: any): void {
@@ -827,6 +845,12 @@ function __modLoadJavaScript(module?: any, filename?: any): void {
   if (name.slice(Number(name.length) - 3) === ".js") {
     const pkg: any = __modNearestPackage(name);
     if (pkg !== undefined && pkg.type === "module") throw new ERR_REQUIRE_ESM(name);
+  }
+  const body: any = __modCompiled[__modCompiledKey(name)];
+  if (body !== undefined) {
+    const madeRequire: any = __modMakeRequire(module);
+    body(module.exports, madeRequire, module, name, path.dirname(name));
+    return;
   }
   // The file exists and is readable — `_findPath` just stat'ed it — but
   // turning its source into code is the compiler's job, and the compiler ran
@@ -910,7 +934,9 @@ function __modExportsForCircularRequire(record: any): any {
 
 // `loadBuiltinWithHooks`, over the registry the bundler fills.
 function __modLoadBuiltin(id: string): any {
-  const exported: any = __modBuiltinExports[id];
+  let exported: any = __modBuiltinExports[id];
+  // `sys` is Node's deprecated alias of `util` (`lib/sys.js` re-exports it).
+  if (exported === undefined && id === "sys") exported = __modBuiltinExports["util"];
   if (exported === undefined) throw new ERR_ZUN_UNIMPLEMENTED_BUILTIN(id);
   return exported;
 }
@@ -1033,7 +1059,10 @@ function createRequire(filename?: any): any {
   let filepath: any;
   if (__modIsURLLike(filename) || (typeof filename === "string" && !path.isAbsolute(filename))) {
     try {
-      filepath = __node_url.fileURLToPath(filename);
+      // A URL-like object is read through its `href`: the harness's
+      // `fixtures.fileURL` answers a plain `{ href, pathname, protocol }`,
+      // which `fileURLToPath` refuses as "not a URL".
+      filepath = __node_url.fileURLToPath(__modIsURLLike(filename) ? String(filename.href) : filename);
     } catch (error) {
       throw new ERR_INVALID_ARG_VALUE("filename", filename, __MOD_CREATE_REQUIRE_ERROR);
     }
@@ -2433,6 +2462,56 @@ function __modInitMain(): void {
   __zunRequire.main = record;
   process.mainModule = record;
   module = record;
+  if (__modPendingDeprecation()) __modDefineDeprecatedParent(record);
+}
+
+// `--pending-deprecation`, read where `src/process/process.ts` reads it: the
+// `NODE_OPTIONS` words and the engine's own option vector.
+function __modPendingDeprecation(): boolean {
+  const words: any[] = [];
+  const raw: any = process.env.NODE_OPTIONS;
+  if (typeof raw === "string") {
+    for (const word of raw.split(" ")) words.push(word);
+  }
+  const execArgv: any = process.execArgv;
+  if (Array.isArray(execArgv)) {
+    for (const word of execArgv) words.push(word);
+  }
+  for (const word of words) {
+    if (String(word) === "--pending-deprecation") return true;
+  }
+  return false;
+}
+
+// Under `--pending-deprecation` Node's `module.parent` is an accessor that
+// emits DEP0144 on a read or a write; the main module's parent is `null`.
+// The record is a plain object, so `Object.defineProperty` works on it.
+let __modParentWarned: boolean = false;
+function __modWarnParent(): void {
+  if (__modParentWarned) return;
+  __modParentWarned = true;
+  process.emitWarning(
+    "module.parent is deprecated due to accuracy issues. Please use " +
+      "require.main to find program entry point instead.",
+    "DeprecationWarning",
+    "DEP0144",
+  );
+}
+
+function __modDefineDeprecatedParent(record: any): void {
+  let parentValue: any = record.__modFirstParent === undefined ? null : record.__modFirstParent;
+  Object.defineProperty(record, "parent", {
+    get: function (): any {
+      __modWarnParent();
+      return parentValue;
+    },
+    set: function (value: any): void {
+      __modWarnParent();
+      parentValue = value;
+    },
+    enumerable: false,
+    configurable: true,
+  });
 }
 
 // ---------------------------------------------------------------------------

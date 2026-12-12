@@ -644,6 +644,11 @@ const common: any = {
           wanted.push({ name: name, message: entry });
         }
       }
+    } else if (typeof expected === "object" && expected !== null && !(expected instanceof RegExp)) {
+      // `expectWarning(name, { DEP0128: /message/ })`: a code -> message map.
+      for (const key of Object.keys(expected)) {
+        wanted.push({ name: name, message: expected[key], code: key });
+      }
     } else {
       wanted.push({ name: name, message: expected, code: code });
     }
@@ -818,9 +823,14 @@ function __checkWarning(warning: any): void {
   for (const expectation of __harnessState.warningExpectations) {
     if (expectation.seen === true) continue;
     if (String(expectation.name) !== String(warningName)) continue;
-    if (
-      expectation.message !== undefined &&
-      String(expectation.message) !== String(warningMessage)
+    // Node's expectWarning also takes a RegExp for the message
+    // (`test-module-loading-deprecated.js`'s DEP0128).
+    const wantedMessage: any = expectation.message;
+    if (wantedMessage instanceof RegExp) {
+      if (!wantedMessage.test(String(warningMessage))) continue;
+    } else if (
+      wantedMessage !== undefined &&
+      String(wantedMessage) !== String(warningMessage)
     ) {
       continue;
     }
