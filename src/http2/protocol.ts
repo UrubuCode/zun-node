@@ -87,6 +87,8 @@ function __h2NewHandle(server: boolean, hooks: any, options: any): any {
     unacked: 0,
     nextId: server ? 2 : 1,
     lastPeerId: 0,
+    // Streams over our limit are refused as soon as it is sent, acknowledged or not.
+    pendingMaxStreams: 4294967295,
     streams: new Map(),
     // The header block being continued: { id, flags, text, promised }.
     block: null,
@@ -134,6 +136,7 @@ function __h2NewStream(h: any, id: number): any {
 function __h2SendSettings(h: any, settings: any, done: any): boolean {
   if (Number(h.settingsQueue.length) >= Number(h.maxSettings)) return false;
   h.settingsQueue.push({ settings: settings, done: done, at: Date.now() });
+  if (settings.maxConcurrentStreams !== undefined) h.pendingMaxStreams = Number(settings.maxConcurrentStreams);
   __h2Frame(h, 4, 0, 0, __h2PackSettings(settings));
   return true;
 }
@@ -699,7 +702,7 @@ function __h2OnBlock(h: any): void {
       return;
     }
     h.lastPeerId = id;
-    if (Number(h.streams.size) >= Number(h.local.maxConcurrentStreams)) {
+    if (Number(h.streams.size) >= Number(h.pendingMaxStreams)) {
       __h2Frame(h, 3, 0, id, __h2U32(7));
       h.hooks.rejected();
       return;

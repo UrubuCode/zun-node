@@ -105,3 +105,24 @@ fn describes_a_certificate_with_a_nul_in_its_alt_names() {
         r#"DNS:"good.example.org\u0000.evil.example.com", DNS:just-another.example.com, IP Address:8.8.8.8, IP Address:8.8.4.4, DNS:last.example.com"#
     );
 }
+
+/// One feed may carry far more than rustls' 16 KiB plaintext buffer: every byte
+/// has to come out of the poll record, none may be dropped on the way.
+#[test]
+fn a_large_feed_is_delivered_whole() {
+    let mut server = new_session(true, &server_opts()).unwrap();
+    let client_opts = record(&[("ca", base64::encode(CA)), ("servername", "agent1".to_owned())]);
+    let mut client = new_session(false, &client_opts).unwrap();
+    pump(&mut client, &mut server);
+    let sent: Vec<u8> = (0..1024 * 1024).map(|i| (i % 251) as u8).collect();
+    let Some(Connection::Client(conn)) = client.conn.as_mut() else { panic!("a client session") };
+    conn.set_buffer_limit(None);
+    conn.writer().write_all(&sent).unwrap();
+    let mut wire = Vec::new();
+    while conn.wants_write() {
+        conn.write_tls(&mut wire).unwrap();
+    }
+    let answer = feed_bytes(&mut server, &wire);
+    let plain = answer.split(US).nth(2).unwrap();
+    assert!(base64::decode(plain) == sent);
+}

@@ -2171,6 +2171,21 @@ for my $i (0 .. $#lines) {
   if (!defined $cur && $l =~ /^(?:let|var)\s+([^=;]+)/) { my $list = $1; $list =~ s/:.*//; $mutable{$_} = 1 for $list =~ /[A-Za-z_\$][\w\$]*/g; }
   if (!defined $cur && $l =~ /^(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)/) { $mutable{$1} = 1; }
 }
+# Names bound by a top-level object pattern, on one line or several.
+{
+  my $text = join "\n", @lines;
+  while ($text =~ /^(?:const|let|var)\s*\{([^{}]*)\}\s*=/mg) {
+    for my $entry (split /,/, $1) {
+      $entry =~ s/=.*//s;
+      $top{$1} = 1 if $entry =~ /([A-Za-z_\$][\w\$]*)\s*$/;
+    }
+  }
+  # Every name of a line that declares several.
+  while ($text =~ /^((?:const|let|var)\s+[^\n]*;[^\n]*)$/mg) {
+    my $line = $1;
+    $top{$1} = 1 while $line =~ /(?:^|;\s*)(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]/g;
+  }
+}
 # Give every name of @$names a suffix in lines $from..$to. Quoted text, regular
 # expressions, template text (not its `${...}` holes), member reads and object
 # keys are left alone. A shorthand property (`{ signal }`, also one per line)

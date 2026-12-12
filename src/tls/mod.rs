@@ -87,6 +87,8 @@ struct Session {
     /// Ciphertext that arrived while `accepted` was waiting.
     pending: Vec<u8>,
     verdict: Verdict,
+    /// Plaintext taken out of `conn` and not handed to the TS layer yet.
+    plain: Vec<u8>,
     eof: bool,
     /// A fatal error already reported; later calls answer it again.
     failed: Option<(String, String)>,
@@ -607,6 +609,7 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
                 accepted: None,
                 pending: Vec::new(),
                 verdict,
+                plain: Vec::new(),
                 eof: false,
                 failed: None,
             });
@@ -656,6 +659,7 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
         accepted: None,
         pending: Vec::new(),
         verdict,
+        plain: Vec::new(),
         eof: false,
         failed: None,
     })
@@ -756,6 +760,28 @@ fn error_pair(error: &rustls::Error) -> (String, String) {
     }
 }
 
+/// Move every decrypted byte out of `conn`. rustls stops reading ciphertext
+/// while its 16 KiB plaintext buffer is full, so a feed larger than that has to
+/// come through here between packets or the rest of it is lost.
+fn read_plain(conn: &mut Connection, plain: &mut Vec<u8>, eof: &mut bool) {
+    let mut buf = [0u8; 16384];
+    loop {
+        match conn.reader().read(&mut buf) {
+            Ok(0) => {
+                *eof = true;
+                return;
+            }
+            Ok(n) => plain.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return,
+            Err(_) => {
+                // Unexpected EOF without close_notify: treated as end.
+                *eof = true;
+                return;
+            }
+        }
+    }
+}
+
 /// The poll record: `+ done US out US plain US eof`.
 fn poll(session: &mut Session) -> String {
     if let Some((c, m)) = &session.failed {
@@ -770,23 +796,8 @@ fn poll(session: &mut Session) -> String {
         }
         return format!("+0{US}{US}{US}0");
     };
-    let mut plain = Vec::new();
-    let mut buf = [0u8; 16384];
-    loop {
-        match conn.reader().read(&mut buf) {
-            Ok(0) => {
-                session.eof = true;
-                break;
-            }
-            Ok(n) => plain.extend_from_slice(&buf[..n]),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-            Err(_) => {
-                // Unexpected EOF without close_notify: treated as end.
-                session.eof = true;
-                break;
-            }
-        }
-    }
+    read_plain(conn, &mut session.plain, &mut session.eof);
+    let plain = std::mem::take(&mut session.plain);
     let mut out = Vec::new();
     while conn.wants_write() {
         if conn.write_tls(&mut out).is_err() {
@@ -930,6 +941,7 @@ fn feed_bytes(session: &mut Session, bytes: &[u8]) -> String {
         if let Err(error) = conn.process_new_packets() {
             return fail_after(session, &error);
         }
+        read_plain(conn, &mut session.plain, &mut session.eof);
     }
     poll(session)
 }
@@ -978,6 +990,12 @@ unsafe extern "C" fn write(args: *const ZunValue, n: usize, out: *mut ZunValue) 
             return fail("ERR_TLS_INVALID_STATE", "TLS session is closed");
         };
         if let Some(conn) = session.conn.as_mut() {
+            // rustls buffers 64 KiB by default and takes no more than that of a
+            // larger write; the socket's own queue is the backpressure here.
+            match conn {
+                Connection::Client(c) => c.set_buffer_limit(None),
+                Connection::Server(c) => c.set_buffer_limit(None),
+            }
             let _ = conn.writer().write_all(&bytes);
         }
         poll(session)

@@ -277,11 +277,14 @@ function __h2BuildHeaders(headers: any, pseudo: string): any[] {
 function __h2ToObject(fields: any[]): any {
   const out: any = Object.create(null);
   const sensitive: any[] = [];
+  // Not read back from `out`: "constructor" is a legal header name.
+  const names: any = new Set();
   for (let i = 0; i < Number(fields.length); i += 3) {
     const name: string = String(fields[i]);
     const value: any = name === ":status" ? Number(fields[i + 1]) : fields[i + 1];
     if (fields[i + 2] === true) sensitive.push(name);
-    const existing: any = out[name];
+    const existing: any = names.has(name) ? out[name] : undefined;
+    names.add(name);
     if (existing === undefined) out[name] = name === "set-cookie" ? [value] : value;
     else if (__h2SingleValue.has(name)) continue;
     else if (name === "cookie") out[name] = String(existing) + "; " + String(value);

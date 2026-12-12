@@ -875,8 +875,7 @@ function __h2Connect(target: any, opts?: any, cb?: any): any {
   }
   const session: any = new ClientHttp2Session(options, socket);
   const name: string = options.servername ? String(options.servername) : __netIsIP(host) === 6 ? "[" + host + "]" : host;
-  const standard: boolean = Number(port) === (protocol === "https:" ? 443 : 80);
-  session._h2.authority = standard ? name : name + ":" + String(port);
+  session._h2.authority = name + ":" + String(port);
   session._h2.protocol = protocol;
   if (__h2IsFn(listener)) session.once("connect", listener);
   return session;
