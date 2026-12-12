@@ -31,6 +31,23 @@ pub(crate) fn self_issued(der: &[u8]) -> bool {
     }
 }
 
+/// The encoded subject and issuer names.
+pub(crate) fn names(der: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let cert = Certificate::from_der(der).ok()?;
+    let tbs = &cert.tbs_certificate;
+    Some((tbs.subject.to_der().ok()?, tbs.issuer.to_der().ok()?))
+}
+
+/// The certificate among `pool` that issued `der`, by name; `None` for a
+/// self-issued one.
+pub(crate) fn issuer_among<'a>(der: &[u8], pool: impl Iterator<Item = &'a [u8]>) -> Option<&'a [u8]> {
+    let (subject, issuer) = names(der)?;
+    if subject == issuer {
+        return None;
+    }
+    pool.into_iter().find(|candidate| names(candidate).is_some_and(|(name, _)| name == issuer))
+}
+
 fn short_name(oid: &str) -> String {
     match oid {
         "2.5.4.3" => "CN",

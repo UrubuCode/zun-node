@@ -227,19 +227,53 @@ function __tlsAlpnList(value: any): string[] {
 
 // ---------------------------------------------------------------------------
 // The default CA store (`tls.getCACertificates('default')` /
-// `tls.setDefaultCACertificates`). With no bundled or system roots the
-// built-in default is empty; a store set by the program replaces it, is
+// `tls.setDefaultCACertificates`): Mozilla's authorities plus the file
+// `NODE_EXTRA_CA_CERTS` names, until the program replaces the list. It is
 // returned as the same (cached) array until the next set, and is the trust
 // list of every context created without its own `ca`.
 // ---------------------------------------------------------------------------
 
-const __tlsCaStore: any = { certs: null, cached: null };
+const __tlsCaStore: any = { certs: null, cached: null, bundled: null, extra: null, system: [] };
+
+// `tls.rootCertificates`: one frozen array.
+function __tlsBundledCertificates(): any {
+  if (__tlsCaStore.bundled === null) {
+    const list: string[] = String(__tlsNative.tlsRootCertificates()).slice(1).split(__TLS_GS);
+    __tlsCaStore.bundled = Object.freeze(list);
+  }
+  return __tlsCaStore.bundled;
+}
+
+// The certificates of `NODE_EXTRA_CA_CERTS`, read once. A file that cannot be
+// used is reported on stderr and ignored.
+function __tlsExtraCertificates(): any {
+  if (__tlsCaStore.extra === null) {
+    __tlsCaStore.extra = [];
+    const path: any = process.env["NODE_EXTRA_CA_CERTS"];
+    if (typeof path === "string" && path !== "") {
+      const result: string = String(__tlsNative.tlsExtraCertificates(path));
+      if (result.charAt(0) === "+") {
+        __tlsCaStore.extra = result.slice(1).split(__TLS_GS);
+      } else {
+        process.stderr.write(
+          "Warning: Ignoring extra certs from `" + path + "`, load failed: " + String(__tlsNative.tlsErrorMessage()) + "\n",
+        );
+      }
+    }
+  }
+  return __tlsCaStore.extra;
+}
 
 function __tlsDefaultCACertificates(): any {
   if (__tlsCaStore.cached === null) {
     const list: string[] = [];
-    if (__tlsCaStore.certs !== null) for (const pem of __tlsCaStore.certs) list.push(pem);
-    __tlsCaStore.cached = list;
+    if (__tlsCaStore.certs !== null) {
+      for (const pem of __tlsCaStore.certs) list.push(pem);
+    } else {
+      for (const pem of __tlsBundledCertificates()) list.push(pem);
+      for (const pem of __tlsExtraCertificates()) list.push(pem);
+    }
+    __tlsCaStore.cached = Object.freeze(list);
   }
   return __tlsCaStore.cached;
 }
@@ -265,6 +299,19 @@ function __tlsSetDefaultCACertificates(certs: any): void {
     seen.push(key);
     out.push(key + "\n");
   }
+  // All of them are read before any takes effect.
+  let readable: number = 0;
+  for (const pem of out) {
+    if (pem.indexOf("-----BEGIN") === -1) continue;
+    const ders: string = String(__tlsNative.tlsPemToDer(__tlsB64(pem)));
+    if (ders.charAt(0) !== "+" || String(__tlsNative.tlsParseCert(ders.slice(1).split(__TLS_GS)[0])).charAt(0) !== "+") {
+      throw new __TlsOpenSSLError("ERR_OSSL_PEM_ASN1_LIB", "error:0488000D:PEM routines::ASN1 lib");
+    }
+    readable = readable + 1;
+  }
+  if (readable === 0 && count > 0) {
+    throw new NodeError("ERR_CRYPTO_OPERATION_FAILED", "No valid certificates found in the provided array");
+  }
   __tlsCaStore.certs = out;
   __tlsCaStore.cached = null;
 }
@@ -287,6 +334,7 @@ class SecureContext {
       minVersion: minVersion === undefined ? undefined : minVersion,
       maxVersion: maxVersion === undefined ? undefined : maxVersion,
       honorCipherOrder: false,
+      partialChain: false,
       // Of the `key` at the same position.
       keyPass: [],
       // Certificates a `pfx` carried besides its own: trusted on top of `ca`
@@ -374,6 +422,7 @@ function __tlsCreateSecureContext(options?: any): any {
   state.passphrase = pass.value;
   state.ciphers = opts.ciphers;
   state.honorCipherOrder = opts.honorCipherOrder === true;
+  state.partialChain = opts.allowPartialTrustChain === true;
   if (opts.pfx !== undefined && opts.pfx !== null) __tlsLoadPfx(state, opts.pfx, opts.passphrase);
   if (opts.secureProtocol !== undefined && opts.secureProtocol !== null) {
     const proto: string = String(opts.secureProtocol);
@@ -500,9 +549,15 @@ function __tlsContextRecord(ctx: any, extra: any[]): string {
   for (const ca of state.ca) pairs.push(["ca", ca]);
   for (const ca of state.extraCa) pairs.push(["ca", ca]);
   // A context without its own `ca` trusts the default store.
-  if (Number(state.ca.length) === 0 && __tlsCaStore.certs !== null) {
-    for (const pem of __tlsCaStore.certs) pairs.push(["ca", __tlsB64(pem)]);
+  if (Number(state.ca.length) === 0) {
+    if (__tlsCaStore.certs !== null) {
+      for (const pem of __tlsCaStore.certs) pairs.push(["ca", __tlsB64(pem)]);
+    } else {
+      pairs.push(["bundledRoots", "1"]);
+      for (const pem of __tlsExtraCertificates()) pairs.push(["ca", __tlsB64(pem)]);
+    }
   }
+  if (state.partialChain === true) pairs.push(["partialChain", "1"]);
   if (state.passphrase !== undefined) pairs.push(["passphrase", state.passphrase]);
   pairs.push(["ciphers", state.ciphers !== undefined && state.ciphers !== null ? state.ciphers : __node_tls.DEFAULT_CIPHERS]);
   const minV: any = state.minVersion !== undefined && state.minVersion !== null ? state.minVersion : __tlsDefaults.minVersion;
@@ -1591,7 +1646,9 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
     } else if (typeof b === "function") {
       callback = b;
     }
-    if (port !== undefined) options.port = port;
+    // `tls.connect(path)`: a string that is not a number.
+    if (typeof port === "string" && Number.isNaN(Number(port))) options.path = port;
+    else if (port !== undefined) options.port = port;
   }
   __tlsWarnAllowUnauthorized();
   if (options.rejectUnauthorized === undefined) options.rejectUnauthorized = __tlsRejectDefault();
@@ -1842,7 +1899,9 @@ const __node_tls: any = {
   CLIENT_RENEG_WINDOW: 600,
   DEFAULT_ECDH_CURVE: "auto",
   DEFAULT_CIPHERS: __TLS_DEFAULT_CIPHERS,
-  rootCertificates: [],
+  get rootCertificates(): any {
+    return __tlsBundledCertificates();
+  },
   SecureContext: SecureContext,
   TLSSocket: TLSSocket,
   // A factory, as http's `Server` is: Node lets `tls.Server(...)` be called
@@ -1871,8 +1930,10 @@ const __node_tls: any = {
       throw new ERR_INVALID_ARG_VALUE("type", type, "must be one of 'default', 'system', 'bundled', 'extra'");
     }
     if (type === undefined || type === "default") return __tlsDefaultCACertificates();
-    // No bundled or system roots ship with this engine (test/tls/README.md).
-    return [];
+    if (type === "bundled") return __tlsBundledCertificates();
+    if (type === "extra") return __tlsExtraCertificates();
+    // The system's own store is not read.
+    return __tlsCaStore.system;
   },
   setDefaultCACertificates(certs: any): void {
     __tlsSetDefaultCACertificates(certs);

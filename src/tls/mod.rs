@@ -295,8 +295,11 @@ fn versions_for(options: &Options) -> Result<Vec<&'static rustls::SupportedProto
 }
 
 fn roots_from(options: &Options) -> (RootCertStore, Vec<Vec<u8>>) {
-    let mut roots = RootCertStore::empty();
-    let mut raw = Vec::new();
+    let (mut roots, mut raw) = if options.flag("bundledRoots") {
+        bundled_roots().clone()
+    } else {
+        (RootCertStore::empty(), Vec::new())
+    };
     for ca in options.all("ca") {
         if let Ok(certs) = parse_certs(&base64::decode(ca)) {
             for cert in certs {
@@ -308,6 +311,17 @@ fn roots_from(options: &Options) -> (RootCertStore, Vec<Vec<u8>>) {
         }
     }
     (roots, raw)
+}
+
+/// Mozilla's authorities, parsed once.
+fn bundled_roots() -> &'static (RootCertStore, Vec<Vec<u8>>) {
+    static ROOTS: std::sync::OnceLock<(RootCertStore, Vec<Vec<u8>>)> = std::sync::OnceLock::new();
+    ROOTS.get_or_init(|| {
+        let certs = webpki_root_certs::TLS_SERVER_ROOT_CERTS;
+        let mut roots = RootCertStore::empty();
+        roots.add_parsable_certificates(certs.iter().cloned());
+        (roots, certs.iter().map(|cert| cert.as_ref().to_vec()).collect())
+    })
 }
 
 fn alpn_from(options: &Options) -> Vec<Vec<u8>> {
@@ -327,8 +341,9 @@ fn certified_key(
     cert: &str,
     key: &str,
     passphrase: Option<&str>,
+    authorities: &[Vec<u8>],
 ) -> Result<CertifiedKey, String> {
-    let chain = parse_certs(&base64::decode(cert)).map_err(|m| fail("ERR_OSSL_PEM_NO_START_LINE", &m))?;
+    let mut chain = parse_certs(&base64::decode(cert)).map_err(|m| fail("ERR_OSSL_PEM_NO_START_LINE", &m))?;
     let key = parse_key(&base64::decode(key), passphrase).map_err(|(c, m)| fail(&c, &m))?;
     if chain.is_empty() {
         return Err(fail("ERR_OSSL_PEM_NO_START_LINE", "error:0480006C:PEM routines::no start line"));
@@ -344,6 +359,15 @@ fn certified_key(
             "error:05800074:x509 certificate routines::key values mismatch",
         ));
     }
+    // OpenSSL completes a lone certificate with the authorities of its context.
+    if chain.len() == 1 {
+        while chain.len() < 10 {
+            let last = chain[chain.len() - 1].as_ref();
+            let Some(issuer) = x509::issuer_among(last, authorities.iter().map(Vec::as_slice)) else { break };
+            let issuer = CertificateDer::from(issuer.to_vec());
+            chain.push(issuer);
+        }
+    }
     let ck = CertifiedKey::new(chain, signing);
     Ok(ck)
 }
@@ -352,7 +376,11 @@ fn certified_key(
 /// keys are listed apart and in any order (`key: [rsa, ec], cert: [ec, rsa]`),
 /// so a certificate takes the key at its own position when that one fits, and
 /// otherwise the first that does.
-fn certified_keys(provider: &CryptoProvider, options: &Options) -> Result<Vec<Arc<CertifiedKey>>, String> {
+fn certified_keys(
+    provider: &CryptoProvider,
+    options: &Options,
+    authorities: &[Vec<u8>],
+) -> Result<Vec<Arc<CertifiedKey>>, String> {
     let certs: Vec<&str> = options.all("cert").collect();
     let keys: Vec<&str> = options.all("key").collect();
     let mut passphrases: Vec<Option<&str>> = options.all("keyPassphrase").map(Some).collect();
@@ -367,7 +395,7 @@ fn certified_keys(provider: &CryptoProvider, options: &Options) -> Result<Vec<Ar
             .chain((0..keys.len()).filter(|&i| i != own))
             .find(|&i| key_fits(cert, keys[i], passphrases[i]))
             .unwrap_or(own);
-        out.push(Arc::new(certified_key(provider, cert, keys[fitting], passphrases[fitting])?));
+        out.push(Arc::new(certified_key(provider, cert, keys[fitting], passphrases[fitting], authorities)?));
     }
     Ok(out)
 }
@@ -448,6 +476,24 @@ fn verdict_for(
     }
 }
 
+/// Whether the chain ends at a self-issued certificate the context trusts.
+/// webpki takes any authority as an anchor; OpenSSL wants the root itself.
+fn reaches_a_root(raw_roots: &[Vec<u8>], end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>]) -> bool {
+    let mut current = end_entity.as_ref();
+    for _ in 0..16 {
+        if x509::self_issued(current) {
+            return raw_roots.iter().any(|root| root.as_slice() == current);
+        }
+        let trusted = raw_roots.iter().map(Vec::as_slice);
+        let sent = intermediates.iter().map(|cert| cert.as_ref());
+        match x509::issuer_among(current, trusted.chain(sent)) {
+            Some(issuer) => current = issuer,
+            None => return false,
+        }
+    }
+    false
+}
+
 /// A handshake signature check that also accepts a certificate webpki will
 /// not parse (an X.509 v1 certificate, which OpenSSL still accepts and Node's
 /// fixtures include): on failure the key is read from the certificate here and
@@ -514,6 +560,8 @@ struct Verifier {
     provider: Arc<CryptoProvider>,
     roots: RootCertStore,
     raw_roots: Vec<Vec<u8>>,
+    /// `allowPartialTrustChain`: an intermediate in `ca` is trusted by itself.
+    partial_chain: bool,
     verdict: Verdict,
     request: bool,
     hints: Vec<DistinguishedName>,
@@ -521,7 +569,10 @@ struct Verifier {
 
 impl Verifier {
     fn record(&self, end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>]) {
-        let v = verdict_for(&self.provider, &self.roots, &self.raw_roots, end_entity, intermediates);
+        let v = verdict_for(&self.provider, &self.roots, &self.raw_roots, end_entity, intermediates).or_else(|| {
+            let complete = self.partial_chain || reaches_a_root(&self.raw_roots, end_entity, intermediates);
+            (!complete).then(|| ("UNABLE_TO_GET_ISSUER_CERT".to_owned(), "unable to get issuer certificate".to_owned()))
+        });
         *self.verdict.lock().unwrap_or_else(|p| p.into_inner()) = v;
     }
 }
@@ -682,7 +733,8 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
             provider: provider.clone(),
             hints: Vec::new(),
             roots,
-            raw_roots,
+            raw_roots: raw_roots.clone(),
+            partial_chain: options.flag("partialChain"),
             verdict: verdict.clone(),
             request: false,
         });
@@ -694,7 +746,7 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
         let mut config = match (options.get("cert"), options.get("key")) {
             (Some(c), Some(k)) => {
                 let passphrase = options.get("keyPassphrase").or(passphrase);
-                let ck = certified_key(&provider, c, k, passphrase)?;
+                let ck = certified_key(&provider, c, k, passphrase, &raw_roots)?;
                 builder
                     .with_client_auth_cert(ck.cert.clone(), parse_key(&base64::decode(k), passphrase).map_err(|(c, m)| fail(&c, &m))?)
                     .map_err(|e| fail("ERR_OSSL_UNSUPPORTED", &e.to_string()))?
@@ -733,18 +785,20 @@ fn server_config(options: &Options, verdict: Verdict) -> Result<ServerConfig, St
     let passphrase = options.get("passphrase");
     let verifier = Arc::new(Verifier {
         provider: provider.clone(),
-        hints: roots.subjects(),
+        // The bundled authorities would make a list of many kilobytes.
+        hints: if options.flag("bundledRoots") { Vec::new() } else { roots.subjects() },
         roots,
-        raw_roots,
+        raw_roots: raw_roots.clone(),
+        partial_chain: options.flag("partialChain"),
         verdict,
         request: options.flag("requestCert"),
     });
-    let default = certified_keys(&provider, options)?;
+    let default = certified_keys(&provider, options, &raw_roots)?;
     let mut by_name = Vec::new();
     for entry in options.all("sni") {
         let parts: Vec<&str> = entry.split(GS).collect();
         if parts.len() == 3 {
-            let ck = certified_key(&provider, parts[1], parts[2], passphrase)?;
+            let ck = certified_key(&provider, parts[1], parts[2], passphrase, &raw_roots)?;
             by_name.push((parts[0].to_owned(), Arc::new(ck)));
         }
     }
@@ -1188,6 +1242,48 @@ unsafe extern "C" fn pem_to_der(args: *const ZunValue, n: usize, out: *mut ZunVa
     unsafe { ret_str(out, &payload) }
 }
 
+/// One certificate as PEM, 64 columns, with a final newline.
+fn pem_certificate(der: &[u8]) -> String {
+    let body = base64::encode(der);
+    let mut out = String::from("-----BEGIN CERTIFICATE-----\n");
+    for line in body.as_bytes().chunks(64) {
+        out.push_str(std::str::from_utf8(line).unwrap_or_default());
+        out.push('\n');
+    }
+    out.push_str("-----END CERTIFICATE-----\n");
+    out
+}
+
+/// `tlsRootCertificates()` → `+ PEM GS PEM ...`, the bundled authorities.
+unsafe extern "C" fn root_certificates(_: *const ZunValue, _: usize, out: *mut ZunValue) -> i32 {
+    let list: Vec<String> = bundled_roots()
+        .1
+        .iter()
+        .map(|der| pem_certificate(der).trim_end().to_owned())
+        .collect();
+    unsafe { ret_str(out, &format!("+{}", list.join(&GS.to_string()))) }
+}
+
+/// `tlsExtraCertificates(path)` → `+ PEM GS PEM ...`: what `NODE_EXTRA_CA_CERTS`
+/// names.
+unsafe extern "C" fn extra_certificates(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    let path = str_arg!(args, n, 0);
+    let payload = match std::fs::read(path) {
+        Ok(bytes) => match parse_certs(&bytes) {
+            Ok(certs) if !certs.is_empty() => {
+                let list: Vec<String> = certs.iter().map(|der| pem_certificate(der.as_ref())).collect();
+                format!("+{}", list.join(&GS.to_string()))
+            }
+            _ => fail("ERR_OSSL_PEM_NO_START_LINE", "error:0480006C:PEM routines::no start line"),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fail("ENOENT", "error:80000002:system library::No such file or directory")
+        }
+        Err(error) => fail("EIO", &format!("error:80000000:system library::{error}")),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
 /// `tlsParsePfx(pfx, passphrase)` → `+ key(PKCS#8 DER, b64) US cert(DER, b64)
 /// US other GS other ...`.
 unsafe extern "C" fn parse_pfx(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
@@ -1196,10 +1292,20 @@ unsafe extern "C" fn parse_pfx(args: *const ZunValue, n: usize, out: *mut ZunVal
     let payload = match pkcs12::parse(&file, passphrase) {
         Ok(pfx) => {
             let others: Vec<String> = pfx.others.iter().map(|der| base64::encode(der)).collect();
+            // With its intermediates, so that the whole chain is sent.
+            let mut chain = pem_certificate(&pfx.certificate);
+            let mut last = pfx.certificate.clone();
+            while let Some(issuer) = x509::issuer_among(&last, pfx.others.iter().map(Vec::as_slice)) {
+                if chain.len() > 1 << 20 || x509::self_issued(issuer) {
+                    break;
+                }
+                chain.push_str(&pem_certificate(issuer));
+                last = issuer.to_vec();
+            }
             format!(
                 "+{}{US}{}{US}{}",
                 base64::encode(&pfx.key),
-                base64::encode(&pfx.certificate),
+                base64::encode(chain.as_bytes()),
                 others.join(&GS.to_string())
             )
         }
@@ -1213,6 +1319,8 @@ unsafe extern "C" fn parse_pfx(args: *const ZunValue, n: usize, out: *mut ZunVal
 }
 
 pub(crate) const DESCRIPTORS: &[Descriptor] = &[
+    Descriptor { key: b"tlsRootCertificates\0", params: &[], ret: Str, invoke: root_certificates },
+    Descriptor { key: b"tlsExtraCertificates\0", params: &[Str], ret: Str, invoke: extra_certificates },
     Descriptor { key: b"tlsParsePfx\0", params: &[Str, Str], ret: Str, invoke: parse_pfx },
     Descriptor { key: b"tlsSessionNew\0", params: &[Bool, Str], ret: Str, invoke: session_new },
     Descriptor { key: b"tlsCheckOptions\0", params: &[Bool, Str], ret: Str, invoke: check_options },

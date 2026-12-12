@@ -157,6 +157,9 @@ x509-cert = { version = "0.2", default-features = false, features = ["std"] }
 der = { version = "0.7", default-features = false, features = ["std", "oid"] }
 ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
 ml-kem = { version = "0.3.4", default-features = false }
+# Mozilla's certificate authorities, as data: what Node bundles as
+# `tls.rootCertificates` and trusts when a program names no `ca`.
+webpki-root-certs = "1"
 
 
 # ---------------------------------------------------------------------------
