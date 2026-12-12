@@ -1718,8 +1718,8 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # reason the alias renames are, and no file in the corpus writes the word
   # inside a string literal.
   #
-  # `MessagePort`, `MessageEvent`, `BroadcastChannel` and `DOMException` are
-  # not in the prelude, so they keep the names Node gives them.
+  # `MessagePort`, `MessageEvent` and `BroadcastChannel` get the module's class
+  # names in RENAME_BLOCK_LOCALS, which can tell a reference from a string.
   if [ "$WANTS_WORKER_THREADS" = yes ]; then
     printf 's#\\bMessageChannel\\b#__zunMessageChannel#g\n' >> "$LATE"
   fi
@@ -2050,61 +2050,96 @@ if (%alias) {
     $l =~ s{(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(?<![.\w\$])($aalt)\b(?!\s*:(?!:))}{defined $1 ? $1 : $alias{$2}}ge;
   }
 }
+# Names the inlined modules declare at module level. The test shares that scope,
+# so a name it declares as well -- at its own top level, or in a bare block,
+# which the engine flattens into module scope (zun#81) -- would be one binding
+# with the module's: "duplicate class", or the module reading the test's
+# `const` in its temporal dead zone.
+my %taken = map { $_ => 1 } split ' ', ($ENV{TOP_DECLS} // '');
 # Pass 1: top-level blocks (a line that is exactly `{` .. exactly `}`), and the
-# names each declares at its own indentation.
-my (@blocks, %count, $cur);
+# names each declares at its own indentation; and the top-level names.
+my (@blocks, %count, $cur, %top);
 for my $i (0 .. $#lines) {
   my $l = $lines[$i];
   if (!defined $cur && $l =~ /^\{\s*$/) { $cur = { from => $i, names => {} }; next; }
   if (defined $cur && $l =~ /^\}\s*$/) { $cur->{to} = $i; push @blocks, $cur; $count{$_}++ for keys %{$cur->{names}}; undef $cur; next; }
-  if (defined $cur && $l =~ /^  (?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\()/) { $cur->{names}{defined $1 ? $1 : $2} = 1; }
+  if (defined $cur && $l =~ /^  (?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\(|class\s+([A-Za-z_\$][\w\$]*))/) { $cur->{names}{$1 // $2 // $3} = 1; }
+  if (!defined $cur && $l =~ /^(?:(?:const|let|var)\s+([A-Za-z_\$][\w\$]*)\s*[:=;]|(?:async\s+)?function\s*\*?\s*([A-Za-z_\$][\w\$]*)\s*\(|class\s+([A-Za-z_\$][\w\$]*))/) { $top{$1 // $2 // $3} = 1; }
 }
-# Pass 2: inside each block, a name another block declares too gets a
-# block-unique spelling. Quoted text, member reads and object keys are left alone.
-# A shorthand property (`{ signal }`, also one per line) keeps its key and
-# renames its value: `{ signal: signal__zb1 }`. Telling it from a call argument
-# or an array element takes the innermost open bracket, tracked across lines.
-my $n = 0;
-for my $b (@blocks) {
-  $n++;
-  my @names = grep { $count{$_} > 1 } keys %{$b->{names}};
-  next unless @names;
-  my $alt = join '|', map { quotemeta } @names;
+# Give every name of @$names a suffix in lines $from..$to. Quoted text, regular
+# expressions, template text (not its `${...}` holes), member reads and object
+# keys are left alone. A shorthand property (`{ signal }`, also one per line)
+# keeps its key and renames its value: `{ signal: signal__zb1 }`. Telling it
+# from a call argument or an array element takes the innermost open bracket,
+# tracked across lines.
+sub rename_names {
+  my ($from, $to, $names, $suffix, $prefix) = @_;
+  $prefix //= '';
+  my $alt = join '|', map { quotemeta } @$names;
   my (@open, $before);
   $before = '';
-  for my $i ($b->{from} + 1 .. $b->{to} - 1) {
-    $lines[$i] =~ s{\b((?:const|let|var|function)\s+\*?\s*|function\s*\*\s*)($alt)\b}{$1$2__zb$n}g;
+  for my $i ($from .. $to) {
     # A method shorthand (`write(chunk, enc, cb) {` inside
     # `const write = new Writable({ ... })`) is a property name, not a
     # reference: its leading name is shielded from the rename below.
     my $shield = '';
     if ($lines[$i] =~ s{^(\s*(?:(?:async|get|set|static)\s+)*\*?\s*)($alt)(\s*\([^;()]*\)\s*\{\s*)$}{$1\x00$3}) { $shield = $2; }
-    # (Template literals are not skipped: their `${...}` holes are code.)
+    # `class Agent extends Agent`: the base is the module's class.
+    my $base = '';
+    if ($lines[$i] =~ s{^(\s*class\s+($alt)\s+extends\s+)\2\b}{$1\x01}) { $base = $2; }
     my ($line, $out) = ($lines[$i], '');
-    while ($line =~ m{\G(?:(\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")|(//.*)|(?<![.\w\$])($alt)\b(?!\s*:(?!:))|(.))}gcs) {
-      my ($quoted, $comment, $name, $char) = ($1, $2, $3, $4);
-      if (defined $name) {
+    while ((pos($line) // 0) < length $line) {
+      if (@open && $open[-1] eq '`') {
+        if ($line =~ /\G(?:[^`\\\$]|\\.|\$(?!\{))+/gcs) { $out .= $&; next; }
+        if ($line =~ /\G`/gc) { $out .= '`'; pop @open; $before = '`'; next; }
+        if ($line =~ /\G\$\{/gc) { $out .= '${'; push @open, '${'; $before = '${'; next; }
+        $line =~ /\G./gcs; $out .= $&; next;
+      }
+      if ($line =~ /\G\s+/gc) { $out .= $&; next; }
+      if ($line =~ m{\G//.*}gc) { $out .= $&; next; }
+      if ($line =~ /\G(?:\x27(?:[^\x27\\]|\\.)*\x27|"(?:[^"\\]|\\.)*")/gc) { $out .= $&; $before = 'x'; next; }
+      if ($before =~ /^(?:[(,=:\[!&|?{};+]|return|)$/ && $line =~ m{\G/(?![*/])(?:[^/\\\[]|\\.|\[(?:[^\]\\]|\\.)*\])+/[a-z]*}gc) { $out .= $&; $before = 'x'; next; }
+      if ($line =~ /\G[A-Za-z_\$][\w\$]*/gc) {
+        my $word = $&;
         my $rest = substr($line, pos($line));
-        # Between `{` or `,` and `,` or `}`; the closing brace may be on the
-        # next line.
-        my $short = @open && $open[-1] eq '{' && $before =~ /^[{,]$/
-          && ($rest =~ /^\s*[,}]/ || $rest =~ /^\s*$/ && $lines[$i + 1] =~ /^\s*\}/);
-        $out .= $short ? "$name: ${name}__zb$n" : "${name}__zb$n";
-        $before = 'x';
+        if ($word =~ /^(?:$alt)$/ && !($before eq '.' && $out !~ /\.\.\.\s*$/) && $rest !~ /^\s*:(?!:)/) {
+          # Between `{` or `,` and `,` or `}`; the closing brace may be on the
+          # next line.
+          my $short = @open && $open[-1] eq '{' && $before =~ /^[{,]$/
+            && ($rest =~ /^\s*[,}]/ || $rest =~ /^\s*$/ && ($lines[$i + 1] // '') =~ /^\s*\}/);
+          $out .= $short ? "$word: $prefix$word$suffix" : "$prefix$word$suffix";
+        } elsif ($word =~ /^(?:$alt)$/ && $before eq '?' && $rest =~ /^\s*:(?!:)/) {
+          # `cond ? name : other`.
+          $out .= "$prefix$word$suffix";
+        } else { $out .= $word; }
+        $before = $word eq 'return' ? 'return' : 'x';
         next;
       }
-      my $text = defined $quoted ? $quoted : defined $comment ? $comment : $char;
-      $out .= $text;
-      next if defined $comment || $text =~ /^\s$/;
-      $before = $text;
-      if (!defined $quoted) {
-        if ($text =~ /[\[({]/) { push @open, $text; }
-        elsif ($text =~ /[\])}]/) { pop @open; }
-      }
+      $line =~ /\G./gcs; my $c = $&; $out .= $c; $before = $c;
+      if ($c =~ /[\[({`]/) { push @open, $c; }
+      elsif ($c =~ /[\])}]/) { pop @open; }
     }
+    $out =~ s{\x00}{$shield} if $shield ne '';
+    $out =~ s{\x01}{$base} if $base ne '';
     $lines[$i] = $out;
-    $lines[$i] =~ s{\x00}{$shield} if $shield ne '';
   }
+}
+# Pass 2: inside each block, a name another block or an inlined module declares
+# too gets a block-unique spelling.
+my $n = 0;
+for my $b (@blocks) {
+  $n++;
+  my @names = sort grep { $count{$_} > 1 || $taken{$_} } keys %{$b->{names}};
+  rename_names($b->{from} + 1, $b->{to} - 1, \@names, "__zb$n") if @names;
+}
+# Pass 3: the test's own top-level names that an inlined module declares.
+my @mine = sort grep { $taken{$_} } keys %top;
+rename_names(0, $#lines, \@mine, '__zt') if @mine && !$ENV{WRAP_BODY};
+# Pass 4: the prelude owns the bare names of these classes (or has none), while
+# the module's own are what its ports and channels are instances of.
+if ($ENV{WORKER_CLASSES}) {
+  my @web = grep { !$top{$_} } qw(MessagePort MessageEvent BroadcastChannel);
+  rename_names(0, $#lines, \@web, '', '__Wt') if @web;
 }
 print join "\n", @lines;
 EOF_BLOCKS
@@ -2244,7 +2279,7 @@ $obj
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t =~ s#__zunRequire(?!\()#require#g; $t/ge' \
     | awk -v selfx="$self_exports" -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$HOIST_FORWARD_CONSTS" \
-    | perl -e "$RENAME_BLOCK_LOCALS" > "$BODY_OUT"
+    | TOP_DECLS="$(tr '\n' ' ' <<< "$top_decls")" WRAP_BODY="${WRAP_BODY#0}" WORKER_CLASSES="${WANTS_WORKER_THREADS#no}" perl -e "$RENAME_BLOCK_LOCALS" > "$BODY_OUT"
   # A code fixture the pre-pass marked as a prelude (a destructured
   # `require(fixtures.path(...))`) is written at module level, before the
   # body and its wrapper, already rewritten like the body.

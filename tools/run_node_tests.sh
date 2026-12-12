@@ -96,7 +96,7 @@ case "$MODULE" in
   # `--ext` those bundles die on an undefined native rather than on their real
   # blocker. Nothing in src/util imports a native.
   util)   KIND="zun-ts+ext"; PATTERNS="test-util";                        PATTERN="test-util";;
-  assert) KIND="zun-ts";     PATTERNS="test-assert";                      PATTERN="test-assert";;
+  assert) KIND="zun-ts+ext";     PATTERNS="test-assert";                      PATTERN="test-assert";;
   events) KIND="zun-ts";     PATTERNS="test-event-emitter- test-events-"; PATTERN="test-event-emitter-*|test-events-";;
   os)     KIND="zun-ts+ext"; PATTERNS="test-os";                          PATTERN="test-os";;
   # `buffer` is pure Zun TypeScript, but several files in the corpus require a
@@ -216,7 +216,7 @@ case "$MODULE" in
   # colour-depth table is `process.env` arithmetic and the two terminal streams
   # are `Duplex`es -- over the one predicate src/process/process.ts already
   # answers, `isatty(fd)`.
-  tty)    KIND="zun-ts";        PATTERNS="test-tty- test-ttywrap";
+  tty)    KIND="zun-ts+ext";        PATTERNS="test-tty- test-ttywrap";
           PATTERN="test-tty-*|test-ttywrap";;
   # `dns` is TS over natives: src/dns/*.rs holds the system resolver
   # (`getaddrinfo`/`getnameinfo`), the machine's resolver configuration and a

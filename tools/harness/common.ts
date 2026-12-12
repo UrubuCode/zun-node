@@ -122,9 +122,13 @@ function __mustCallInner(fn: any, criteria: any, field: string, bare?: any): any
     // this engine: `apply` drops a function-valued result (zun#169), which
     // `mustCall((next) => () => ...)` in test-readline-keys.js returns, and a
     // plain call of a function declaration that mentions `this` shifts its
-    // arguments (zun#117), as `handler` of test-fs-mkdtemp.js does.
+    // arguments (zun#117), as `handler` of test-fs-mkdtemp.js does. With fewer
+    // arguments than parameters `Reflect.apply` is the one that shifts them
+    // (`(err, res) => ...` called with the error alone), and `apply` is right.
     const receiver: any = this;
-    return Reflect.apply(__evUnbox(target), receiver, passed);
+    const inner: any = __evUnbox(target);
+    if (count < Number(inner.length)) return inner.apply(receiver, passed);
+    return Reflect.apply(inner, receiver, passed);
   };
   // `bare` asks for the wrapper itself rather than the box -- see the
   // `__commonMustCall` family below for the one caller that needs it. That
