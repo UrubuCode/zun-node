@@ -271,7 +271,7 @@ import { timers as __harnessTimers } from "zun:core";
 //
 // `lastBeforeExit` is set when a `'beforeExit'` listener left nothing but ticks
 // behind: they are drained, and the run then ends without a second event.
-const __harnessLoop: any = { idle: 0, rounds: 0, deadline: 0, lastBeforeExit: false };
+const __harnessLoop: any = { idle: 0, rounds: 0, deadline: 0, seen: 0, lastBeforeExit: false, timers: 0 };
 
 // Read once: a test may replace `globalThis.process`
 // (test-timers-process-tampering.js), and the loop must outlive it.
@@ -321,7 +321,8 @@ function __zunHarnessStep(): void {
     // src/io/io.ts): neither the deadline nor the round budget runs.
     __harnessLoop.deadline = 0;
   } else if (io > 0) {
-    if (Number(__harnessLoop.deadline) === 0) {
+    if (Number(__harnessLoop.deadline) === 0 || Number(__harnessLoop.seen) !== Number(__ioActivity.events)) {
+      __harnessLoop.seen = Number(__ioActivity.events);
       const budget: number = Number(__ioDeadlineOverride.ms) > 0 ? Number(__ioDeadlineOverride.ms) : __IO_DEADLINE_MS;
       __harnessLoop.deadline = Number(Date.now()) + budget;
     }
@@ -372,7 +373,9 @@ function __zunHarnessStep(): void {
 function __zunHarnessBeforeExit(): boolean {
   // `nextTick` work does not keep the loop alive, but it does run before the
   // loop is looked at again.
-  const drained: boolean = __harnessLoop.lastBeforeExit === true;
+  // A timer or an immediate that came and went meanwhile was real work, though.
+  const drained: boolean =
+    __harnessLoop.lastBeforeExit === true && Number(__harnessLoop.timers) === Number(__timerState.nextId);
   __harnessLoop.lastBeforeExit = false;
   if (drained || Number(__harnessProcess.listenerCount("beforeExit")) === 0) return false;
   const code: any = __harnessProcess.exitCode;
@@ -380,6 +383,7 @@ function __zunHarnessBeforeExit(): boolean {
   if (__timerPendingRefs() > 0 || __ioPendingRefs() > 0) return true;
   if (__processPendingTicks() === 0) return false;
   __harnessLoop.lastBeforeExit = true;
+  __harnessLoop.timers = Number(__timerState.nextId);
   return true;
 }
 

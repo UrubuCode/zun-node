@@ -398,6 +398,10 @@ const __ioTurnHooks: any[] = [];
 // guard against a run that never finishes.
 const __ioPatience: any = { holders: 0 };
 
+// How many readiness events were ever delivered. The harness' I/O deadline is
+// about silence, so it starts over whenever this moves.
+const __ioActivity: any = { events: 0 };
+
 function __ioPumpOnce(): boolean {
   for (const hook of __ioTurnHooks) hook.turn();
   const ops: any = __ioState.ops;
@@ -422,6 +426,7 @@ function __ioPumpOnce(): boolean {
 // handle from inside any of the three, so each step re-checks that the handle
 // is still registered.
 function __ioDeliver(id: number, revents: number): void {
+  __ioActivity.events = Number(__ioActivity.events) + 1;
   const key: string = String(id);
   let entry: any = __ioState.handles[key];
   if (entry === undefined) return;

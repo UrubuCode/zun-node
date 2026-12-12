@@ -1217,7 +1217,17 @@ function __tlsApply(self: any, result: string): boolean {
       if (typeof raw.pause === "function") raw.pause();
     }
   }
-  if (fields[3] === "1") __tlsOnEnd(self);
+  if (fields[3] === "1") {
+    // What the last data set in motion runs before the end is seen, as between
+    // two reads of a plain socket.
+    if (fields[2] !== "") {
+      setImmediate(function (): void {
+        if (self.destroyed !== true) __tlsOnEnd(self);
+      });
+    } else {
+      __tlsOnEnd(self);
+    }
+  }
   return true;
 }
 
