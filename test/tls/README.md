@@ -6,8 +6,8 @@ listed in [`NODE_TESTS.txt`](NODE_TESTS.txt) and downloaded by
 the key fixtures in [`NODE_FIXTURES.txt`](NODE_FIXTURES.txt). The per-test run
 is [`RESULTS.md`](RESULTS.md).
 
-**64 / 209 passing (30.6%)**, measured on Windows with the release engine and
-`zun_node.dll` (2026-11-18). Baseline before this module existed: 0 / 209
+**93 / 209 passing (44.5%)**, measured on Windows with the release engine and
+`zun_node.dll` (2026-11-20; 64 / 209 on 2026-11-18). Baseline before this module existed: 0 / 209
 (every file failed on `unresolved require('tls')`).
 
 ## Shape
@@ -47,8 +47,5 @@ is [`RESULTS.md`](RESULTS.md).
 
 ## What blocks the rest
 
-From [`RESULTS.md`](RESULTS.md): about 20 files need `internal/*`,
-`../common/tls`, `child_process.fork` or `--cli` flags; about 20 exercise the
-deviations above (PSK, PFX, sessions/tickets, OCSP, keylog, TLS 1.0/1.1,
-DHE/cipher strings); the remainder are assertion mismatches on OpenSSL-exact
-error strings or internals (`_handle`, `ssl` wrap objects).
+The per-test causes, engine repros and the ranked fix plan are in
+[`../../docs/reports/tls.md`](../../docs/reports/tls.md).

@@ -695,6 +695,11 @@ fn server_config(options: &Options, verdict: Verdict) -> Result<ServerConfig, St
         .with_cert_resolver(Arc::new(Resolver { default, by_name }));
     config.alpn_protocols = alpn_from(options);
     config.ignore_client_order = options.flag("honorCipherOrder");
+    // No resumption is offered (see test/tls/README.md), so no TLS 1.3 tickets
+    // are sent. A ticket arriving after the handshake is unread data on a
+    // client that rejects the peer and closes at once, and closing a socket
+    // with unread data sends a TCP reset the server then reports as an error.
+    config.send_tls13_tickets = 0;
     Ok(config)
 }
 
@@ -718,13 +723,27 @@ fn error_pair(error: &rustls::Error) -> (String, String) {
                 A::NoApplicationProtocol => ("tlsv1 alert no application protocol", 0x478),
                 A::CertificateRequired => ("tlsv13 alert certificate required", 0x474),
                 A::DecryptError => ("tlsv1 alert decrypt error", 0x433),
+                A::RecordOverflow => ("tlsv1 alert record overflow", 0x3FE),
                 _ => ("tlsv1 alert internal error", 0x438),
             };
             alert(name, num)
         }
         rustls::Error::NoApplicationProtocol => alert("no application protocol", 0x0EB),
         rustls::Error::PeerIncompatible(_) => alert("no shared cipher", 0x0C1),
-        rustls::Error::InvalidMessage(_) => alert("wrong version number", 0x10B),
+        // A record header that is not TLS (an HTTP reply, junk). OpenSSL 3.2+
+        // -- the version the corpus is told it runs against -- checks the
+        // length field first: over the maximum record size it is "packet
+        // length too long" (`I was ...`), otherwise the bad version field is
+        // "wrong version number" (a run of 0x2a bytes).
+        rustls::Error::InvalidMessage(_) => {
+            let header = FED_HEADER.with(|slot| *slot.borrow());
+            let length = u16::from_be_bytes([header[3], header[4]]) as usize;
+            if length > 16384 + 2048 {
+                alert("packet length too long", 0x0C6)
+            } else {
+                alert("wrong version number", 0x10B)
+            }
+        }
         rustls::Error::General(m) if m.contains("no server certificate") => alert("no shared cipher", 0x0C1),
         other => {
             let text = other.to_string();
@@ -805,6 +824,9 @@ fn fail_after(session: &mut Session, error: &rustls::Error) -> String {
 
 thread_local! {
     static ALERT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The first record header of the latest `tlsFeed` chunk, so a
+    /// malformed-record error can be named the way OpenSSL names it.
+    static FED_HEADER: std::cell::RefCell<[u8; 5]> = const { std::cell::RefCell::new([0; 5]) };
 }
 
 // ---------------------------------------------------------------------------
@@ -864,6 +886,9 @@ unsafe extern "C" fn feed(args: *const ZunValue, n: usize, out: *mut ZunValue) -
 }
 
 fn feed_bytes(session: &mut Session, bytes: &[u8]) -> String {
+    if bytes.len() >= 5 {
+        FED_HEADER.with(|slot| slot.borrow_mut().copy_from_slice(&bytes[..5]));
+    }
     if session.accepted.is_some() {
         session.pending.extend_from_slice(bytes);
         return poll(session);

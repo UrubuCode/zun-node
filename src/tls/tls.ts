@@ -192,6 +192,50 @@ function __tlsAlpnList(value: any): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// The default CA store (`tls.getCACertificates('default')` /
+// `tls.setDefaultCACertificates`). With no bundled or system roots the
+// built-in default is empty; a store set by the program replaces it, is
+// returned as the same (cached) array until the next set, and is the trust
+// list of every context created without its own `ca`.
+// ---------------------------------------------------------------------------
+
+const __tlsCaStore: any = { certs: null, cached: null };
+
+function __tlsDefaultCACertificates(): any {
+  if (__tlsCaStore.cached === null) {
+    const list: string[] = [];
+    if (__tlsCaStore.certs !== null) for (const pem of __tlsCaStore.certs) list.push(pem);
+    __tlsCaStore.cached = list;
+  }
+  return __tlsCaStore.cached;
+}
+
+function __tlsSetDefaultCACertificates(certs: any): void {
+  if (!Array.isArray(certs)) throw new ERR_INVALID_ARG_TYPE("certs", "Array", certs);
+  const out: string[] = [];
+  const seen: string[] = [];
+  const count: number = Number(certs.length);
+  for (let i = 0; i < count; i++) {
+    const item: any = certs[i];
+    let text: string = "";
+    if (typeof item === "string") {
+      text = item;
+    } else if (__tlsIsBytes(item)) {
+      text = Buffer.from(__tlsB64(item), "base64").toString("utf8");
+    } else {
+      throw new ERR_INVALID_ARG_TYPE("certs[" + String(i) + "]", ["string", "ArrayBufferView"], item);
+    }
+    // Duplicates collapse to one entry, as in OpenSSL's X509_STORE.
+    const key: string = text.split("\r\n").join("\n").trim();
+    if (seen.indexOf(key) !== -1) continue;
+    seen.push(key);
+    out.push(key + "\n");
+  }
+  __tlsCaStore.certs = out;
+  __tlsCaStore.cached = null;
+}
+
+// ---------------------------------------------------------------------------
 // SecureContext / createSecureContext (`lib/_tls_common.js`)
 // ---------------------------------------------------------------------------
 
@@ -210,6 +254,24 @@ class SecureContext {
       maxVersion: maxVersion === undefined ? undefined : maxVersion,
       honorCipherOrder: false,
       pfx: false,
+    };
+    // Node's `context` is the native `SecureContext` binding; tests reach into
+    // it to add material after creation. Each mutator edits the same option
+    // state the engine record is built from, so later sessions see it.
+    const state: any = this._tls;
+    this.context.addCACert = function (ca: any): void {
+      for (const item of __tlsCollect("ca", ca, false, { value: undefined })) state.ca.push(item);
+    };
+    this.context.setCert = function (cert: any): void {
+      state.cert = __tlsCollect("cert", cert, false, { value: undefined });
+    };
+    this.context.setKey = function (key: any, passphrase?: any): void {
+      const pass: any = { value: passphrase === undefined || passphrase === null ? undefined : String(passphrase) };
+      state.key = __tlsCollect("key", key, true, pass);
+      state.passphrase = pass.value;
+    };
+    this.context.setCiphers = function (ciphers: any): void {
+      state.ciphers = ciphers;
     };
   }
 }
@@ -240,6 +302,27 @@ function __tlsCreateSecureContext(options?: any): any {
   if (opts.passphrase !== undefined && opts.passphrase !== null && typeof opts.passphrase !== "string") {
     throw new ERR_INVALID_ARG_TYPE("options.passphrase", "string", opts.passphrase);
   }
+  // OpenSSL engines are not supported, but their option types are still
+  // checked first, as in `lib/internal/tls/secure-context.js`.
+  if (opts.clientCertEngine !== undefined && opts.clientCertEngine !== null && typeof opts.clientCertEngine !== "string") {
+    throw new ERR_INVALID_ARG_TYPE("options.clientCertEngine", ["string", "null", "undefined"], opts.clientCertEngine);
+  }
+  // No engine can be loaded, so a named one fails the way OpenSSL fails for
+  // an engine whose shared library is missing.
+  if (typeof opts.clientCertEngine === "string") {
+    const err: any = new Error("error:12800067:DSO support routines::could not load the shared library");
+    err.opensslErrorStack = ["error:12800067:DSO support routines::could not load the shared library"];
+    err.code = "ERR_OSSL_DSO_COULD_NOT_LOAD_THE_SHARED_LIBRARY";
+    throw err;
+  }
+  if (opts.privateKeyIdentifier !== undefined && opts.privateKeyIdentifier !== null) {
+    if (opts.privateKeyEngine !== undefined && opts.privateKeyEngine !== null && typeof opts.privateKeyEngine !== "string") {
+      throw new ERR_INVALID_ARG_TYPE("options.privateKeyEngine", ["string", "null", "undefined"], opts.privateKeyEngine);
+    }
+    if (typeof opts.privateKeyIdentifier !== "string") {
+      throw new ERR_INVALID_ARG_TYPE("options.privateKeyIdentifier", ["string", "null", "undefined"], opts.privateKeyIdentifier);
+    }
+  }
   const ctx: any = new SecureContext(opts.secureProtocol, opts.secureOptions, opts.minVersion, opts.maxVersion);
   const state: any = ctx._tls;
   const pass: any = { value: opts.passphrase === undefined || opts.passphrase === null ? undefined : String(opts.passphrase) };
@@ -266,8 +349,8 @@ function __tlsCreateSecureContext(options?: any): any {
     } else if (proto.indexOf("TLSv1_") === 0 || proto === "TLSv1_method") {
       state.minVersion = "TLSv1";
       state.maxVersion = "TLSv1";
-    } else if (proto.indexOf("SSLv") === 0) {
-      throw new __TlsOpenSSLError("ERR_TLS_INVALID_PROTOCOL_METHOD", proto + " methods disabled");
+    } else if (proto.indexOf("SSLv2_") === 0 || proto.indexOf("SSLv3_") === 0) {
+      throw new __TlsOpenSSLError("ERR_TLS_INVALID_PROTOCOL_METHOD", proto.slice(0, 5) + " methods disabled");
     } else if (proto !== "TLS_method" && proto !== "SSLv23_method" && proto !== "TLS_client_method" && proto !== "TLS_server_method" && proto !== "SSLv23_client_method" && proto !== "SSLv23_server_method") {
       throw new NodeTypeError("ERR_TLS_INVALID_PROTOCOL_METHOD", "Unknown method: " + proto);
     }
@@ -292,17 +375,59 @@ function __tlsCreateSecureContext(options?: any): any {
 }
 
 // OpenSSL's "no cipher match": a list none of whose entries names a cipher
-// or a cipher-string keyword. Keywords (`HIGH`, `DEFAULT`, `!aNULL`, `AES128`)
-// are recognised by shape -- upper-case words -- so a list that only uses
-// suites rustls lacks is still accepted, as Node accepts it.
+// or a cipher-string keyword. Names are case-sensitive, as in OpenSSL
+// (`aes256-sha` matches nothing). A keyword (`HIGH`, `DEFAULT`, `aNULL`,
+// `AESGCM`) or a combination of keywords (`ECDHE+AESGCM`) matches; so does a
+// suite name assembled from OpenSSL's name components (`ECDHE-RSA-AES128-SHA`)
+// even when rustls lacks the suite, as Node accepts any suite OpenSSL knows.
+const __TLS_CIPHER_KEYWORDS: string[] = [
+  "ALL", "DEFAULT", "COMPLEMENTOFDEFAULT", "COMPLEMENTOFALL", "HIGH", "MEDIUM", "LOW", "EXPORT", "EXP",
+  "eNULL", "NULL", "aNULL", "kRSA", "aRSA", "RSA", "kDHE", "kEDH", "DH", "DHE", "EDH", "ADH", "kDHr", "kDHd",
+  "kEECDH", "kECDHE", "ECDH", "ECDHE", "EECDH", "AECDH", "aECDH", "aDSS", "DSS", "aDH", "aECDSA", "ECDSA",
+  "TLSv1.2", "TLSv1.0", "TLSv1", "SSLv3", "AES128", "AES256", "AES", "AESGCM", "AESCCM", "AESCCM8", "ARIA128",
+  "ARIA256", "ARIA", "ARIAGCM", "CAMELLIA128", "CAMELLIA256", "CAMELLIA", "CHACHA20", "3DES", "DES", "RC4", "RC2",
+  "IDEA", "SEED", "MD5", "SHA1", "SHA", "SHA256", "SHA384", "aGOST", "aGOST01", "kGOST", "GOST94", "GOST89MAC",
+  "PSK", "kPSK", "kECDHEPSK", "kDHEPSK", "kRSAPSK", "aPSK", "SRP", "kSRP", "aSRP", "SUITEB128", "SUITEB128ONLY",
+  "SUITEB192", "CBC", "kECDH", "STRENGTH",
+];
+const __TLS_CIPHER_PARTS: string[] = [
+  "ECDHE", "ECDH", "DHE", "DH", "EDH", "ADH", "AECDH", "RSA", "ECDSA", "DSS", "PSK", "SRP", "EXP", "EXP1024",
+  "AES128", "AES256", "AES", "GCM", "CCM", "CCM8", "SHA", "SHA256", "SHA384", "MD5", "CHACHA20", "POLY1305",
+  "CBC3", "CBC", "DES", "CAMELLIA128", "CAMELLIA256", "ARIA128", "ARIA256", "SEED", "IDEA", "RC4", "RC2", "NULL",
+  "anon", "GOST2001", "GOST94", "GOST89", "3DES", "EDE", "KRB5",
+];
+const __TLS13_SUITES: string[] = [
+  "TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256",
+  "TLS_AES_128_CCM_SHA256", "TLS_AES_128_CCM_8_SHA256",
+];
+
+function __tlsCipherNameKnown(name: string): boolean {
+  if (__TLS13_SUITES.indexOf(name) !== -1) return true;
+  if (__TLS_CIPHER_KEYWORDS.indexOf(name) !== -1) return true;
+  const parts: string[] = name.split("-");
+  if (Number(parts.length) < 2) return false;
+  for (const part of parts) if (__TLS_CIPHER_PARTS.indexOf(part) === -1) return false;
+  return true;
+}
+
 function __tlsCipherListMatches(list: string): boolean {
   for (const raw of list.split(":")) {
     let token: string = raw.trim();
-    while (token !== "" && "!-+@".indexOf(token.charAt(0)) !== -1) token = token.slice(1);
+    // A removal (`!x`, `-x`) never adds a cipher to the list.
+    if (token.charAt(0) === "!" || token.charAt(0) === "-") continue;
+    if (token.charAt(0) === "+") token = token.slice(1);
+    // `@SECLEVEL=n` / `@STRENGTH` are directives, not ciphers.
+    const at: number = token.indexOf("@");
+    if (at !== -1) token = token.slice(0, at);
     if (token === "") continue;
-    if (token.charAt(0) === "!" || raw.trim().charAt(0) === "!") continue;
-    if (__tlsGetCiphers().indexOf(token.toLowerCase()) !== -1) return true;
-    if (token.toUpperCase() === token || /^[A-Za-z0-9+=._-]+$/.test(token) && token.charAt(0) === token.charAt(0).toUpperCase() && /[A-Z]/.test(token)) return true;
+    let all: boolean = true;
+    for (const piece of token.split("+")) {
+      if (!__tlsCipherNameKnown(piece)) {
+        all = false;
+        break;
+      }
+    }
+    if (all) return true;
   }
   return false;
 }
@@ -329,6 +454,10 @@ function __tlsContextRecord(ctx: any, extra: any[]): string {
   if (Number(state.cert.length) > 0) pairs.push(["cert", state.cert[0]]);
   if (Number(state.key.length) > 0) pairs.push(["key", state.key[0]]);
   for (const ca of state.ca) pairs.push(["ca", ca]);
+  // A context without its own `ca` trusts the default store.
+  if (Number(state.ca.length) === 0 && __tlsCaStore.certs !== null) {
+    for (const pem of __tlsCaStore.certs) pairs.push(["ca", __tlsB64(pem)]);
+  }
   if (state.passphrase !== undefined) pairs.push(["passphrase", state.passphrase]);
   if (state.ciphers !== undefined && state.ciphers !== null) pairs.push(["ciphers", state.ciphers]);
   const minV: any = state.minVersion !== undefined && state.minVersion !== null ? state.minVersion : __tlsDefaults.minVersion;
@@ -510,7 +639,13 @@ function __tlsCheckServerIdentity(hostname: any, cert: any): any {
   if (altNames !== undefined && altNames !== null && altNames !== "") {
     for (const name of __tlsSplitAltNames(String(altNames))) {
       if (name.startsWith("DNS:")) dnsNames.push(name.slice(4));
-      else if (name.startsWith("IP Address:")) ips.push(__tlsCanonicalIP(name.slice(11)));
+      else if (name.startsWith("IP Address:")) {
+        // Node pushes `canonicalizeIP(...)`, which is undefined for a value
+        // that is not an address (`8.8.8.0/24`), so the reason lists nothing
+        // for it.
+        const ip: string = name.slice(11);
+        ips.push(__netIsIP(ip) !== 0 ? __tlsCanonicalIP(ip) : "");
+      }
     }
   }
   let valid = false;
@@ -571,7 +706,20 @@ class TLSSocket extends Socket {
 
   constructor(socket?: any, options?: any) {
     const opts: any = options === undefined || options === null ? {} : options;
-    super({ allowHalfOpen: opts.allowHalfOpen === true || (socket !== undefined && socket !== null && socket.allowHalfOpen === true) });
+    super({
+      allowHalfOpen: opts.allowHalfOpen === true || (socket !== undefined && socket !== null && socket.allowHalfOpen === true),
+      highWaterMark: opts.highWaterMark,
+    });
+    // Only a stream can carry the records: an `EventEmitter` (or any other
+    // non-stream) is refused, as Node's `tls_wrap.wrap` refuses it.
+    // Keyed on `writable` (a stream data property): a stream method read
+    // through `any` is not always a function value on this engine.
+    if (socket !== undefined && socket !== null && typeof socket.on === "function" && typeof socket.writable !== "boolean" && typeof socket.write !== "function") {
+      throw new ERR_INVALID_ARG_TYPE("socket", ["net.Socket", "stream.Duplex"], socket);
+    }
+    if (opts.isServer === true && opts.SNICallback !== undefined && opts.SNICallback !== null && typeof opts.SNICallback !== "function") {
+      throw new ERR_INVALID_ARG_TYPE("options.SNICallback", "function", opts.SNICallback);
+    }
     const self: any = this;
     this._tlsOptions = opts;
     // A bare `new TLSSocket()` does not reject; `tls.connect` passes the
@@ -757,9 +905,14 @@ class TLSSocket extends Socket {
   }
 
   setMaxSendFragment(size: any): boolean {
+    // `validateInt32(size, 'size')`, then OpenSSL's answer: a size outside
+    // 512..16384 is refused (`false`), not thrown.
     if (typeof size !== "number") throw new ERR_INVALID_ARG_TYPE("size", "number", size);
-    if (!(size >= 512 && size <= 16384)) throw new ERR_OUT_OF_RANGE("size", ">= 512 && <= 16384", size);
-    return true;
+    if (!Number.isInteger(size)) throw new ERR_OUT_OF_RANGE("size", "an integer", size);
+    if (!(size >= -2147483648 && size <= 2147483647)) {
+      throw new ERR_OUT_OF_RANGE("size", ">= -2147483648 && <= 2147483647", size);
+    }
+    return size >= 512 && size <= 16384;
   }
 
   setServername(name: any): void {
@@ -783,6 +936,24 @@ class TLSSocket extends Socket {
   }
 
   disableRenegotiation(): void {}
+
+  // A TLSSocket has no handle of its own (net's getter answers `undefined`
+  // without one): while the session is live, `bufferSize` is the plaintext
+  // still queued on the writable side.
+  get bufferSize(): any {
+    const st: any = this._tlsState;
+    if (st === undefined || st === null || Number(st.handle) === 0 || this.destroyed === true) return undefined;
+    return Number(this.writableLength);
+  }
+
+  // `lib/_tls_wrap.js`: drop the TLS session but leave the socket alone.
+  // Calling it twice, or before the session exists, is harmless.
+  _destroySSL(): void {
+    const st: any = this._tlsState;
+    if (st === undefined || st === null || Number(st.handle) === 0) return;
+    __tlsNative.tlsFree(Number(st.handle));
+    st.handle = 0;
+  }
 
   enableTrace(): void {}
 }
@@ -825,7 +996,12 @@ function __tlsStart(self: any): void {
       }
       // An `SNICallback` is asynchronous: the session stops after the
       // ClientHello (`H` in the poll record) until the callback answers.
-      if (typeof server._tlsServerState.options.SNICallback === "function") extra.push(["lazy", "1"]);
+      // An `addContext` context is picked there too, so the whole context
+      // (its `ca` for client certificates included) applies, not only its
+      // certificate and key.
+      if (typeof server._tlsServerState.options.SNICallback === "function" || Number(server._tlsServerState.contexts.length) > 0) {
+        extra.push(["lazy", "1"]);
+      }
     }
   } else {
     const name: any = opts.servername;
@@ -856,16 +1032,52 @@ function __tlsSessionExtras(self: any): any[] {
   return extra;
 }
 
+// `Server.prototype._getServerData` / `SNICallback` default: the most
+// recently added context whose name matches, where `*` stands for one label
+// (`*.example.com` matches `a.example.com`, not `example.com`).
+function __tlsFindContext(serverState: any, name: string): any {
+  if (name === "") return null;
+  const contexts: any[] = serverState.contexts;
+  const host: string = name.toLowerCase();
+  for (let i = Number(contexts.length) - 1; i >= 0; i--) {
+    const pattern: string = String(contexts[i].name).toLowerCase();
+    const want: string[] = pattern.split(".");
+    const have: string[] = host.split(".");
+    if (Number(want.length) !== Number(have.length)) continue;
+    let ok = true;
+    for (let j = 0; j < Number(want.length); j++) {
+      if (want[j] !== "*" && want[j] !== have[j]) {
+        ok = false;
+        break;
+      }
+      if (want[j] === "*" && have[j] === "") {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return contexts[i].ctx;
+  }
+  return null;
+}
+
 // The ClientHello of a lazy server session is in: ask `SNICallback` for the
 // context, then let the handshake continue with it.
 function __tlsOnHello(self: any, name: string): void {
   const st: any = self._tlsState;
   if (st.helloSeen === true) return;
   st.helloSeen = true;
+  // The name the client asked for is known from the ClientHello on, so a
+  // failing SNICallback's `tlsClientError` already sees it.
+  if (name !== "") self.servername = name;
   const server: any = self._tlsOptions.server;
-  const cb: any = server === undefined || server === null ? undefined : server._tlsServerState.options.SNICallback;
+  // `options.server` may be a plain `net.Server` (a TLSSocket wrapped by
+  // hand), which has no TLS server state; the socket options' SNICallback
+  // applies then.
+  const serverState: any = server === undefined || server === null ? undefined : server._tlsServerState;
+  const cb: any = serverState === undefined || serverState === null ? self._tlsOptions.SNICallback : serverState.options.SNICallback;
   if (name === "" || typeof cb !== "function") {
-    __tlsAcceptWith(self, st.ctx);
+    const found: any = serverState === undefined || serverState === null ? null : __tlsFindContext(serverState, name);
+    __tlsAcceptWith(self, found === null ? st.ctx : found);
     return;
   }
   let answered = false;
@@ -1321,7 +1533,12 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
   }
   options.isServer = false;
   if (options.secureContext === undefined || options.secureContext === null) {
-    options.secureContext = __tlsCreateSecureContext(options);
+    // Through the module's own (patchable) `createSecureContext`, with the
+    // default cipher list filled in, as `lib/_tls_wrap.js` does.
+    const ctxOptions: any = {};
+    for (const key of Object.keys(options)) ctxOptions[key] = options[key];
+    if (ctxOptions.ciphers === undefined || ctxOptions.ciphers === null) ctxOptions.ciphers = __node_tls.DEFAULT_CIPHERS;
+    options.secureContext = __node_tls.createSecureContext(ctxOptions);
   }
   const given: any = options.socket;
   const tlssock: any = new TLSSocket(given === undefined || given === null ? undefined : given, options);
@@ -1336,6 +1553,7 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
       localPort: options.localPort,
       family: options.family,
       lookup: options.lookup,
+      hints: options.hints,
       autoSelectFamily: options.autoSelectFamily,
     };
     if (options.path !== undefined && options.path !== null) connectOpts.path = options.path;
@@ -1373,6 +1591,13 @@ function __tlsServerInit(server: any, options: any): void {
     if (typeof opts.ALPNCallback !== "function") throw new ERR_INVALID_ARG_TYPE("options.ALPNCallback", "function", opts.ALPNCallback);
     if (opts.ALPNProtocols !== undefined && opts.ALPNProtocols !== null) {
       throw new NodeTypeError("ERR_TLS_ALPN_CALLBACK_WITH_PROTOCOLS", "The ALPNCallback and ALPNProtocols TLS options are mutually exclusive");
+    }
+  }
+  if (opts.sessionTimeout !== undefined && opts.sessionTimeout !== null) {
+    const timeout: any = opts.sessionTimeout;
+    if (typeof timeout !== "number") throw new ERR_INVALID_ARG_TYPE("options.sessionTimeout", "number", timeout);
+    if (!(timeout >= 0 && timeout <= 2147483647)) {
+      throw new ERR_OUT_OF_RANGE("options.sessionTimeout", ">= 0 && <= 2147483647", timeout);
     }
   }
   server._tlsServerState = {
@@ -1562,13 +1787,16 @@ const __node_tls: any = {
     return __tlsGetCiphers();
   },
   getCACertificates(type?: any): any {
+    if (type !== undefined && typeof type !== "string") throw new ERR_INVALID_ARG_TYPE("type", "string", type);
     if (type !== undefined && type !== "default" && type !== "system" && type !== "bundled" && type !== "extra") {
       throw new ERR_INVALID_ARG_VALUE("type", type, "must be one of 'default', 'system', 'bundled', 'extra'");
     }
+    if (type === undefined || type === "default") return __tlsDefaultCACertificates();
+    // No bundled or system roots ship with this engine (test/tls/README.md).
     return [];
   },
   setDefaultCACertificates(certs: any): void {
-    if (!Array.isArray(certs)) throw new ERR_INVALID_ARG_TYPE("certs", "Array", certs);
+    __tlsSetDefaultCACertificates(certs);
   },
   convertALPNProtocols(protocols: any, out: any): void {
     __tlsConvertALPNProtocols(protocols, out);

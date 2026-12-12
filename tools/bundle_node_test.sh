@@ -175,6 +175,74 @@ if grep -Eq '^[[:space:]]*(const|let|var)[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*[[:
   SRC="$DQ_SRC"
 fi
 
+# `require(fixtures.path('tls-connect'))` loads a *code* fixture that itself
+# requires modules (`tls`, `util`, `assert`, `../common`). The late fixture
+# inliner below runs after the require rewriting, so the fixture's own requires
+# would be left unresolved. A `.js` code fixture named without its extension is
+# therefore spliced in here, before anything else, as an IIFE returning its
+# `module.exports`; its requires are then rewritten like the test's own.
+#
+# `require('../common/tls')` is Node's own `test/common/tls.js` (a module
+# list `NODE_FIXTURES.txt` downloads next to the test), spliced in the same way:
+# it is plain code over `crypto`/`net`/`assert`, so no Zun port is needed.
+JS_FIXTURE_DIR="$(cd "$SRC_DIR/.." 2>/dev/null && pwd)/fixtures"
+PRE_SPLICE_SRC="$SRC"
+if grep -q "require(fixtures\.path('[^'.]*'))\|require('\.\./common/tls')\|require('\./test-[A-Za-z0-9._-]*\.js')" "$SRC" 2>/dev/null; then
+  FIX_SRC="$(mktemp)"
+  FIXTURE_DIR="$JS_FIXTURE_DIR" TEST_DIR="$(cd "$SRC_DIR" && pwd)" perl -0pe '
+    sub __codefix {
+      my ($name) = @_;
+      # `../common/tls` resolves from the fixture directory to `test/common/tls.js`.
+      my $file = "$ENV{FIXTURE_DIR}/$name.js";
+      $file =~ s{/fixtures/\.\./common/}{/common/};
+      # A sibling test lives in the directory of the test itself.
+      $file = "$ENV{TEST_DIR}/$1.js" if $name =~ m{^\.\./parallel/(.*)$};
+      return undef unless -f $file;
+      open(my $fh, "<", $file) or return undef;
+      local $/; my $text = <$fh>; close($fh);
+      $text =~ s/^\x{FEFF}//;
+      $text =~ s/^\s*["\x27]use strict["\x27];?//m;
+      # Engine workaround (UrubuCode/zun#178): inside a function expression a
+      # parameter that is reassigned *and* captured reads undefined.
+      # `tls-connect.js` does `callback = common.mustCall(callback)` in
+      # `exports.connect = function connect(options, callback)`, so the
+      # reassigned parameter becomes a `let` local, which captures correctly.
+      $text =~ s#function (\w+)\(options, callback\) \{\s*callback = #function $1(options, __callback0) \{\n  let callback = __callback0;\n  callback = #g;
+      # The fixture text stays at column 0 (the require rewrites are anchored
+      # there); its returns do not count as top-level returns of the test,
+      # because that scan reads PRE_SPLICE_SRC, the source before this pass.
+      return "((function (): any {\nconst module: any = { exports: {} }; const exports: any = module.exports;\n" . $text . "\nreturn module.exports;\n})())";
+    }
+    # `require(\x27./test-tls-client-reject.js\x27)`: a sibling test, run here
+    # under the defaults its caller set (the `-12` variants). First, so the
+    # fixture requires inside the sibling are spliced by the next two rules.
+    s{require\(\x27\./(test-[\w.-]+)\.js\x27\)}{ my $r = __codefix("../parallel/$1"); defined $r ? $r : $& }ge;
+    # Engine workaround (UrubuCode/zun#34): names bound by a top-level
+    # destructuring declaration are invisible to function declarations, and
+    # `const { assert, connect, keys, tls } = require(fixtures.path(...))` is
+    # how tests import tls-connect. It becomes one plain `const` per name.
+    my $__n = 0;
+    # `const { assertEqualCerts } = require(\x27../common/tls\x27)` likewise.
+    s{^const\s*\{([\w\s,]+)\}\s*=\s*require\((?:fixtures\.path\(\x27([^\x27.]*)\x27\)|\x27(\.\./common/tls)\x27)\);}{
+      my ($names, $fix) = ($1, defined $2 ? $2 : $3);
+      my $r = __codefix($fix);
+      if (defined $r) {
+        my $tmp = "__codeFixture" . $__n++;
+        # Hoisted to module level after rewriting (see the prelude markers
+        # where the body is written): spliced inside `__zunTestBody`, the
+        # fixture leaves function declarations of the body reading the names
+        # below as undefined (an engine capture bug, not yet minimized).
+        my $out = "//\@\@zun-prelude-begin\nconst $tmp: any = $r;\n//\@\@zun-prelude-end";
+        for my $n (grep { length } map { s/^\s+|\s+$//gr } split(/,/, $names)) { $out .= "\nconst $n = $tmp.$n;"; }
+        $out;
+      } else { $& }
+    }gme;
+    s{require\(fixtures\.path\(\x27([^\x27.]*)\x27\)\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
+    s{require\(\x27(\.\./common/tls)\x27\)}{ my $r = __codefix($1); defined $r ? $r : $& }ge;
+  ' "$SRC" > "$FIX_SRC"
+  SRC="$FIX_SRC"
+fi
+
 # ---------------------------------------------------------------------------
 # The module table: <specifier> <module object> <canonical binding>
 #
@@ -1005,8 +1073,11 @@ function indent(s) { match(s, /^[ ]*/); return RLENGTH }
   }
 }
 '
-if grep -Eq '^[[:space:]]{0,3}return[[:space:]]*;' "$SRC" \
-   || [ -n "$(awk "$TOPLEVEL_RETURN_AWK" "$SRC")" ]; then
+# The scan reads the source from before code fixtures were spliced in: their
+# `return`s sit at column 0 inside an IIFE, which the indentation-based scan
+# would take for top-level returns of the test.
+if grep -Eq '^[[:space:]]{0,3}return[[:space:]]*;' "$PRE_SPLICE_SRC" \
+   || [ -n "$(awk "$TOPLEVEL_RETURN_AWK" "$PRE_SPLICE_SRC")" ]; then
   WRAP_BODY=1
 else
   WRAP_BODY=0
@@ -1972,8 +2043,6 @@ $obj
     done
     echo "__modInitMain();"
   fi
-  echo "// ==== test body ===="
-  if [ "$WRAP_BODY" = 1 ]; then echo "function __zunTestBody(): any {"; fi
   # The `console` receiver rule above is textual, so it also fires inside a
   # quoted string (`'Assertion failed: console.assert ...'` in
   # test-console.js). The perl pass puts the name back inside single- and
@@ -1981,13 +2050,22 @@ $obj
   # Likewise a `require('...')` inside a double-quoted literal is the source of
   # a `-e`/`-pe` child (test-timers-immediate-promisified.js), which bundles it
   # itself: it is masked before the rewrite and put back after it.
+  BODY_OUT="$OUT.body"
   perl -pe "$CALL_STREAM_CLASSES" "$SRC" \
     | perl -pe 's/("(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#\brequire\(#__zunStrRequire(#g; $t/ge' \
     | sed -f "$REWRITE" \
     | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t/ge' \
     | awk -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
     | perl -e "$HOIST_FORWARD_CONSTS" \
-    | perl -e "$RENAME_BLOCK_LOCALS"
+    | perl -e "$RENAME_BLOCK_LOCALS" > "$BODY_OUT"
+  # A code fixture the pre-pass marked as a prelude (a destructured
+  # `require(fixtures.path(...))`) is written at module level, before the
+  # body and its wrapper, already rewritten like the body.
+  perl -ne 'print if /^\/\/\@\@zun-prelude-begin/ .. /^\/\/\@\@zun-prelude-end/' "$BODY_OUT"
+  echo "// ==== test body ===="
+  if [ "$WRAP_BODY" = 1 ]; then echo "function __zunTestBody(): any {"; fi
+  perl -ne 'print unless /^\/\/\@\@zun-prelude-begin/ .. /^\/\/\@\@zun-prelude-end/' "$BODY_OUT"
+  rm -f "$BODY_OUT"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
   echo "__zunHarnessFinish();"
