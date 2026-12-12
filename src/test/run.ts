@@ -17,23 +17,30 @@
 // an async iterable of events, and has `compose(reporter)` and `pipe(dest)`.
 
 class TestsStream extends EventEmitter {
-  _buffer: any;
+  _history: any;
   _waiters: any;
   _ended: boolean;
   _piped: any;
+  _ownCursor: any;
   constructor() {
     super();
-    this._buffer = [];
+    // Every event, kept so that each consumer (`for await`, each
+    // `compose(reporter)`) reads the whole stream with a cursor of its own:
+    // two reporters composed on one run (`--test-reporter dot
+    // --test-reporter spec`) must each see every event, not take turns.
+    this._history = [];
     this._waiters = [];
     this._ended = false;
     this._piped = [];
+    this._ownCursor = { index: 0 };
     // An own property: `for await` does not find a class instance's
     // `Symbol.asyncIterator` through the prototype in this engine.
     const self: any = this;
     (this as any)[Symbol.asyncIterator] = function (...a: any[]): any {
+      const cursor: any = { index: 0 };
       return {
         next(): any {
-          return self.next();
+          return self._nextFor(cursor);
         },
         return(): any {
           return Promise.resolve({ value: undefined, done: true });
@@ -45,32 +52,36 @@ class TestsStream extends EventEmitter {
     const event: any = { type: type, data: data };
     this.emit(type, data);
     this.emit("data", event);
-    if (Number(this._waiters.length) > 0) {
-      const w: any = this._waiters.shift();
-      w({ value: event, done: false });
-    } else {
-      this._buffer.push(event);
-    }
+    this._history.push(event);
+    this._wake();
+  }
+  _wake(): void {
+    const waiters: any[] = this._waiters.splice(0);
+    for (const w of waiters) w();
   }
   _end(): void {
     if (this._ended) return;
     this._ended = true;
-    while (Number(this._waiters.length) > 0) {
-      const w: any = this._waiters.shift();
-      w({ value: undefined, done: true });
-    }
+    this._wake();
     this.emit("end");
     this.emit("close");
   }
-  next(): any {
-    if (Number(this._buffer.length) > 0) {
-      return Promise.resolve({ value: this._buffer.shift(), done: false });
+  _nextFor(cursor: any): any {
+    const self: any = this;
+    const i = Number(cursor.index);
+    if (i < Number(this._history.length)) {
+      cursor.index = i + 1;
+      return Promise.resolve({ value: this._history[i], done: false });
     }
     if (this._ended) return Promise.resolve({ value: undefined, done: true });
-    const self: any = this;
     return new Promise((resolve: any) => {
-      self._waiters.push(resolve);
+      self._waiters.push((): void => {
+        resolve(self._nextFor(cursor));
+      });
     });
+  }
+  next(): any {
+    return this._nextFor(this._ownCursor);
   }
   compose(reporter: any): any {
     return __ntComposeReporter(this, reporter);

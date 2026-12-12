@@ -202,6 +202,61 @@ enum Source {
 }
 
 /// Split Node's command line into the program and the arguments it receives.
+/// `node --test` takes glob patterns as well as paths. A pattern whose last
+/// component has a `*` is expanded here (sorted, files only); anything more
+/// elaborate is passed through and reported as not found.
+fn expand_test_globs(files: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in files {
+        let path = Path::new(&file);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let parent_has_glob = path.parent().map(|p| p.to_string_lossy().contains('*')).unwrap_or(false);
+        if !name.contains('*') || parent_has_glob {
+            out.push(file);
+            continue;
+        }
+        let dir = match path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+            _ => PathBuf::from("."),
+        };
+        let parts: Vec<&str> = name.split('*').collect();
+        let mut matched: Vec<String> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                if !entry.path().is_file() {
+                    continue;
+                }
+                let candidate = entry.file_name().to_string_lossy().into_owned();
+                if glob_matches(&parts, &candidate) {
+                    matched.push(dir.join(&candidate).to_string_lossy().into_owned());
+                }
+            }
+        }
+        if matched.is_empty() {
+            out.push(file);
+        } else {
+            matched.sort();
+            out.extend(matched);
+        }
+    }
+    out
+}
+
+fn glob_matches(parts: &[&str], candidate: &str) -> bool {
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !candidate.starts_with(first) || candidate.len() < first.len() + last.len() || !candidate.ends_with(last) {
+        return false;
+    }
+    let mut rest = &candidate[first.len()..candidate.len() - last.len()];
+    for part in &parts[1..parts.len() - 1] {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
 fn parse(args: &[String]) -> Option<(Source, Vec<String>)> {
     if args.iter().any(|a| a == "--test") {
         let mut files = Vec::new();
@@ -221,7 +276,7 @@ fn parse(args: &[String]) -> Option<(Source, Vec<String>)> {
             }
             index += 1;
         }
-        return Some((Source::Test(files), Vec::new()));
+        return Some((Source::Test(expand_test_globs(files)), Vec::new()));
     }
     let mut index = 0;
     while index < args.len() {
@@ -299,6 +354,7 @@ fn bundle(bundler: &str, source: &Path) -> Result<PathBuf, String> {
     // `ZUN_NODE_IPC` rule in tools/bundle_node_test.sh), so it is a different
     // bundle of the same script.
     variable("ZUN_NODE_IPC").is_some().hash(&mut hasher);
+    variable("ZUN_NODE_TEST_FS").is_some().hash(&mut hasher);
     let key = hasher.finish();
 
     let directory = cache_dir();
@@ -456,6 +512,14 @@ fn main() -> ExitCode {
     let flags = exec_flags(&args);
     let is_eval = matches!(source, Source::Text(..) | Source::Test(..));
     let mut cli_env: Vec<(String, String)> = Vec::new();
+    // `process.config.variables.node_use_amaro` is unset: like a Node built
+    // `--without-amaro`, the test runner refuses the TypeScript flags.
+    if matches!(source, Source::Test(..))
+        && flags.iter().any(|f| f == "--experimental-strip-types" || f == "--experimental-transform-types")
+    {
+        eprintln!("Error [ERR_NO_TYPESCRIPT]: Node.js is not compiled with TypeScript support");
+        return ExitCode::from(1);
+    }
     let script = match source {
         Source::File(path) => path,
         Source::Test(files) if isolation_none(&flags) => {
@@ -481,9 +545,12 @@ fn main() -> ExitCode {
                     eprintln!("Could not find '{}'", shown.display());
                     return ExitCode::from(1);
                 };
-                text.push_str(&format!("const __zunFileMark{index} = __ntFileMark();\n(function () {{\n"));
+                text.push_str(&format!("const __zunFileMark{index} = __ntFileMark();\ntry {{\n(function () {{\n"));
                 text.push_str(&source);
-                text.push_str(&format!("\n}})();\n__ntFileDone({}, __zunFileMark{index});\n", js_string(file)));
+                text.push_str(&format!(
+                    "\n}})();\n}} catch (__zunFileError{index}) {{\n__ntFileFail({name}, __zunFileError{index});\n}}\n__ntFileDone({name}, __zunFileMark{index});\n",
+                    name = js_string(file)
+                ));
             }
             let mut hasher = DefaultHasher::new();
             text.hash(&mut hasher);
@@ -537,6 +604,12 @@ fn main() -> ExitCode {
         }
     };
 
+    // A file `--test-reporter-destination` is written by `node:test` through
+    // `fs`, which the bundler then appends (the `ZUN_NODE_TEST_FS` rule in
+    // tools/bundle_node_test.sh).
+    if flags.iter().any(|flag| flag.starts_with("--test-reporter-destination")) {
+        std::env::set_var("ZUN_NODE_TEST_FS", "1");
+    }
     let bundled = match bundle(&bundler, &script) {
         Ok(path) => path,
         Err(message) => return fail(&message),

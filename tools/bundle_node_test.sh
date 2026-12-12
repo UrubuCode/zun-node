@@ -164,6 +164,17 @@ case "$SRC" in
     SRC="$ESM_SRC";;
 esac
 
+# Transpiler output (esbuild's `var import_node_test = require("node:test");`,
+# e.g. fixtures/test-runner/coverage/stdin.test.js) spells the specifier in
+# double quotes, which every rule below, written for Node's own style, misses.
+# Only a whole-line declaration is normalised, so a `require("...")` inside a
+# string literal (the source of a `-e` child) is left alone.
+if grep -Eq '^[[:space:]]*(const|let|var)[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*=[[:space:]]*require\("[^"'"'"']*"\);?[[:space:]]*$' "$SRC"; then
+  DQ_SRC="$(mktemp)"
+  perl -pe 's/^(\s*(?:const|let|var)\s+[A-Za-z_\$][\w\$]*\s*=\s*require\()"([^"\x27]*)"(\);?\s*)$/$1\x27$2\x27$3/' "$SRC" > "$DQ_SRC"
+  SRC="$DQ_SRC"
+fi
+
 # ---------------------------------------------------------------------------
 # The module table: <specifier> <module object> <canonical binding>
 #
@@ -936,7 +947,9 @@ case "
 $FILES" in *"
 src/test/test.ts
 "*)
-  if printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_$.])run([^A-Za-z0-9_$]|$)|[.]run[(]'; then
+  # A child launched with a file `--test-reporter-destination` writes its
+  # report through `fs` (src/bin/zun-node-run.rs sets ZUN_NODE_TEST_FS).
+  if [ -n "${ZUN_NODE_TEST_FS:-}" ] || printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_$.])run([^A-Za-z0-9_$]|$)|[.]run[(]'; then
     for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts         src/child_process/child_process.ts src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts src/test/run.ts; do
       case "
 $FILES" in *"
@@ -1186,6 +1199,10 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   printf "s|\\.catch(common\\.mustCall|.catch(__commonMustCall|g\n"
   printf "s|\\.catch(common\\.mustNotCall|.catch(__commonMustNotCall|g\n"
   printf "s|\\.finally(common\\.mustCall|.finally(__commonMustCall|g\n"
+  # A promise executor is the same position: `new Promise(box)` throws
+  # "invalid argument to built-in function" (zun#142);
+  # test-runner-root-after-with-refed-handles.js.
+  printf "s|new Promise(common\\.mustCall|new Promise(__commonMustCall|g\n"
   # The rejection handler is a reaction too: `.then(common.mustNotCall(),
   # common.mustCall((err) => ...))` -- the shape of every "this promise must
   # reject" check -- has its second argument rewritten once the first one has
@@ -1393,6 +1410,12 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   #
   # `printf '%s\n'`, not a format string: a bare `\1` backreference in a printf
   # *format* is an octal escape and would emit a U+0001 instead.
+  # `globalThis.f(a, b, ...xs)` -> `__zunSpreadCall(globalThis.f, [a, b].concat(xs))`
+  # (zun#92: a spread into a method call does not lower in a function body;
+  # tools/harness/common.ts). Only for a `globalThis.<name>` callee, whose
+  # `this` does not matter, and leading arguments without parentheses.
+  printf '%s\n' "s#globalThis\.\([A-Za-z_\$][A-Za-z0-9_\$]*\)(\([^()]*\), *\.\.\.\([A-Za-z_\$][A-Za-z0-9_\$]*\))#__zunSpreadCall(globalThis.\1, [\2].concat(\3))#g"
+
   if requires_module "readline"; then
     printf '%s\n' "s#\([A-Za-z_\$][A-Za-z0-9_\$]*\)\.\([A-Za-z_\$][A-Za-z0-9_\$]*\)\.apply(\1,[[:space:]]*\([^()]*\))#__rlApply(\1, \"\2\", \3)#g"
   fi

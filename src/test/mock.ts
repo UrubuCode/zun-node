@@ -129,6 +129,14 @@ function __ntMockSetup(tracker: any, ctx: any, original: any): any {
   // lane, stays callable and constructible, and carries `mock` itself.
   const boxed: any = __evBox(mock);
   boxed.mock = ctx;
+  // lib/internal/test_runner/mock/mock.js: the mock has the original's
+  // `name` and `length`.
+  for (const key of ["name", "length"]) {
+    try {
+      const d: any = Object.getOwnPropertyDescriptor(original, key);
+      if (d !== undefined) Object.defineProperty(boxed, key, d);
+    } catch (e) {}
+  }
   tracker._mocks.push(ctx);
   return boxed;
 }
@@ -151,7 +159,9 @@ class MockPropertyContext {
     this._object = object;
     this._propertyName = propertyName;
     this._originalValue = object[propertyName];
-    this._value = value;
+    // Node takes `arguments.length > 2`; an omitted value reads as
+    // `undefined` here, so `undefined` spies on the current value.
+    this._value = value === undefined ? this._originalValue : value;
     this._descriptor = Object.getOwnPropertyDescriptor(object, propertyName);
     if (this._descriptor === undefined) {
       throw new ERR_INVALID_ARG_VALUE("propertyName", propertyName, "is not a property of the object");
@@ -174,15 +184,7 @@ class MockPropertyContext {
         return accessValue;
       },
       set(v: any): void {
-        const nextIndex = Number(self._accesses.length);
-        const key = String(nextIndex);
-        let accessValue: any = v;
-        if (Object.prototype.hasOwnProperty.call(self._onceValues, key)) {
-          accessValue = self._onceValues[key];
-          delete self._onceValues[key];
-        }
-        self._accesses.push({ type: "set", value: accessValue, stack: new Error() });
-        self._value = accessValue;
+        self.mockImplementation(v);
       },
     });
   }
@@ -192,8 +194,20 @@ class MockPropertyContext {
   accessCount(): number {
     return Number(this._accesses.length);
   }
+  // As in Node, the property's setter: a recorded `set` access, refused on
+  // a non-writable data property.
   mockImplementation(value: any): void {
-    this._value = value;
+    if (this._descriptor.writable !== true) {
+      throw new ERR_INVALID_ARG_VALUE("propertyName", this._propertyName, "cannot be set");
+    }
+    const key = String(Number(this._accesses.length));
+    let accessValue: any = value;
+    if (Object.prototype.hasOwnProperty.call(this._onceValues, key)) {
+      accessValue = this._onceValues[key];
+      delete this._onceValues[key];
+    }
+    this._accesses.push({ type: "set", value: accessValue, stack: new Error() });
+    this._value = accessValue;
   }
   mockImplementationOnce(value: any, onAccess?: any): void {
     const nextAccess = Number(this._accesses.length);
@@ -303,12 +317,16 @@ function __ntNewMockTracker(): any {
       configurable: descriptor.configurable === true,
       enumerable: descriptor.enumerable === true,
     };
+    // An accessor must be a real function, not the boxed record
+    // `__ntMockSetup` returns: `defineProperty` rejects that with "Getter
+    // must be a function". The record's `__boxedFn` is the mock itself.
+    const rawMock: any = mock["__boxedFn"] !== undefined ? mock["__boxedFn"] : mock;
     if (getter) {
-      mockDescriptor.get = mock;
+      mockDescriptor.get = rawMock;
       mockDescriptor.set = descriptor.set;
     } else if (setter) {
       mockDescriptor.get = descriptor.get;
-      mockDescriptor.set = mock;
+      mockDescriptor.set = rawMock;
     } else {
       mockDescriptor.writable = descriptor.writable === true;
       mockDescriptor.value = mock;
@@ -533,12 +551,25 @@ class MockTimers {
           return;
         }
       }
-      const timer: any = self._createTimer(false, (...a: any[]) => resolve(result), isImmediate ? -1 : ms, []);
-      if (signal !== undefined && signal !== null) {
-        signal.addEventListener("abort", () => {
+      const hasSignal = signal !== undefined && signal !== null;
+      const listener: any = { fn: null };
+      const timer: any = self._createTimer(false, (...a: any[]) => {
+        // lib/internal/test_runner/mock/mock_timers.js: the abort listener
+        // goes away once the timer has resolved.
+        // `getEventListeners` reads the tracking table in src/events/events.ts.
+        if (hasSignal && listener.fn !== null) {
+          signal.removeEventListener("abort", listener.fn);
+          __eventsTrackTargetListener(signal, "abort", listener.fn, false);
+        }
+        resolve(result);
+      }, isImmediate ? -1 : ms, []);
+      if (hasSignal) {
+        listener.fn = (...a: any[]): void => {
           self._clearTimer(timer);
           reject(new AbortError(undefined, { cause: signal.reason }));
-        });
+        };
+        signal.addEventListener("abort", listener.fn, { once: true });
+        __eventsTrackTargetListener(signal, "abort", listener.fn, true);
       }
     });
   }
@@ -654,35 +685,56 @@ class MockTimers {
         state.pending = Number(state.pending) + 1;
       }
     }, ms, []);
+    const listener: any = { fn: null };
+    const detach = (): void => {
+      if (listener.fn !== null) {
+        signal.removeEventListener("abort", listener.fn);
+        __eventsTrackTargetListener(signal, "abort", listener.fn, false);
+        listener.fn = null;
+      }
+    };
     const fail = (err: any): void => {
       state.error = err;
       state.done = true;
       self._clearTimer(timer);
+      detach();
       while (Number(state.waiters.length) > 0) state.waiters.shift().reject(err);
     };
     if (signal !== undefined && signal !== null) {
-      if (signal.aborted) fail(new AbortError(undefined, { cause: signal.reason }));
-      else signal.addEventListener("abort", () => fail(new AbortError(undefined, { cause: signal.reason })));
+      if (signal.aborted) {
+        fail(new AbortError(undefined, { cause: signal.reason }));
+      } else {
+        // A block body: an expression-bodied `: void` arrow fails
+        // verification (zun#137).
+        listener.fn = (...a: any[]): void => {
+          fail(new AbortError(undefined, { cause: signal.reason }));
+        };
+        signal.addEventListener("abort", listener.fn, { once: true });
+        __eventsTrackTargetListener(signal, "abort", listener.fn, true);
+      }
     }
     const iterator: any = {
       next(): any {
+        // Ticks that fired before the abort are still delivered first.
+        if (Number(state.pending) > 0) {
+          state.pending = Number(state.pending) - 1;
+          return Promise.resolve({ value: result, done: false });
+        }
         if (state.error !== undefined) {
           const err: any = state.error;
           state.error = undefined;
           return Promise.reject(err);
         }
         if (state.done) return Promise.resolve({ value: undefined, done: true });
-        if (Number(state.pending) > 0) {
-          state.pending = Number(state.pending) - 1;
-          return Promise.resolve({ value: result, done: false });
-        }
         return new Promise((resolve: any, reject: any) => {
           state.waiters.push({ resolve: resolve, reject: reject });
         });
       },
       return(): any {
         state.done = true;
+        state.pending = 0;
         self._clearTimer(timer);
+        detach();
         return Promise.resolve({ value: undefined, done: true });
       },
     };

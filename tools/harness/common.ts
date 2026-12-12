@@ -376,6 +376,22 @@ function __zunHarnessExit(): void {
   }
 }
 
+// `globalThis.f(a, ...xs)` does not compile inside a function body
+// ("spread arguments are not lowered yet", zun#92); tools/bundle_node_test.sh
+// rewrites it to `__zunSpreadCall(globalThis.f, [a].concat(xs))`, which
+// unrolls the list into a fixed-arity dynamic call. `this` is not carried, so
+// the rewrite is only made for a `globalThis.<name>` callee.
+function __zunSpreadCall(f: any, a: any): any {
+  const n = Number(a.length);
+  if (n === 0) return f();
+  if (n === 1) return f(a[0]);
+  if (n === 2) return f(a[0], a[1]);
+  if (n === 3) return f(a[0], a[1], a[2]);
+  if (n === 4) return f(a[0], a[1], a[2], a[3]);
+  if (n === 5) return f(a[0], a[1], a[2], a[3], a[4]);
+  return f(a[0], a[1], a[2], a[3], a[4], a[5]);
+}
+
 function __commonArrayBufferViews(buf: any): any[] {
   const src: Uint8Array = buf;
   const ab: ArrayBuffer = src.buffer;
