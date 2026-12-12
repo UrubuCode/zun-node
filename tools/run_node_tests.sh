@@ -37,11 +37,25 @@
 # Usage:
 #   tools/run_node_tests.sh --zun <path> [--ext <lib>] [--tag v25.0.0]
 #       [--module fs|path|events|buffer|string_decoder|stream|readline] [--limit N] [--timeout 20]
+#
+# Selecting tests (tools/select_tests.sh drives these over several modules):
+#   --filter REGEX     only the files whose name matches the extended regex
+#   --failed           only the files the committed RESULTS.md records as failing
+#   --shard I/N        the I-th of N interleaved slices of what is left
+#   --list             print the selected names and stop
+#   --node-src DIR     read tests and fixtures from a nodejs/node checkout at the
+#                      same tag instead of downloading them one by one
+#   --tsv FILE         append `module<TAB>name<TAB>pass|fail<TAB>row` lines to FILE
+#   --from-tsv FILE    run nothing: render the report from such lines (of every
+#                      shard, concatenated)
+# RESULTS.md and the README block describe a whole corpus, so they are written
+# only by a run that selected all of it.
 set -u
 
 ZUN=""; EXT=""; TAG="v25.0.0"; MODULE="fs"; LIMIT=0; TIMEOUT=20
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JOBS="${JOBS:-}"
+FILTER=""; FAILED=0; SHARD=""; LIST_ONLY=0; NODE_SRC="${ZUN_NODE_SRC:-}"; TSV=""; FROM_TSV=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --zun) ZUN="$2"; shift 2;;
@@ -51,6 +65,13 @@ while [ $# -gt 0 ]; do
     --limit) LIMIT="$2"; shift 2;;
     --timeout) TIMEOUT="$2"; shift 2;;
     --jobs) JOBS="$2"; shift 2;;
+    --filter) FILTER="$2"; shift 2;;
+    --failed) FAILED=1; shift;;
+    --shard) SHARD="$2"; shift 2;;
+    --list) LIST_ONLY=1; shift;;
+    --node-src) NODE_SRC="$2"; shift 2;;
+    --tsv) TSV="$2"; shift 2;;
+    --from-tsv) FROM_TSV="$2"; shift 2;;
     *) echo "unknown argument: $1" >&2; exit 2;;
   esac
 done
@@ -291,6 +312,7 @@ if [ "$MODULE" = worker_threads ] && [ "$TIMEOUT" = 20 ]; then TIMEOUT=240; fi
 if [ "$MODULE" = perf_hooks ] && [ "$TIMEOUT" = 20 ]; then TIMEOUT=120; fi
 # `node:test` files spawn `node --test` children, each bundled on demand.
 if [ "$MODULE" = test_runner ] && [ "$TIMEOUT" = 20 ]; then TIMEOUT=300; fi
+if [ "$LIST_ONLY" = 1 ] || [ -n "$FROM_TSV" ]; then ZUN="${ZUN:-none}"; EXT="${EXT:-none}"; fi
 [ -n "$ZUN" ] || { echo "usage: --zun <path> [--ext <lib>] [--module fs|path|events|os|buffer|string_decoder]" >&2; exit 2; }
 case "$KIND" in
   extension)
@@ -354,18 +376,26 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/test/parallel" "$WORK/bundles" "$WORK/test/fixtures"
 
-if [ -f "$FIXTURES" ]; then
+# One file of the Node checkout, by repository-relative path. A non-ASCII path
+# (`copy/utf/新建文件夹/`) is percent-encoded in the URL, and the body is written
+# by the shell: a native Windows curl cannot open a UTF-8 `-o` path.
+fetch_node_file() {
+  if [ -n "$NODE_SRC" ]; then
+    cat "$NODE_SRC/$1" > "$2" 2>/dev/null
+  else
+    curl -fsSL --max-time "$TIMEOUT" \
+      "https://raw.githubusercontent.com/nodejs/node/$TAG/$(printf '%s' "$1" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("%%%02X", ord($1))/ge')" > "$2" 2>/dev/null
+  fi
+}
+
+if [ -f "$FIXTURES" ] && [ "$LIST_ONLY" = 0 ] && [ -z "$FROM_TSV" ]; then
   while IFS= read -r fixture; do
     fixture="$(printf '%s' "$fixture" | tr -d '[:space:]')"
     [ -n "$fixture" ] || continue
     case "$fixture" in \#*) continue;; esac
     mkdir -p "$(dirname "$WORK/$fixture")"
-    # Fetched concurrently: `crypto` lists over a hundred key files. A
-    # non-ASCII path (`copy/utf/新建文件夹/`) is percent-encoded in the URL, and
-    # the body is written by the shell: a native Windows curl cannot open a
-    # UTF-8 `-o` path.
-    ( curl -fsSL --max-time "$TIMEOUT" \
-        "https://raw.githubusercontent.com/nodejs/node/$TAG/$(printf '%s' "$fixture" | LC_ALL=C perl -pe 's/([\x80-\xff])/sprintf("%%%02X", ord($1))/ge')" > "$WORK/$fixture" \
+    # Fetched concurrently: `crypto` lists over a hundred key files.
+    ( fetch_node_file "$fixture" "$WORK/$fixture" \
         || echo "warning: could not download fixture $fixture" >&2 ) &
   done < "$FIXTURES"
   wait
@@ -423,10 +453,37 @@ while IFS= read -r line; do
     case "$line" in *"$prefix"*) NAMES+=("$line"); break;; esac
   done
 done < "$LIST"
+FULL_TOTAL=${#NAMES[@]}
 if [ "$LIMIT" -gt 0 ] && [ "${#NAMES[@]}" -gt "$LIMIT" ]; then
   NAMES=("${NAMES[@]:0:$LIMIT}")
 fi
+if [ -n "$FILTER" ] || [ "$FAILED" = 1 ]; then
+  picked=()
+  for name in ${NAMES[@]+"${NAMES[@]}"}; do
+    if [ -n "$FILTER" ] && ! [[ "$name" =~ $FILTER ]]; then continue; fi
+    if [ "$FAILED" = 1 ] && grep -qF "| \`$name\` | ✅" "$RESULTS" 2>/dev/null; then continue; fi
+    picked+=("$name")
+  done
+  NAMES=(${picked[@]+"${picked[@]}"})
+fi
+if [ -n "$SHARD" ]; then
+  [[ "$SHARD" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] \
+    || { echo "bad --shard '$SHARD': expected I/N with 1 <= I <= N" >&2; exit 2; }
+  part="${BASH_REMATCH[1]}"; parts="${BASH_REMATCH[2]}"; picked=(); k=0
+  for name in ${NAMES[@]+"${NAMES[@]}"}; do
+    [ $(( k % parts )) -eq $(( part - 1 )) ] && picked+=("$name")
+    k=$((k + 1))
+  done
+  NAMES=(${picked[@]+"${picked[@]}"})
+fi
 TOTAL=${#NAMES[@]}
+if [ "$LIST_ONLY" = 1 ]; then
+  [ "$TOTAL" -eq 0 ] || printf '%s\n' "${NAMES[@]}"
+  exit 0
+fi
+if [ "$TOTAL" -eq 0 ] && [ "$FULL_TOTAL" -gt 0 ]; then
+  echo "$MODULE: nothing selected"; exit 0
+fi
 [ "$TOTAL" -gt 0 ] || { echo "no tests matching $PATTERN in $LIST" >&2; exit 2; }
 
 # Each test runs in its own job and writes one result file; the rows are joined
@@ -437,7 +494,7 @@ mkdir -p "$WORK/rows"
 run_one() {
   local i="$1" name="$2" src bundle bundle_err err code low short
   src="$WORK/test/parallel/$name"
-  if ! curl -fsSL --max-time "$TIMEOUT" "$RAW/$name" -o "$src" 2>/dev/null; then
+  if ! fetch_node_file "test/parallel/$name" "$src"; then
     printf 'fail\t| `%s` | ⚠️ download failed | %s |\n' "$name" "$RAW/$name" > "$WORK/rows/$i"
     echo "[$i/$TOTAL] $name: download failed" >&2
     return
@@ -448,7 +505,7 @@ run_one() {
   local sibling
   for sibling in $(grep -o "require('\./test-[A-Za-z0-9._-]*\.js')" "$src" | sed "s|require('\./||; s|')||"); do
     [ -f "$WORK/test/parallel/$sibling" ] && continue
-    curl -fsSL --max-time "$TIMEOUT" "$RAW/$sibling" -o "$WORK/test/parallel/$sibling.part" 2>/dev/null \
+    fetch_node_file "test/parallel/$sibling" "$WORK/test/parallel/$sibling.part" \
       && mv -f "$WORK/test/parallel/$sibling.part" "$WORK/test/parallel/$sibling"
   done
 
@@ -512,6 +569,11 @@ run_one() {
 i=0
 for name in "${NAMES[@]}"; do
   i=$((i + 1))
+  if [ -n "$FROM_TSV" ]; then
+    awk -F'\t' -v m="$MODULE" -v t="$name" '$1 == m && $2 == t { print $3 "\t" $4; exit }' "$FROM_TSV" > "$WORK/rows/$i"
+    [ -s "$WORK/rows/$i" ] || { echo "$MODULE: $FROM_TSV has no result for $name" >&2; exit 1; }
+    continue
+  fi
   while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n 2>/dev/null || true; done
   run_one "$i" "$name" &
 done
@@ -526,7 +588,12 @@ while [ "$i" -lt "$TOTAL" ]; do
   IFS=$'\t' read -r status row < "$WORK/rows/$i"
   [ "$status" = "pass" ] && PASS=$((PASS + 1))
   ROWS+="$row"$'\n'
+  [ -z "$TSV" ] || printf '%s\t%s\t%s\t%s\n' "$MODULE" "${NAMES[$((i - 1))]}" "$status" "$row" >> "$TSV"
 done
+if [ "$TOTAL" -ne "$FULL_TOTAL" ]; then
+  echo "$MODULE: $PASS/$TOTAL selected tests passing ($FULL_TOTAL in the corpus; report not rewritten)"
+  exit 0
+fi
 
 # Percentage to one decimal and a 24-cell bar, with integer arithmetic.
 PCT10=$((PASS * 1000 / TOTAL)); WHOLE=$((PCT10 / 10)); FRAC=$((PCT10 % 10))
