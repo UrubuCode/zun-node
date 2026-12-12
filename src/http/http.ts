@@ -2306,6 +2306,19 @@ function __httpServerOnHeaders(conn: any, info: any): any {
   }
   req.res = res;
 
+  // `parserOnIncoming`: an HTTP/1.1 request without `Host` is a 400 unless
+  // the server opted out with `requireHostHeader: false`.
+  if (
+    Number(info.versionMajor) === 1 &&
+    Number(info.versionMinor) === 1 &&
+    server.requireHostHeader !== false &&
+    req.headers.host === undefined
+  ) {
+    res.writeHead(400, { Connection: "close" });
+    res.end();
+    return 0;
+  }
+
   // 100-continue and the `Expect` header.
   const expect: any = req.headers["expect"];
   if (expect !== undefined && Number(info.versionMajor) === 1 && Number(info.versionMinor) >= 1) {
@@ -3139,7 +3152,9 @@ function __httpClientInit(self: any, input: any, opts: any, cb: any): void {
         self.destroy(new AbortError(undefined, { cause: signal.reason }));
       });
     } else {
-      signal.addEventListener("abort", function (): void {
+      // Through `events.addAbortListener`, which records the listener so that
+      // `events.getEventListeners(signal, 'abort')` can count it.
+      __eventsAddAbortListener(signal, function (): void {
         self.destroy(new AbortError(undefined, { cause: signal.reason }));
       });
     }
