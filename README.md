@@ -605,7 +605,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-timers:start -->
 ### Node.js v25 `timers` compatibility
 
-`███████████████░░░░░░░░░` **65.5%** — 38 / 58 Node `test-timers*` tests passing
+`██████████████████████░░` **94.8%** — 55 / 58 Node `test-timers*` tests passing
 <!-- node-timers:end -->
 
 > `timers` is the first module whose *substance* was already in the engine: the

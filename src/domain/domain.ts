@@ -529,14 +529,19 @@ function __domainEmit(target: any, type: any, args: any[]): boolean {
 // has: a `process.nextTick` entry, a `Timeout` and an `Immediate`. The throw is
 // routed from *inside* the domain, because `__domCaptureCallback` finds the
 // domain through `process.domain`.
-function __domainRunCallback(d: any, fn: any, args: any[]): void {
+// Answers whether the callback threw (and the error went to the domain):
+// src/timers/timers.ts restarts its immediate pass after such a throw.
+function __domainRunCallback(d: any, fn: any, args: any[]): boolean {
   __domEnter(d);
+  let threw: boolean = false;
   try {
     __evCall(fn, args);
   } catch (error) {
+    threw = true;
     __domFatal(error);
   }
   __domExit(d);
+  return threw;
 }
 
 // `process.setUncaughtExceptionCaptureCallback` once `domain` is loaded. Node

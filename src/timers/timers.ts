@@ -213,6 +213,9 @@ class Timeout {
   // `unref()` then throws), so it is a declared field under this
   // implementation's `_`-prefix instead. It stays `null` whenever `node:domain`
   // is not in the bundle.
+  // The `AsyncLocalStorage` stores current when the timer was created, restored
+  // around its callback; see `__timerContextHooks`.
+  _asyncContext: any;
   _domain: any;
 
   constructor(callback: any, after: any, args: any, isRepeat: boolean, isRefed: boolean) {
@@ -238,6 +241,7 @@ class Timeout {
     this._handle = -1;
     this._enrolled = false;
     this._domain = __domainHooks.active;
+    this._asyncContext = __timerCaptureContext();
   }
 
   // `refresh()` restarts the countdown from now. Node routes it through
@@ -257,10 +261,15 @@ class Timeout {
     return this;
   }
 
+  // `t.unref.bind({})` (test-timers-unref.js) calls this with a receiver that
+  // is not a Timeout; Node's `if (this[kRefed])` is then a no-op. A typed
+  // `this._refed` read on a foreign receiver throws "Cannot read private
+  // member" in this engine, so the receiver is read through `any`.
   unref(): any {
-    if (this._refed) {
-      this._refed = false;
-      if (this._enrolled) __timerState.refs = Number(__timerState.refs) - 1;
+    const self: any = this;
+    if (self._refed === true) {
+      self._refed = false;
+      if (self._enrolled) __timerState.refs = Number(__timerState.refs) - 1;
     }
     return this;
   }
@@ -315,6 +324,7 @@ class Immediate {
   _handle: number;
   _enrolled: boolean;
   // The domain this immediate was created in; see `Timeout._domain`.
+  _asyncContext: any;
   _domain: any;
 
   constructor(callback: any, args: any) {
@@ -329,6 +339,7 @@ class Immediate {
     this._handle = -1;
     this._enrolled = false;
     this._domain = __domainHooks.active;
+    this._asyncContext = __timerCaptureContext();
   }
 
   ref(): any {
@@ -447,7 +458,34 @@ function __timerUnenrol(timer: any): void {
 // `__domainHooks` in ../events/events.ts).
 // `receiver` is the Timeout/Immediate itself: Node calls the callback with the
 // timer as `this` (test-timers-this.js).
+// `AsyncLocalStorage` propagation. Node's timers are async resources: the
+// context frame current when a timer is created is the one its callback runs
+// in (test-timers-clearImmediate-als.js). `src/async_hooks/async_hooks.ts`
+// fills these two hooks when it is in the bundle: `capture()` snapshots every
+// live store, `run(snapshot, fn)` runs `fn` inside it and restores afterwards.
+// Both stay `null` otherwise, and a timer then carries `null`.
+const __timerContextHooks: any = { capture: null, run: null };
+
+function __timerCaptureContext(): any {
+  const capture: any = __timerContextHooks.capture;
+  if (capture === null || capture === undefined) return null;
+  return __evCall(capture, []);
+}
+
 function __timerInvoke(callback: any, args: any, domain: any, receiver?: any): void {
+  const context: any = receiver === undefined || receiver === null ? null : receiver._asyncContext;
+  const run: any = __timerContextHooks.run;
+  if (context !== null && context !== undefined && run !== null && run !== undefined) {
+    __evCall(run, [context, () => { __timerInvokeInner(callback, args, domain, receiver); }]);
+    return;
+  }
+  __timerInvokeInner(callback, args, domain, receiver);
+}
+
+// Set when a domain-routed callback threw; read by `__timerFireImmediate`.
+const __timerDomainThrow: any = { threw: false };
+
+function __timerInvokeInner(callback: any, args: any, domain: any, receiver?: any): void {
   const passed: any[] = [];
   if (args !== undefined && args !== null) {
     const count: number = Number(args.length);
@@ -455,7 +493,8 @@ function __timerInvoke(callback: any, args: any, domain: any, receiver?: any): v
   }
   const hook: any = __domainHooks.callback;
   if (domain !== null && domain !== undefined && hook !== null && hook !== undefined) {
-    __evCall(hook, [domain, callback, passed]);
+    // The hook answers whether the callback threw into the domain.
+    if (__evCall(hook, [domain, callback, passed]) === true) __timerDomainThrow.threw = true;
     return;
   }
   __evCallOn(callback, receiver, passed);
@@ -546,11 +585,42 @@ function __timerFireImmediate(idArg: any): void {
   const callback: any = immediate._onImmediate;
   __timerClearImmediate(immediate);
   if (callback === undefined || callback === null) return;
+  let threw: boolean = false;
+  __timerDomainThrow.threw = false;
   try {
     __timerInvoke(callback, immediate._argv, immediate._domain, immediate);
   } catch (error) {
+    threw = true;
     __timerReportUncaught(error);
   }
+  if (__timerDomainThrow.threw === true) threw = true;
+  __timerDomainThrow.threw = false;
+  // `processImmediate` in lib/internal/timers.js runs the `nextTick` queue
+  // between two immediates, but not before the *first* one of a pass, and an
+  // uncaught throw starts a new pass over the rest of the queue. So after a
+  // throw the next immediate runs before any tick the failed one queued
+  // (test-timers-immediate-queue-throw.js). Each immediate is its own engine
+  // macrotask here, so that next one is fired synchronously.
+  if (threw) {
+    const next: any = __timerNextImmediateAfter(Number(immediate._id));
+    if (next !== null) __timerFireImmediate(next._id);
+  }
+}
+
+// The pending `Immediate` armed soonest after id `after`, or `null`.
+function __timerNextImmediateAfter(after: number): any {
+  const live: any = __timerState.live;
+  let best: any = null;
+  for (const key of Object.keys(live)) {
+    const entry: any = live[key];
+    if (entry === undefined || entry === null) continue;
+    if (!(entry instanceof Immediate)) continue;
+    if (entry._destroyed) continue;
+    const id: number = Number(entry._id);
+    if (id <= after) continue;
+    if (best === null || id < Number(best._id)) best = entry;
+  }
+  return best;
 }
 
 // Is anything other than `self` keeping the loop open? `__timerState.refs`
@@ -891,6 +961,7 @@ function __timerDetachAbort(record: any): void {
   if (signal === undefined || signal === null) return;
   if (handler === undefined || handler === null) return;
   signal.removeEventListener("abort", handler);
+  __eventsTrackTargetListener(signal, "abort", handler, false);
   record.handler = undefined;
 }
 
@@ -1013,6 +1084,7 @@ function __timerAttachAbort(record: any): void {
   record.handler = handler;
   const signal: any = record.signal;
   signal.addEventListener("abort", handler);
+  __eventsTrackTargetListener(signal, "abort", handler, true);
   __timerAbortHandlers.byKey[key] = handler;
 }
 
@@ -1074,6 +1146,9 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
       const current: any = __timerIntervalState.records[key];
       if (current === undefined || current === null) return;
       current.aborted = true;
+      // Node's onCancel: `clearInterval(interval)`. Ticks already counted are
+      // still yielded, but no new ones accumulate while the consumer is busy.
+      __timerClearTimeout(interval);
       const waiter: any = current.waiter;
       if (waiter !== undefined && waiter !== null) {
         current.waiter = undefined;
@@ -1081,6 +1156,7 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
       }
     };
     signal.addEventListener("abort", abortHandler);
+    __eventsTrackTargetListener(signal, "abort", abortHandler, true);
   }
 
   try {
@@ -1103,6 +1179,7 @@ async function* __timerPromiseInterval(after?: any, value?: any, options?: any):
     delete records[key];
     if (signal !== undefined && signal !== null && abortHandler !== undefined) {
       signal.removeEventListener("abort", abortHandler);
+      __eventsTrackTargetListener(signal, "abort", abortHandler, false);
     }
   }
 }
@@ -1210,6 +1287,17 @@ const __node_timers: any = {
   g.clearTimeout = clearTimeout;
   g.clearInterval = clearInterval;
   g.clearImmediate = clearImmediate;
+}
+
+// `lib/timers.js` defines `setTimeout[promisify.custom]` and
+// `setImmediate[promisify.custom]` as the `timers/promises` functions, so
+// `util.promisify(timers.setTimeout) === timersPromises.setTimeout`.
+{
+  const custom: any = Symbol.for("nodejs.util.promisify.custom");
+  const timeoutFn: any = __node_timers.setTimeout;
+  timeoutFn[custom] = __node_timers_promises.setTimeout;
+  const immediateFn: any = __node_timers.setImmediate;
+  immediateFn[custom] = __node_timers_promises.setImmediate;
 }
 
 // `internal/timers`, reduced to the one constant Node's own tests read from it.

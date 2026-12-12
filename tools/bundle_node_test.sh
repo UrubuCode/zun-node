@@ -280,6 +280,8 @@ test __node_test test
 test/reporters __node_test_reporters -
 internal/test_runner/utils __node_internal_test_runner_utils -
 internal/timers __node_internal_timers -
+internal/linkedlist __node_internal_linkedlist -
+internal/event_target __node_internal_event_target NodeEventTarget
 v8 __node_v8 Serializer,Deserializer,DefaultSerializer,DefaultDeserializer,GCProfiler
 tty __node_tty ReadStream,WriteStream
 internal/tty __node_internal_tty -
@@ -546,6 +548,8 @@ internal/util/inspect src/readline/readline.ts
 [.][.]/common/child_process src/stream/stream.ts
 [.][.]/common/child_process src/child_process/child_process.ts
 [.][.]/common/child_process tools/harness/child_process_common.ts
+internal/linkedlist tools/harness/linkedlist.ts
+internal/event_target tools/harness/event_target.ts
 tty src/buffer/buffer.ts
 tty src/string_decoder/string_decoder.ts
 tty src/stream/stream.ts
@@ -779,6 +783,63 @@ DECLARE_DERIVED_FIELDS='
   }
   for my $e (sort { $b->[0] <=> $a->[0] } @edits) { substr($src, $e->[0], 0) = $e->[1]; }
   print $src;
+'
+
+# A closure that reads a block-scoped `const` declared *after* it, or inside
+# that `const`'s own initializer, sees `undefined` in this engine
+# (https://github.com/UrubuCode/zun/issues/147,
+# https://github.com/UrubuCode/zun/issues/103):
+#
+#     const fn = () => clearImmediate(immediate);
+#     const immediate = setImmediate(fn);   // fn sees undefined
+#
+# while a `let` declared *before* the closure and assigned afterwards is seen.
+# So each indented `const NAME =` whose name is read earlier in its own block,
+# or in its own multi-line initializer, becomes `NAME =`, and `let NAME: any;`
+# is prepended to the first statement of that block that mentions it. Line
+# numbers do not move. Top-level bindings are module globals and already work,
+# so only indented declarations are touched.
+HOIST_FORWARD_CONSTS='
+  my @l = <STDIN>;
+  for (my $i = 0; $i < @l; $i++) {
+    next unless $l[$i] =~ /^(\s+)const\s+([A-Za-z_\$][\w\$]*)\s*(?::\s*any\s*)?=(?!=)/;
+    my ($ind, $name, $head) = ($1, $2, length($&));
+    my $first = -1;
+    for (my $j = $i - 1; $j >= 0; $j--) {
+      my $t = $l[$j];
+      next if $t =~ m{^\s*(?://.*)?$};
+      $t =~ s{\s//.*}{};
+      $t =~ /^(\s*)/;
+      last if length($1) < length($ind);
+      $first = $j if $t =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+    }
+    if ($first < 0) {
+      # The own initializer, which may span the deeper-indented lines below.
+      my $self = substr($l[$i], $head) =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+      for (my $j = $i + 1; !$self && $j < @l; $j++) {
+        next if $l[$j] =~ /^\s*$/;
+        $l[$j] =~ /^(\s*)/;
+        last if length($1) <= length($ind);
+        $self = 1 if $l[$j] =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+      }
+      # A hoisted `function` declaration later in the block that reads it.
+      my $infn = 0;
+      for (my $j = $i + 1; !$self && $j < @l; $j++) {
+        next if $l[$j] =~ /^\s*$/;
+        $l[$j] =~ /^(\s*)/;
+        last if length($1) < length($ind);
+        if (length($1) == length($ind)) { $infn = $l[$j] =~ /^\s*(?:async\s+)?function\b/; }
+        $self = 1 if $infn && $l[$j] =~ /(?<![.\w\$])\Q$name\E(?![\w\$])/;
+      }
+      next unless $self;
+      $first = $i;
+    }
+    my $cut = $first;
+    while ($cut > 0) { $l[$cut] =~ /^(\s*)/; last if $l[$cut] !~ /^\s*$/ && length($1) <= length($ind); $cut--; }
+    $l[$i] =~ s/^(\s+)const\s+([A-Za-z_\$][\w\$]*)\s*(?::\s*any\s*)?=/$1$2 =/;
+    $l[$cut] =~ s/^(\s*)/$1let $name: any; /;
+  }
+  print @l;
 '
 
 UNPACK_MODULE_DESTRUCTURING='
@@ -1159,6 +1220,15 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # inlined modules are not written against it.
   printf "s/^'use strict';[[:space:]]*$//\n"
   printf 's/^"use strict";[[:space:]]*$//\n'
+  # `[].slice.call(arguments)`: a method read off an array literal is
+  # `type Array has no fields` (https://github.com/UrubuCode/zun/issues/17).
+  # `Array.from(arguments)` is the same copy (test-timers-args.js).
+  printf 's/\\[\\]\\.slice\\.call(arguments)/Array.from(arguments)/g\n'
+  # `eval('%%OptimizeFunctionOnNextCall(f)')` and friends are V8 natives
+  # syntax (`--allow-natives-syntax`): optimisation hints with no observable
+  # effect, and `eval` of a string is refused by this engine. They become
+  # `undefined` (test-timers-now.js, test-timers-fast-calls.js).
+  printf "s/eval('%%[A-Za-z]*([^()']*)')/undefined/g\n"
 
   # `../common` and `../common/fixtures` are bound by the harness itself.
   printf "s#^\\(const\\|let\\|var\\)[[:space:]]\\{1,\\}common[[:space:]]*=[[:space:]]*require('\\.\\./common')[[:space:]]*;[[:space:]]*\$##\n"
@@ -1870,9 +1940,15 @@ $obj
   # quoted string (`'Assertion failed: console.assert ...'` in
   # test-console.js). The perl pass puts the name back inside single- and
   # double-quoted literals; nothing a test writes spells `__zunConsole` itself.
-  perl -pe "$CALL_STREAM_CLASSES" "$SRC" | sed -f "$REWRITE" \
-    | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t/ge' \
+  # Likewise a `require('...')` inside a double-quoted literal is the source of
+  # a `-e`/`-pe` child (test-timers-immediate-promisified.js), which bundles it
+  # itself: it is masked before the rewrite and put back after it.
+  perl -pe "$CALL_STREAM_CLASSES" "$SRC" \
+    | perl -pe 's/("(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#\brequire\(#__zunStrRequire(#g; $t/ge' \
+    | sed -f "$REWRITE" \
+    | perl -pe 's/(\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*")/my $t = $1; $t =~ s#__zunConsole#console#g; $t =~ s#__zunStrRequire\(#require(#g; $t/ge' \
     | awk -v CANONS="$(printf '%s\n' "$MODULE_SPECS" | awk 'NF >= 3 && $3 != "-" { printf "%s=%s;", $2, $3 }')" "$UNPACK_MODULE_DESTRUCTURING" | LIB_MEMBERS="$LIB_MEMBERS" perl -e "$DECLARE_DERIVED_FIELDS" \
+    | perl -e "$HOIST_FORWARD_CONSTS" \
     | perl -e "$RENAME_BLOCK_LOCALS"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
@@ -1984,8 +2060,13 @@ fi
 
 # Any `require` left over means the test needs a module the bundler does not
 # know; fail loudly rather than letting the engine report a mystery.
-if grep -n "require(" "$OUT" | grep -v "^[0-9]*: *[*/]" >/dev/null 2>&1; then
+# A `require(` inside a one-line string literal (the source text of a `-pe`
+# child, as in test-timers-timeout-promisified.js) is text, not a call.
+unresolved_requires() {
+  perl -ne 'my $t = $_; $t =~ s{\x27(?:[^\x27\\\n]|\\.)*\x27|"(?:[^"\\\n]|\\.)*"}{""}g; print "$.:$_" if $t =~ /require\(/ && $t !~ m{^\s*[*/]};' "$OUT"
+}
+if [ -n "$(unresolved_requires)" ]; then
   echo "bundle_node_test.sh: unresolved require() in $(basename "$SRC"):" >&2
-  grep -n "require(" "$OUT" | grep -v "^[0-9]*: *[*/]" >&2 || true
+  unresolved_requires >&2 || true
   exit 1
 fi

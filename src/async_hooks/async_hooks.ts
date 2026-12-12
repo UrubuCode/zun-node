@@ -75,6 +75,7 @@ class AsyncLocalStorage {
   alsDisabled: boolean = false;
 
   constructor(options?: any) {
+    __alsInstances.push(this);
     // Node 24 accepts `{ defaultValue, name }`. `defaultValue` is what
     // `getStore()` answers outside any run; `name` is diagnostic only.
     if (options !== undefined && options !== null && typeof options === "object") {
@@ -147,6 +148,68 @@ class AsyncLocalStorage {
     this.alsStore = undefined;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Propagation through timers
+// ---------------------------------------------------------------------------
+//
+// The one async edge this library owns end to end is a timer: `Timeout` and
+// `Immediate` are created and fired by src/timers/timers.ts. Node runs a timer
+// callback in the context frame that was current when the timer was created,
+// so the stores are snapshotted at creation and re-entered around the
+// callback. This is Node's semantics for that edge, not a leak: the previous
+// values are restored when the callback returns or throws. Promise
+// continuations are still not covered (see the header).
+const __alsInstances: any[] = [];
+
+// A snapshot of every store that is entered, or `null` when none is.
+function __alsCapture(): any {
+  let snapshot: any = null;
+  const count: number = Number(__alsInstances.length);
+  for (let i = 0; i < count; i++) {
+    const als: any = __alsInstances[i];
+    if (!als.alsEntered || als.alsDisabled) continue;
+    if (snapshot === null) snapshot = [];
+    snapshot.push({ als: als, store: als.alsStore });
+  }
+  return snapshot;
+}
+
+// Run `fn` with the stores of `snapshot` entered, then restore every store as
+// it was. A store absent from the snapshot is run outside, as Node's frame
+// switch does.
+function __alsRunIn(snapshot: any, fn: any): void {
+  const saved: any[] = [];
+  const count: number = Number(__alsInstances.length);
+  for (let i = 0; i < count; i++) {
+    const als: any = __alsInstances[i];
+    saved.push({ als: als, entered: als.alsEntered, store: als.alsStore, disabled: als.alsDisabled });
+    als.alsEntered = false;
+    als.alsStore = undefined;
+  }
+  const entries: number = Number(snapshot.length);
+  for (let i = 0; i < entries; i++) {
+    const entry: any = snapshot[i];
+    const als: any = entry.als;
+    als.alsEntered = true;
+    als.alsStore = entry.store;
+    als.alsDisabled = false;
+  }
+  try {
+    __evCall(fn, []);
+  } finally {
+    for (let i = 0; i < count; i++) {
+      const record: any = saved[i];
+      const als: any = record.als;
+      als.alsEntered = record.entered;
+      als.alsStore = record.store;
+      als.alsDisabled = record.disabled;
+    }
+  }
+}
+
+__timerContextHooks.capture = __alsCapture;
+__timerContextHooks.run = __alsRunIn;
 
 // A rest parameter is a real array through an `any` binding now, but it is
 // copied before being forwarded so a callee that mutates it cannot reach the

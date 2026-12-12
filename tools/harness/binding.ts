@@ -51,11 +51,16 @@ const __harnessBufferBinding: any = {
 // as `getLibuvNow()`, libuv's integer millisecond count since the loop started.
 // The scheduling toggles are accepted and ignored: this platform's loop is the
 // engine's own, and `src/timers/timers.ts` keeps the ref accounting.
-// The monotonic clock the engine's timers run on, floored to whole
-// milliseconds: a 1 ms timer then always reads at least 1 later.
+// The clock the engine's timers run on is the VM's *virtual* clock, which
+// `Date.now()` follows and `performance.now()` does not (it is real time, and
+// in this engine an epoch-based value). Measured from the start of the run and
+// floored to whole milliseconds, like libuv's loop time: a 1 ms timer then
+// always reads at least 1 later, and the value stays below 2^26
+// (test-timers-now.js, test-timers-ordering.js).
+const __harnessLoopStart: any = { ms: Number(Date.now()) };
 const __harnessTimersBinding: any = {
   getLibuvNow(): number {
-    return Math.floor(performance.now());
+    return Math.floor(Number(Date.now()) - Number(__harnessLoopStart.ms));
   },
   scheduleTimer(duration: any): void {},
   toggleTimerRef(value: any): void {},

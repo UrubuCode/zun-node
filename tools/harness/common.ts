@@ -449,11 +449,25 @@ const common: any = {
     child.stdout.on("data", (data: any) => {
       state.stdout = state.stdout + String(data);
     });
+    // A child that re-runs a script through `process.execPath` is bundled
+    // first, which on a loaded machine outlasts the settle loop's I/O deadline
+    // (test-timers-immediate-promisified.js). It holds `__ioPatience` until it
+    // ends, as a starting `Worker` does; the runner's timeout is the guard.
+    const held: any = { on: true };
+    __ioPatience.holders = Number(__ioPatience.holders) + 1;
+    const release = (): void => {
+      if (held.on) {
+        held.on = false;
+        __ioPatience.holders = Number(__ioPatience.holders) - 1;
+      }
+    };
     return new Promise((resolve: any, reject: any) => {
       child.on("close", (code: any, signal: any) => {
+        release();
         resolve({ code: code, signal: signal, stderr: state.stderr, stdout: state.stdout });
       });
       child.on("error", (code: any, signal: any) => {
+        release();
         reject({ code: code, signal: signal, stderr: state.stderr, stdout: state.stdout });
       });
     });
