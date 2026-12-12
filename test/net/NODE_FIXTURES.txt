@@ -1,0 +1,2 @@
+# Fixtures test-net-* files open (downloaded next to the tests).
+test/fixtures/empty.txt

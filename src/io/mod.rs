@@ -415,6 +415,11 @@ unsafe extern "C" fn listen(args: *const ZunValue, n: usize, out: *mut ZunValue)
         let dual = SocketAddr::new(std::net::Ipv6Addr::UNSPECIFIED.into(), port);
         match listen_on(&dual, backlog, false, exclusive) {
             Ok(text) => text,
+            // The fallback is for a machine without IPv6 only. Where an IPv6
+            // socket can be opened, the failure is the port's (taken or
+            // forbidden), and binding `0.0.0.0` beside a dual-stack listener
+            // would hide the `EADDRINUSE` (test-net-server-try-ports.js).
+            Err(text) if ipv6_available() => text,
             Err(_) => {
                 let v4 = SocketAddr::new(std::net::Ipv4Addr::UNSPECIFIED.into(), port);
                 match listen_on(&v4, backlog, false, exclusive) {
@@ -440,6 +445,18 @@ unsafe extern "C" fn listen(args: *const ZunValue, n: usize, out: *mut ZunValue)
     unsafe { ret_str(out, &payload) }
 }
 
+/// Whether this machine can open an IPv6 socket at all. Probing does not
+/// touch the recorded error of the call that failed before it.
+fn ipv6_available() -> bool {
+    match sys::socket(true) {
+        Ok(raw) => {
+            sys::close(raw);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// The address `ioListen` binds: an IP literal, or the family's wildcard when
 /// the caller gave none. A bare `"6"` asks for the IPv6 wildcard, which is how
 /// `server.listen(port)` with `ipv6Only` reaches `::`.
@@ -462,8 +479,10 @@ fn listen_on(
     let ipv6 = addr.is_ipv6();
     let raw = sys::socket(ipv6).map_err(|err| fail_io("socket", &err, ""))?;
     // Node binds with SO_REUSEADDR unless `exclusive` was asked for, which is
-    // what lets a test rebind a just-closed port.
-    if !exclusive {
+    // what lets a test rebind a just-closed port. Not on Windows: there
+    // SO_REUSEADDR lets a second socket bind a port that is *actively
+    // listening* (libuv never sets it there), so `EADDRINUSE` never came.
+    if !exclusive && cfg!(not(windows)) {
         let _ = sys::set_reuse_addr(raw, true);
     }
     if ipv6 {
@@ -597,6 +616,17 @@ unsafe extern "C" fn connect(args: *const ZunValue, n: usize, out: *mut ZunValue
         // SAFETY: `out` is a writable Str return.
         return unsafe { ret_str(out, &fail_code("connect", "EINVAL", address)) };
     };
+    // libuv on Windows dials the loopback for an unspecified address
+    // (`uv__convert_to_localhost_if_unspecified`); Winsock itself refuses it
+    // with `EADDRNOTAVAIL`. test-net-listen-ipv6only.js connects to `0.0.0.0`.
+    let ip = if cfg!(windows) && ip.is_unspecified() {
+        match ip {
+            std::net::IpAddr::V4(_) => std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            std::net::IpAddr::V6(_) => std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+        }
+    } else {
+        ip
+    };
     let target = SocketAddr::new(ip, port);
     let payload = match connect_to(id, &target, local_address, local_port) {
         Ok(text) => text,
@@ -637,7 +667,11 @@ fn connect_to(
                 }
             }
         };
-        let _ = sys::set_reuse_addr(raw, true);
+        // See `listen_on`: on Windows SO_REUSEADDR would let two sockets
+        // share an in-use local port.
+        if cfg!(not(windows)) {
+            let _ = sys::set_reuse_addr(raw, true);
+        }
         if let Err(err) = sys::bind(raw, &SocketAddr::new(ip, local_port)) {
             sys::close(raw);
             return Err(fail_io("bind", &err, &format!("{ip}:{local_port}")));
@@ -1132,8 +1166,12 @@ fn connect_pipe_to(id: i64, path: &str) -> String {
     }
     let (raw, connected) = match pipe::connect(path) {
         Ok(pair) => pair,
+        // Something exists at the path but it cannot be a socket we can
+        // dial (too long for `sun_path`, which is how a regular file deep in
+        // a fixtures tree arrives): libuv reports a refused connect for a
+        // path that is not a listening pipe (test-net-pipe-connect-errors.js).
         Err(err) if err.kind() == io::ErrorKind::InvalidInput => {
-            return fail_code("connect", "EINVAL", path)
+            return fail_code("connect", "ECONNREFUSED", path)
         }
         Err(err) => return fail_io("connect", &err, path),
     };

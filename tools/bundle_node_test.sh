@@ -291,6 +291,7 @@ internal/dgram __node_internal_dgram -
 cluster __node_cluster -
 [.][.]/common/udp __node_harness_udp -
 [.][.]/common/dns __node_harness_dns -
+[.][.]/common/net __node_harness_net -
 internal/test/binding __node_internal_test_binding -
 internal/errors __node_internal_errors -
 [.][.]/common/internet __node_harness_internet -
@@ -627,6 +628,7 @@ internal/dgram src/dgram/dgram.ts
 [.][.]/common/udp tools/harness/udp.ts
 [.][.]/common/dns src/buffer/buffer.ts
 [.][.]/common/dns tools/harness/dns.ts
+[.][.]/common/net tools/harness/net.ts
 cluster tools/harness/cluster.ts
 internal/test/binding src/dns/dns.ts
 internal/test/binding tools/harness/binding.ts
@@ -1567,6 +1569,22 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
     done
   fi
 
+  # `net.Server(...)` and `net.Socket(...)` are callable without `new` in
+  # Node as well (`lib/net.js` checks `new.target`). After the alias rewrite
+  # they are a bare `Server(` / `Socket(`, which the engine refuses to call
+  # ("Server is not defined"); prefix them with `new` the same way.
+  if requires_module "net"; then
+    for ctor in Server Socket; do
+      printf '%s\n' "s#\\(^\\|[^.A-Za-z0-9_\$ ]\\|[^.A-Za-z0-9_\$] \\)$ctor(#\\1new $ctor(#g"
+    done
+    # `net.Stream` is the historical alias of `Socket`, and the alias rewrite
+    # leaves a bare `Stream`, which is not bound unless `stream` is inlined.
+    if ! requires_module "stream"; then
+      printf '%s\n' "s#\\(^\\|[^.A-Za-z0-9_\$ ]\\|[^.A-Za-z0-9_\$] \\)Stream(#\\1new Socket(#g"
+      printf '%s\n' "s#\\bnew Stream(#new Socket(#g"
+    fi
+  fi
+
   # The reverse case for `Server`: `http`, `https` and `tls` publish it as a
   # factory (Node lets it be called without `new`, and a class cannot be called
   # here), and `new <object>.<method>()` does not construct through an
@@ -1687,6 +1705,13 @@ EOF_FILES
   # `fork(process.argv[1])` would hand the launcher a bundle to bundle again.
   # Under the launcher, ZUN_NODE_ARGV already carries the original path.
   echo "if (process.env.ZUN_NODE_ARGV === undefined && Number(process.argv.length) > 1) process.argv[1] = __filename;"
+  # Node's `test/common/index.js` raises net's attempt timeout tenfold (through
+  # `platformTimeout`) as soon as it loads, so the CI's slow machines do not
+  # trip the happy-eyeballs race; two `test-net-autoselectfamily-*` files
+  # assert the raised value. Done here because `common.ts` does not inline net.
+  if grep -q '^const __node_net: any' "$@"; then
+    echo "__node_net.setDefaultAutoSelectFamilyAttemptTimeout(common.platformTimeout(__node_net.getDefaultAutoSelectFamilyAttemptTimeout() * 10));"
+  fi
   # The builtin registry and `require.main` (ZUN_NODE_REQUIRE only; see the
   # header). One declaration scan over the inlined files, then an in-shell
   # membership test per specifier -- a `grep` per specifier cost about a
