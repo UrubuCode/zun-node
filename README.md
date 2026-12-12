@@ -185,9 +185,7 @@ passes. The percentages below are that measurement — they climb as the library
 grows.
 
 The percentages below were last regenerated on **Linux**, all modules in one run,
-with the engine at `2c39cb76`: **2034 of 2769** files pass, against 1253 for the
-previous `main` on the same machines and engine. The prose under each module may
-quote older measurements; the blocks with the bars are the current ones.
+with the engine at `2c39cb76`: **2034 of 2769** files pass. The prose under each module may quote older measurements; the blocks with the bars are the current ones.
 
 [`tools/select_tests.sh`](tools/select_tests.sh) runs any part of it -- modules,
 a name pattern, only the failures, only what changed, or one shard per machine --
