@@ -117,7 +117,8 @@ function __h2NewStream(h: any, id: number): any {
     unacked: 0,
     // The stream is being read: what arrives is consumed at once.
     reading: false,
-    // Queued DATA: { text, offset, done }.
+    // Queued DATA: { view, size, offset, done }. Views rather than text, because
+    // a slice of a long string costs its whole length in this engine.
     queue: [],
     shutdown: null,
     trailers: false,
@@ -203,12 +204,16 @@ function __h2SendBlock(h: any, type: number, flags: number, id: number, prefix: 
   }
 }
 
-function __h2SendData(h: any, r: any, text: string, done: any): void {
+// `views` are byte views; `done` runs once the last of them is on its way.
+function __h2SendData(h: any, r: any, views: any[], done: any): void {
   if (r.closed === true || r.sentEnd === true) {
     done();
     return;
   }
-  r.queue.push({ text: text, offset: 0, done: done });
+  const count = Number(views.length);
+  for (let i = 0; i < count; i++) {
+    r.queue.push({ view: views[i], size: Number(views[i].length), offset: 0, done: i === count - 1 ? done : null });
+  }
   __h2Pump(h);
 }
 
@@ -247,12 +252,12 @@ function __h2PumpStream(h: any, r: any): boolean {
     while (Number(r.queue.length) > 0) {
       const entry: any = r.queue[0];
       const from = Number(entry.offset);
-      const take = Math.min(room, Number(entry.text.length) - from);
-      parts.push(String(entry.text.slice(from, from + take)));
+      const take = Math.min(room, Number(entry.size) - from);
+      if (take > 0) parts.push(__httpLatin1(entry.view.subarray(from, from + take)));
       entry.offset = from + take;
       room -= take;
       size += take;
-      if (Number(entry.offset) < Number(entry.text.length)) break;
+      if (Number(entry.offset) < Number(entry.size)) break;
       finished.push(entry);
       r.queue.shift();
     }
@@ -262,7 +267,7 @@ function __h2PumpStream(h: any, r: any): boolean {
     r.sendWindow = Number(r.sendWindow) - size;
     h.sendWindow = Number(h.sendWindow) - size;
     if (size > 0 || last) __h2Frame(h, 0, last ? 1 : 0, Number(r.id), parts.join(""));
-    for (const entry of finished) entry.done();
+    for (const entry of finished) if (entry.done !== null) entry.done();
     if (last) __h2ShutdownDone(h, r);
     return true;
   }
@@ -355,7 +360,7 @@ function __h2CloseStream(h: any, r: any, code: number): void {
   h.streams.delete(r.id);
   const queue: any[] = r.queue;
   r.queue = [];
-  for (const entry of queue) entry.done();
+  for (const entry of queue) if (entry.done !== null) entry.done();
   const shutdown: any = r.shutdown;
   r.shutdown = null;
   if (shutdown !== null) shutdown();

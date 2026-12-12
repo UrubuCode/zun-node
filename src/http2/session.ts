@@ -433,6 +433,8 @@ function __h2SessionInit(self: any, type: number, options: any, socket: any): vo
     streams: new Map(),
     pending: new Set(),
     waiting: [],
+    // Requests made before the session connected, or null.
+    early: null,
     encrypted: undefined,
     alpn: undefined,
     origins: undefined,
@@ -1111,8 +1113,17 @@ function __h2Request(self: any, given: any, opts: any): any {
   const submit = function (): void {
     __h2SubmitRequest(self, stream, prepared, options, submit);
   };
-  if (s.ready !== true) self.once("connect", submit);
-  else submit();
+  // One listener for all of them: any number of requests may precede 'connect'.
+  if (s.ready === true) submit();
+  else if (s.early !== null) s.early.push(submit);
+  else {
+    s.early = [submit];
+    self.once("connect", function (): void {
+      const early: any[] = s.early;
+      s.early = null;
+      for (const one of early) one();
+    });
+  }
   __dcBuiltinPublish("http2.client.stream.created", { stream: stream, headers: st.sentHeaders });
   return stream;
 }

@@ -2568,6 +2568,14 @@ function __utilInnerDeepEqual(a: any, b: any, seen: any[], skipProto: boolean): 
     if (!__utilInnerDeepEqual(a.errors, b.errors, seen, skipProto)) return false;
   }
 
+  // Byte views are compared as bytes (`areSimilarTypedArrays`): walking the
+  // elements as properties takes minutes for a file-sized Buffer.
+  if (a instanceof Uint8Array && b instanceof Uint8Array) {
+    const left: Uint8Array = a;
+    const right: Uint8Array = b;
+    return Buffer.compare(left, right) === 0;
+  }
+
   for (const pair of seen) {
     if (pair[0] === a && pair[1] === b) return true;
   }

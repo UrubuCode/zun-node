@@ -87,12 +87,12 @@ function __h2StreamInit(self: any, session: any): void {
     __h2StreamRead(self);
   });
   __sSetOptFn(self, "write", function (chunk: any, encoding: any, cb: any): void {
-    __h2StreamWrite(self, chunk, encoding, cb);
+    __h2StreamWrite(self, [__httpToBuffer(chunk, encoding)], cb);
   });
   __sSetOptFn(self, "writev", function (chunks: any, cb: any): void {
-    const parts: string[] = [];
-    for (const one of chunks) parts.push(__httpLatin1(__httpToBuffer(one.chunk, one.encoding)));
-    __h2StreamWrite(self, parts.join(""), "latin1", cb);
+    const views: any[] = [];
+    for (const one of chunks) views.push(__httpToBuffer(one.chunk, one.encoding));
+    __h2StreamWrite(self, views, cb);
   });
   __sSetOptFn(self, "final", function (cb: any): void {
     __h2StreamFinal(self, cb);
@@ -168,21 +168,21 @@ function __h2StreamRead(self: any): void {
   if (Number(st.record.unacked) > 0) __h2Consume(st.session._h2.handle, st.record);
 }
 
-function __h2StreamWrite(self: any, chunk: any, encoding: any, cb: any): void {
+function __h2StreamWrite(self: any, views: any[], cb: any): void {
   const st: any = self._h2;
   if (st.record === undefined) {
     self.once("ready", function (): void {
-      __h2StreamWrite(self, chunk, encoding, cb);
+      __h2StreamWrite(self, views, cb);
     });
     return;
   }
   if (self.destroyed === true) return;
   __h2Touch(self);
   if (st.headersSent !== true) self.respond();
-  const text: string = __httpLatin1(__httpToBuffer(chunk, encoding));
-  const size = Number(text.length);
+  let size = 0;
+  for (const view of views) size += Number(view.length);
   st.queued = Number(st.queued) + size;
-  __h2SendData(st.session._h2.handle, st.record, text, function (): void {
+  __h2SendData(st.session._h2.handle, st.record, views, function (): void {
     st.queued = Number(st.queued) - size;
     process.nextTick(function (): void {
       __h2Touch(self);
