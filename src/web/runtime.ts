@@ -581,6 +581,8 @@ function __webStructuredClone(...args: any[]): any {
     prefix: "Failed to execute 'structuredClone'",
     context: "Options",
   });
+  // A Proxy here, which nothing clones; in Node an object like any other.
+  if (value === process.env) return { ...value };
   if (transfer.length === 0 && !__webHasMarked(value, new Set())) return __webEngineClone(value);
   const s: any = __webBindings.symbols;
   const done: any = new Map();

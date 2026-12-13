@@ -95,17 +95,6 @@
 //     value here that keeps one.
 //   * `__evCall(fn, args)` rather than `fn.apply(...)`: `call`/`apply` do not
 //     thread a receiver (zun#1).
-//   * `process.env` is a plain object whose entries are **accessor**
-//     properties, not a `Proxy`. The `get`/`set`/`has`/`deleteProperty`/
-//     `defineProperty` traps all work now, but `ownKeys` never fires, so
-//     `Object.keys(process.env)` over a Proxy comes back empty
-//     (https://github.com/UrubuCode/zun/issues/6) — and `Object.keys`,
-//     `{ ...process.env }` and `structuredClone(process.env)` are read by
-//     `node:child_process`, by the harness and by Node's own corpus. Accessors
-//     keep enumeration exact *and* make a write to an existing variable a real
-//     `setenv`; what they cannot give is interception of a **new** name, which
-//     is what the three `test-process-env-{delete,deprecation,
-//     ignore-getter-setter}.js` files measure. See ../../test/process/README.md.
 //   * `process.config` is frozen and `process.exitCode` is a non-configurable
 //     accessor, and both rely on this engine throwing a `TypeError` for a write
 //     to a frozen object and for a `delete` of a non-configurable property even
@@ -504,7 +493,6 @@ function __processBasename(value: string): string {
 
 // The backing store every `process.env` accessor reads and writes, so a write
 // through the accessor and a write through `procSetEnv` cannot drift.
-const __processEnvState: any = { values: {} };
 
 function __processEnvGet(name: string): any {
   if (!host.envHas(name)) return undefined;
@@ -548,50 +536,79 @@ const __envNames: string[] = [
   "TZ",
 ];
 
-// One `process.env` entry: an accessor over `__processEnvState.values`, so a
-// read is live, a write reaches the real environment, and the property is still
-// an own enumerable key — which is what makes `Object.keys(process.env)`,
-// `{ ...process.env }` and `structuredClone(process.env)` correct. See the note
-// on the Proxy in the header.
-function __processDefineEnvEntry(env: any, name: string, value: string): void {
-  __processEnvState.values[name] = value;
-  Object.defineProperty(env, name, {
-    configurable: true,
-    enumerable: true,
-    get(): any {
-      return __processEnvState.values[name];
-    },
-    set(assigned: any): void {
-      __processEnvAssign(name, assigned);
-    },
-  });
+class ERR_INVALID_OBJECT_DEFINE_PROPERTY extends NodeTypeError {
+  constructor(message: string) {
+    super("ERR_INVALID_OBJECT_DEFINE_PROPERTY", "'process.env' " + message);
+  }
+}
+
+function __processPendingDeprecation(values: any): boolean {
+  return String(values.NODE_OPTIONS).includes("--pending-deprecation") || process.execArgv.includes("--pending-deprecation");
 }
 
 // `process.env.NAME = value`. Node coerces the value to a string (so
 // `env.X = undefined` reads back as the nine characters `undefined`) and
-// refuses a symbol, because a symbol has no string form.
-function __processEnvAssign(name: string, value: any): void {
-  if (typeof value === "symbol") {
+// refuses a symbol, on either side.
+function __processEnvAssign(values: any, name: any, value: any): boolean {
+  if (typeof name === "symbol" || typeof value === "symbol") {
     throw new TypeError("Cannot convert a Symbol value to a string");
   }
+  const kind: string = typeof value;
+  if (kind !== "string" && kind !== "number" && kind !== "boolean" && __processPendingDeprecation(values)) {
+    __processEmitWarning(
+      "Assigning any value other than a string, number, or boolean to a process.env property is deprecated. " +
+        "Please make sure to convert the value to a string before setting process.env with it.",
+      "DeprecationWarning",
+      "DEP0104",
+    );
+  }
   const text: string = String(value);
-  __processEnvState.values[name] = text;
+  // An empty name is not a variable on any platform.
+  if (name === "") return true;
+  values[name] = text;
   const ops: any = __procOps();
   if (ops !== undefined) ops.setEnv(name, text, false);
+  return true;
 }
 
-// The no-extension environment: the fixed name list, as accessors.
+// `process.env` over `values`: what is written or deleted there reaches the
+// environment of the process (`src/node_env_var.cc`).
+function __processEnvOver(values: any): any {
+  return new Proxy(values, {
+    set(target: any, name: any, value: any): boolean {
+      return __processEnvAssign(target, name, value);
+    },
+    deleteProperty(target: any, name: any): boolean {
+      if (typeof name === "symbol") return true;
+      delete target[name];
+      const ops: any = __procOps();
+      if (ops !== undefined) ops.setEnv(name, "", true);
+      return true;
+    },
+    defineProperty(target: any, name: any, descriptor: any): boolean {
+      if (!Object.hasOwn(descriptor, "value") && (descriptor.get !== undefined || descriptor.set !== undefined)) {
+        throw new ERR_INVALID_OBJECT_DEFINE_PROPERTY("does not accept an accessor(getter/setter) descriptor");
+      }
+      if (!Object.hasOwn(descriptor, "value") || !descriptor.configurable || !descriptor.writable || !descriptor.enumerable) {
+        throw new ERR_INVALID_OBJECT_DEFINE_PROPERTY("only accepts a configurable, writable, and enumerable data descriptor");
+      }
+      return __processEnvAssign(target, name, descriptor.value);
+    },
+  });
+}
+
+// The no-extension environment: the fixed name list.
 function __processBuildEnv(): any {
-  const env: any = {};
+  const values: any = {};
   for (const name of __envNames) {
-    if (host.envHas(name)) __processDefineEnvEntry(env, name, String(host.envGet(name)));
+    if (host.envHas(name)) values[name] = String(host.envGet(name));
   }
   // The cmd.exe per-drive current directories: `=C:`, `=D:`, ...
   for (let letter = 65; letter <= 90; letter++) {
     const name = "=" + String.fromCharCode(letter) + ":";
-    if (host.envHas(name)) __processDefineEnvEntry(env, name, String(host.envGet(name)));
+    if (host.envHas(name)) values[name] = String(host.envGet(name));
   }
-  return env;
+  return __processEnvOver(values);
 }
 
 const __processEnv: any = __processBuildEnv();
@@ -601,15 +618,12 @@ const __processEnv: any = __processBuildEnv();
 function __processRebuildEnv(ops: any): void {
   const payload: string = String(ops.environ());
   if (__procFailed(payload)) return;
-  const fresh: any = {};
-  __processEnvState.values = {};
+  const values: any = {};
   for (const record of __procRecords(payload)) {
-    if (Number(record.length) < 1) continue;
-    const name: string = record[0];
-    if (name === "") continue;
-    __processDefineEnvEntry(fresh, name, Number(record.length) > 1 ? record[1] : "");
+    if (Number(record.length) < 1 || record[0] === "") continue;
+    values[record[0]] = Number(record.length) > 1 ? record[1] : "";
   }
-  process.env = fresh;
+  process.env = __processEnvOver(values);
 }
 
 // ---------------------------------------------------------------------------

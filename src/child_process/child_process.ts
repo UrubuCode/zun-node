@@ -2195,14 +2195,7 @@ function __cpIpcSendApi(target: any, link: any, message: any, handle: any, optio
   if (handle !== undefined && handle !== null && typeof handle !== "object" && typeof handle !== "function") {
     throw new NodeTypeError("ERR_INVALID_HANDLE_TYPE", "This handle type cannot be sent");
   }
-  // `process.env` is built of accessors defined inside a function, which the
-  // engine's JSON.stringify skips (it serializes as `{}`); a spread copy is
-  // plain data. Messages such as `{ env: process.env }` are common in tests.
-  const envObject: any = process.env;
-  const text: string = JSON.stringify(message, function (_key: any, value: any): any {
-    if (value === envObject) return { ...value };
-    return value;
-  }) + "\n";
+  const text: string = JSON.stringify(message) + "\n";
   link.out.push(Buffer.from(text, "utf8"));
   link.callbacks.push(cb);
   __cpIpcFlush(link);
