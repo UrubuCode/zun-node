@@ -155,6 +155,91 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, enumerable:
 Object.defineProperty(globalThis, "Navigator", { value: Navigator, writable: true, configurable: true, enumerable: false });
 """
 
+HTTP = ["internal/freelist", "internal/http", "_http_incoming", "_http_common", "_http_outgoing", "_http_client", "_http_server"]
+HTTP_TAIL = """
+const IncomingMessage: any = __webRequire("_http_incoming").IncomingMessage;
+const OutgoingMessage: any = __webRequire("_http_outgoing").OutgoingMessage;
+const ClientRequest: any = __webRequire("_http_client").ClientRequest;
+const ServerResponse: any = __webRequire("_http_server").ServerResponse;
+const __HttpServer: any = __webRequire("_http_server").Server;
+const __httpWebCommon: any = __webRequire("_http_common");
+const __httpWebServer: any = __webRequire("_http_server");
+const __httpWebOutgoing: any = __webRequire("_http_outgoing");
+
+// An HTTP/1 connection on a server of another kind: https, and http2 with
+// `allowHTTP1`, which has none of http's options until here.
+function __httpServerAttach(server: any, socket: any): void {
+  if (server[__httpWebServer.kServerResponse] === undefined) {
+    __httpWebServer.storeHTTPOptions.call(server, {});
+    __httpWebServer.setupConnectionsTracking.call(server);
+  }
+  __httpWebServer._connectionListener.call(server, socket);
+}
+
+const __node_http: any = {
+  _connectionListener: __webRequire("_http_server")._connectionListener,
+  METHODS: __webBindings.http_parser.methods.slice().sort(),
+  STATUS_CODES: __webRequire("_http_server").STATUS_CODES,
+  Agent: Agent,
+  ClientRequest: ClientRequest,
+  IncomingMessage: IncomingMessage,
+  OutgoingMessage: OutgoingMessage,
+  // Node's Server is called without `new` as often as with it.
+  Server: function Server(options?: any, listener?: any): any {
+    return new __HttpServer(options, listener);
+  },
+  ServerResponse: ServerResponse,
+  createServer(options?: any, listener?: any): any {
+    return new __HttpServer(options, listener);
+  },
+  validateHeaderName: __webRequire("_http_outgoing").validateHeaderName,
+  validateHeaderValue: __webRequire("_http_outgoing").validateHeaderValue,
+  request(input?: any, options?: any, cb?: any): any {
+    return new ClientRequest(input, options, cb);
+  },
+  get(input?: any, options?: any, cb?: any): any {
+    const req: any = new ClientRequest(input, options, cb);
+    req.end();
+    return req;
+  },
+  setMaxIdleHTTPParsers(max: any): void {
+    __webRequire("internal/validators").validateInteger(max, "max", 1);
+    __httpWebCommon.parsers.max = max;
+  },
+  maxHeaderSize: __HTTP_MAX_HEADER_SIZE,
+  get globalAgent(): any {
+    return __httpDefaultAgent();
+  },
+  set globalAgent(value: any) {
+    __httpGlobalAgent = value;
+  },
+  // `_http_common`, `_http_server`, ... are served from this object too.
+  ...__httpWebCommon,
+  kConnectionsCheckingInterval: __webRequire("_http_server").kConnectionsCheckingInterval,
+  kHighWaterMark: __httpWebOutgoing.kHighWaterMark,
+  storeHTTPOptions: __httpWebServer.storeHTTPOptions,
+  httpServerPreClose: __httpWebServer.httpServerPreClose,
+  setupConnectionsTracking: __httpWebServer.setupConnectionsTracking,
+  kServerResponse: __httpWebServer.kServerResponse,
+  readStart: __webRequire("_http_incoming").readStart,
+  readStop: __webRequire("_http_incoming").readStop,
+};
+__node_http.Server.prototype = __HttpServer.prototype;
+const __node_internal_http: any = __webRequire("internal/http");
+"""
+
+# Constructor functions of Node's that stand on a class here: they become one.
+# (file, name, the call of the base, what it becomes, the base)
+CLASSES = {
+    "_http_incoming": [("IncomingMessage", "  Readable.call(this, streamOptions);\n", "  super(streamOptions);\n", "Readable")],
+    "_http_outgoing": [("OutgoingMessage", "  Stream.call(this);\n", "  super();\n", "Stream")],
+    "_http_client": [("ClientRequest", "  OutgoingMessage.call(this);\n", "  super();\n", "OutgoingMessage")],
+    "_http_server": [
+        ("ServerResponse", "  OutgoingMessage.call(this, options);\n", "  super(options);\n", "OutgoingMessage"),
+        ("Server", None, None, "net.Server"),
+    ],
+}
+
 # The classes declared here under a name the engine's prelude has too.
 TAKEN = ("Event|CustomEvent|EventTarget|AbortController|AbortSignal|DOMException|TextEncoder|TextDecoder|"
          "MessageChannel|ReadableStream|ReadableStreamDefaultReader|ReadableStreamDefaultController|"
@@ -162,6 +247,12 @@ TAKEN = ("Event|CustomEvent|EventTarget|AbortController|AbortSignal|DOMException
 
 # (file, old, new): each must be found.
 EDITS = [
+    ("_http_outgoing", "const Stream = require('stream');", "const { Stream } = require('stream');"),
+    ("_http_server", "socket._handle?.isStreamBase &&\n      !socket._handle._consumed", "!socket.__consumed"),
+    ("_http_server", "    socket._handle._consumed = true;", "    socket.__consumed = true;"),
+    ("_http_client", "socket._handle ? socket._handle.getAsyncId() : undefined", "undefined"),
+    ("_http_server", "    this._handle.readStart();\n", "    if (typeof this._handle.readStart === 'function') this._handle.readStart();\n"),
+    ("_http_server", "    this._handle.readStop();\n", "    if (typeof this._handle.readStop === 'function') this._handle.readStop();\n"),
     ("internal/encoding", "const TextDecoder =\n", "const $TextDecoder: any =\n"),
     # A static method under a symbol is not found.
     ("internal/abort_controller", "  return AbortController[kMakeTransferable]();", "  const controller: any = new AbortController();\n  markTransferMode(controller.signal, false, true);\n  return controller;"),
@@ -274,6 +365,38 @@ def rewrite_parameters(text):
     return "".join(out) + text[at:]
 
 
+def classes(name, text):
+    for cls, call, becomes, base in CLASSES.get(name, []):
+        m = re.search(r"(?ms)^function %s\((.*?)\) \{\n(.*?)^\}\n" % cls, text)
+        body = m.group(2)
+        if call is None:
+            body = body.replace("  if (!(this instanceof Server)) return new Server(options, requestListener);\n\n", "")
+            at = body.index("  net.Server.call(")
+            end = body.index("});\n", at) + 4
+            base_call = body[at:end].replace("net.Server.call(\n    this,\n    ", "super(\n    ")
+            body = body[:at] + body[end:]
+            before = "  storeHTTPOptions.call(this, options);\n"
+            body = body.replace(before, base_call + before)
+        else:
+            if call not in body:
+                sys.exit("%s: no call of the base of %s" % (name, cls))
+            body = body.replace(call, becomes)
+        new = "class %s extends %s {\n  constructor(%s) {\n%s  }\n}\n" % (cls, base, m.group(1), re.sub(r"(?m)^(?=.)", "  ", body))
+        text = text[:m.start()] + new + text[m.end():]
+        text = re.sub(r"(?m)^ObjectSetPrototypeOf\(%s(\.prototype)?, [\w.]+\);\n" % cls, "", text)
+        # What Node hangs on the prototype goes into the class as well: a stream
+        # looks for its hooks there.
+        methods = []
+        def take(m):
+            methods.append("\n  %s%s(%s) {\n%s  }\n" % (m.group(2) or "", m.group(1), m.group(3), re.sub(r"(?m)^(?=.)", "  ", m.group(4))))
+            return ""
+        text = re.sub(r"(?ms)^%s\.prototype\.(\w+) = (async )?function(?: \w+)?\(([^)]*)\) \{\n(.*?)^\};\n" % cls, take, text)
+        head = "class %s extends %s {\n" % (cls, base)
+        close = text.index("\n}\n", text.index(head)) + 1
+        text = text[:close] + "".join(methods) + text[close:]
+    return text
+
+
 def constructors(text):
     """`new f()` does not find a function declared inside another one; it does
     find a function expression, so `f` becomes a variable holding one.
@@ -289,6 +412,7 @@ def port(checkout, name):
     path = "HEAD:lib/%s.js" % name
     text = subprocess.run(["git", "-C", checkout, "show", path], capture_output=True, check=True).stdout.decode("utf-8")
     text = text.replace("'use strict';\n", "", 1)
+    text = classes(name, text)
     for file, old, new in EDITS:
         if file == name:
             if old not in text:
@@ -300,6 +424,7 @@ def port(checkout, name):
     text = text.replace("= primordials;", "= __webPrim;")
     # Read off an object, the engine's Buffer has none of its static methods.
     text = re.sub(r"const \{\s*Buffer,?\s*\} = __req\('buffer'\);\n", "", text)
+    text = re.sub(r"const Buffer = __req\('buffer'\)\.Buffer;\n", "", text)
     # `new X` resolves to a class of the bundle before a local binding of that
     # name, so the error codes go under names no class has.
     text = re.sub(r"(?<!['\"\w$])ERR_(?=[A-Z])", "$ERR_", text)
@@ -314,11 +439,15 @@ def port(checkout, name):
     # Nor does `new X` see a local class over one of the engine's prelude.
     text = re.sub(r"\b(class|new|instanceof|extends) (%s)\b" % TAKEN, r"\1 $\2", text)
     text = re.sub(r"(?<![\w$.'`/#])(%s)(?=\.\w|[,);])" % TAKEN, r"$\1", text)
-    text = re.sub(r"(?<![\w$.'`/#])(setTimeout|clearTimeout|setImmediate|queueMicrotask)(?=[,(])", r"$\1", text)
+    text = re.sub(r"(?<![\w$.'`/#])(setTimeout|clearTimeout|setInterval|clearInterval|setImmediate|queueMicrotask)(?=[,(])", r"$\1", text)
     lists = r"const \{[^=]*?\} = (?:__req|internalBinding|require)\(|module\.exports = \{.*?\n\};"
-    names = TAKEN + "|setTimeout|clearTimeout|setImmediate|queueMicrotask"
+    # ... but not a method by that name.
+    text = re.sub(r"(?m)^( +)\$(\w+)\(([^()]*)\) \{$", r"\1\2(\3) {", text)
+    names = TAKEN + "|setTimeout|clearTimeout|setInterval|clearInterval|setImmediate|queueMicrotask"
     text = re.sub(lists, lambda m: re.sub(r"(?<![\w$.'/])(?<!: )\$?(%s)\b(?!['/:])" % names, r"\1: $\1", m.group(0)), text, flags=re.S)
     text = rewrite_parameters(text)
+    # A function under a number is lost; under its digits it is not.
+    text = re.sub(r"= HTTPParser\.(kOn\w+) \| 0;", r"= String(HTTPParser.\1);", text)
     text = constructors(text)
     # `for await` finds a method only under the well-known symbol spelled out.
     text = text.replace("[SymbolAsyncIterator](", "[Symbol.asyncIterator](")
@@ -344,5 +473,6 @@ if __name__ == "__main__":
     write(os.path.join(here, "events.ts"), sys.argv[1], EVENTS, EVENTS_TAIL)
     write(os.path.join(here, "streams.ts"), sys.argv[1], STREAMS, STREAMS_TAIL)
     write(os.path.join(here, "blob.ts"), sys.argv[1], BLOB, BLOB_TAIL)
+    write(os.path.join(here, "..", "http", "node.ts"), sys.argv[1], HTTP, HTTP_TAIL)
     write(os.path.join(here, "navigator.ts"), sys.argv[1], NAVIGATOR, NAVIGATOR_TAIL)
     write(os.path.join(here, "..", "net", "addresses.ts"), sys.argv[1], ADDRESSES, ADDRESSES_TAIL)

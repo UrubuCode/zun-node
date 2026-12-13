@@ -328,7 +328,7 @@ function __evInvalidArgTypeMessage(name: string, expected: any, actual: any): st
     const value = String(entry);
     if (__evIsKType(value)) {
       types.push(value.toLowerCase());
-    } else if (value !== "" && value.charAt(0) >= "A" && value.charAt(0) <= "Z") {
+    } else if (/^[A-Z][a-zA-Z0-9]*$/.test(value)) {
       instances.push(value);
     } else {
       other.push(value);

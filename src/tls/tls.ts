@@ -1462,6 +1462,9 @@ function __tlsHandshakeFailed(self: any, err: any): void {
     const server: any = self._tlsOptions.server;
     const tlsServer: boolean = server !== undefined && server !== null && server._tlsServerState !== undefined && server._tlsServerState !== null;
     if (tlsServer && st.secured !== true) {
+      // A listener may destroy the socket with the error; Node's TLSSocket always
+      // has one of its own for that.
+      self.on("error", (): void => {});
       if (server.listenerCount("tlsClientError") > 0) server.emit("tlsClientError", err, self);
       self.destroy();
       return;
@@ -1920,6 +1923,8 @@ function __tlsServerSetTicketKeys(server: any, keys: any): void {
 
 class __TlsServer extends Server {
   _tlsServerState: any = null;
+  ALPNProtocols: any = undefined;
+  ALPNCallback: any = undefined;
 
   constructor(options?: any, listener?: any) {
     let opts: any = options;
@@ -1941,6 +1946,11 @@ class __TlsServer extends Server {
       highWaterMark: opts.highWaterMark,
     });
     __tlsServerInit(this, opts);
+    // The protocols in wire format, and the callback, as Node publishes them.
+    const alpn: any = {};
+    if (opts.ALPNProtocols) __tlsConvertALPNProtocols(opts.ALPNProtocols, alpn);
+    this.ALPNProtocols = alpn.ALPNProtocols;
+    this.ALPNCallback = opts.ALPNCallback;
     const self: any = this;
     this.on("connection", function (raw: any): void {
       __tlsServerAccept(self, raw, null);

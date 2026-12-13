@@ -74,6 +74,14 @@ class __WebRegistry {
 const __webPending: WeakSet<any> = new WeakSet();
 
 const __webPrim: any = {
+  Date: Date,
+  Number: Number,
+  SymbolAsyncDispose: Symbol.asyncDispose,
+  MathFloor: (n: any): any => Math.floor(n),
+  NumberIsFinite: (n: any): any => Number.isFinite(n),
+  ObjectHasOwn: (o: any, k: any): any => Object.prototype.hasOwnProperty.call(o, k),
+  ObjectKeys: (o: any): any => Object.keys(o),
+  decodeURIComponent: (text: any): any => decodeURIComponent(text),
   Array: Array,
   ArrayBuffer: ArrayBuffer,
   Boolean: Boolean,
@@ -188,9 +196,18 @@ const __webPrim: any = {
 // internal/errors
 // ---------------------------------------------------------------------------
 
+const __webArgType: any = function (name: any, expected: any, actual: any): any {
+  return new ERR_INVALID_ARG_TYPE(name, expected, actual);
+};
+__webArgType.HideStackFramesError = __webArgType;
+const __webOutOfRange: any = function (name: any, range: any, actual: any): any {
+  return new ERR_OUT_OF_RANGE(name, range, actual);
+};
+__webOutOfRange.HideStackFramesError = __webOutOfRange;
+
 const __webCodes: any = {
-  $ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE,
-  $ERR_OUT_OF_RANGE: ERR_OUT_OF_RANGE,
+  $ERR_INVALID_ARG_TYPE: __webArgType,
+  $ERR_OUT_OF_RANGE: __webOutOfRange,
 };
 
 // One error code as a constructor; the variants over another base class hang
@@ -202,6 +219,8 @@ function __webCode(code: string, message: any, Base: any, ...others: any[]): voi
     };
   const main: any = make(Base);
   for (const [name, B] of others) main[name] = make(B);
+  // `hideStackFrames` validators throw through this alias.
+  main.HideStackFramesError = main;
   __webCodes["$" + code] = main;
   __webCodes[code] = main;
 }
@@ -378,7 +397,9 @@ __webDefine("timers", function (module: any): void {
   module.exports = {
     clearTimeout: (t: any): any => clearTimeout(t),
     setTimeout: (f: any, ms: any): any => setTimeout(f, ms),
-    setImmediate: (f: any): any => setImmediate(f),
+    setImmediate: (f: any, ...args: any[]): any => setImmediate(f, ...args),
+    setInterval: (f: any, ms: any): any => setInterval(f, ms),
+    clearInterval: (id: any): any => clearInterval(id),
   };
 });
 

@@ -834,35 +834,20 @@ class Http2Server extends Server {
   }
 }
 
-// What `__httpServerAttach` reads off a server: with `allowHTTP1` the secure
-// server also is an HTTP/1 one, with Node's defaults.
+// With `allowHTTP1` the secure server also is an HTTP/1 one, with Node's
+// defaults.
 function __h2SetupHttp1(server: any, options: any): void {
-  server.keepAliveTimeout = 5000;
-  server.keepAliveTimeoutBuffer = 1000;
-  server.headersTimeout = 60000;
-  server.requestTimeout = 300000;
-  server.connectionsCheckingInterval = 30000;
+  const http1: any = Object.assign({}, options.http1Options);
+  if (options.Http1IncomingMessage !== undefined) http1.IncomingMessage = options.Http1IncomingMessage;
+  if (options.Http1ServerResponse !== undefined) http1.ServerResponse = options.Http1ServerResponse;
+  __httpWebServer.storeHTTPOptions.call(server, http1);
   server.maxHeadersCount = null;
-  server.maxRequestsPerSocket = 0;
-  server.requireHostHeader = true;
-  server._httpState = {
-    conns: [],
-    checkTimer: null,
-    uniqueHeaders: __httpParseUniqueHeaders(undefined),
-    joinDuplicateHeaders: false,
-    rejectNonStandardBodyWrites: false,
-    insecureHTTPParser: __httpInsecureDefault,
-    maxHeaderSize: __HTTP_MAX_HEADER_SIZE,
-    incoming: options.Http1IncomingMessage === undefined ? null : options.Http1IncomingMessage,
-    response: options.Http1ServerResponse === undefined ? null : options.Http1ServerResponse,
-  };
+  server._httpState = true;
+  server.on("listening", (): void => __httpWebServer.setupConnectionsTracking.call(server));
 }
 
 function __h2CloseIdleHttp1(server: any): void {
-  if (server._httpState === null || server._httpState === undefined) return;
-  for (const conn of Array.from(server._httpState.conns) as any[]) {
-    if (conn.current === null && conn.req === null) conn.socket.destroy();
-  }
+  if (server._httpState === true) __HttpServer.prototype.closeIdleConnections.call(server);
 }
 
 class Http2SecureServer extends __TlsServer {

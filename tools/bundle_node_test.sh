@@ -390,7 +390,7 @@ dns __node_dns Resolver
 dns/promises __node_dns_promises -
 net __node_net Socket,Server,Stream,BlockList,SocketAddress
 internal/net __node_net -
-http __node_http Agent,ClientRequest,IncomingMessage,OutgoingMessage,ServerResponse
+http __node_http Agent
 _http_agent __node_http -
 _http_client __node_http -
 _http_common __node_http -
@@ -705,56 +705,80 @@ http src/stream/stream.ts
 http src/net/addresses_host.ts
 http src/net/addresses.ts
 http src/net/net.ts
-http src/http/http.ts
+http src/http/parser.ts
+http src/http/agent.ts
+http src/http/host.ts
+http src/http/node.ts
 _http_agent src/buffer/buffer.ts
 _http_agent src/string_decoder/string_decoder.ts
 _http_agent src/stream/stream.ts
 _http_agent src/net/addresses_host.ts
 _http_agent src/net/addresses.ts
 _http_agent src/net/net.ts
-_http_agent src/http/http.ts
+_http_agent src/http/parser.ts
+_http_agent src/http/agent.ts
+_http_agent src/http/host.ts
+_http_agent src/http/node.ts
 _http_client src/buffer/buffer.ts
 _http_client src/string_decoder/string_decoder.ts
 _http_client src/stream/stream.ts
 _http_client src/net/addresses_host.ts
 _http_client src/net/addresses.ts
 _http_client src/net/net.ts
-_http_client src/http/http.ts
+_http_client src/http/parser.ts
+_http_client src/http/agent.ts
+_http_client src/http/host.ts
+_http_client src/http/node.ts
 _http_common src/buffer/buffer.ts
 _http_common src/string_decoder/string_decoder.ts
 _http_common src/stream/stream.ts
 _http_common src/net/addresses_host.ts
 _http_common src/net/addresses.ts
 _http_common src/net/net.ts
-_http_common src/http/http.ts
+_http_common src/http/parser.ts
+_http_common src/http/agent.ts
+_http_common src/http/host.ts
+_http_common src/http/node.ts
 _http_incoming src/buffer/buffer.ts
 _http_incoming src/string_decoder/string_decoder.ts
 _http_incoming src/stream/stream.ts
 _http_incoming src/net/addresses_host.ts
 _http_incoming src/net/addresses.ts
 _http_incoming src/net/net.ts
-_http_incoming src/http/http.ts
+_http_incoming src/http/parser.ts
+_http_incoming src/http/agent.ts
+_http_incoming src/http/host.ts
+_http_incoming src/http/node.ts
 _http_outgoing src/buffer/buffer.ts
 _http_outgoing src/string_decoder/string_decoder.ts
 _http_outgoing src/stream/stream.ts
 _http_outgoing src/net/addresses_host.ts
 _http_outgoing src/net/addresses.ts
 _http_outgoing src/net/net.ts
-_http_outgoing src/http/http.ts
+_http_outgoing src/http/parser.ts
+_http_outgoing src/http/agent.ts
+_http_outgoing src/http/host.ts
+_http_outgoing src/http/node.ts
 _http_server src/buffer/buffer.ts
 _http_server src/string_decoder/string_decoder.ts
 _http_server src/stream/stream.ts
 _http_server src/net/addresses_host.ts
 _http_server src/net/addresses.ts
 _http_server src/net/net.ts
-_http_server src/http/http.ts
+_http_server src/http/parser.ts
+_http_server src/http/agent.ts
+_http_server src/http/host.ts
+_http_server src/http/node.ts
 internal/http src/buffer/buffer.ts
 internal/http src/string_decoder/string_decoder.ts
 internal/http src/stream/stream.ts
 internal/http src/net/addresses_host.ts
 internal/http src/net/addresses.ts
 internal/http src/net/net.ts
-internal/http src/http/http.ts
+internal/http src/http/parser.ts
+internal/http src/http/agent.ts
+internal/http src/http/host.ts
+internal/http src/http/node.ts
 tls src/buffer/buffer.ts
 tls src/string_decoder/string_decoder.ts
 tls src/stream/stream.ts
@@ -788,7 +812,10 @@ https src/stream/stream.ts
 https src/net/addresses_host.ts
 https src/net/addresses.ts
 https src/net/net.ts
-https src/http/http.ts
+https src/http/parser.ts
+https src/http/agent.ts
+https src/http/host.ts
+https src/http/node.ts
 https src/crypto/webcrypto.ts
 https src/crypto/crypto.ts
 https src/tls/tls.ts
@@ -802,7 +829,10 @@ http2 src/fs/watchers.ts
 http2 src/net/addresses_host.ts
 http2 src/net/addresses.ts
 http2 src/net/net.ts
-http2 src/http/http.ts
+http2 src/http/parser.ts
+http2 src/http/agent.ts
+http2 src/http/host.ts
+http2 src/http/node.ts
 http2 src/crypto/webcrypto.ts
 http2 src/crypto/crypto.ts
 http2 src/tls/tls.ts
@@ -821,7 +851,10 @@ internal/http2/util src/fs/watchers.ts
 internal/http2/util src/net/addresses_host.ts
 internal/http2/util src/net/addresses.ts
 internal/http2/util src/net/net.ts
-internal/http2/util src/http/http.ts
+internal/http2/util src/http/parser.ts
+internal/http2/util src/http/agent.ts
+internal/http2/util src/http/host.ts
+internal/http2/util src/http/node.ts
 internal/http2/util src/crypto/webcrypto.ts
 internal/http2/util src/crypto/crypto.ts
 internal/http2/util src/tls/tls.ts
@@ -840,7 +873,10 @@ internal/http2/core src/fs/watchers.ts
 internal/http2/core src/net/addresses_host.ts
 internal/http2/core src/net/addresses.ts
 internal/http2/core src/net/net.ts
-internal/http2/core src/http/http.ts
+internal/http2/core src/http/parser.ts
+internal/http2/core src/http/agent.ts
+internal/http2/core src/http/host.ts
+internal/http2/core src/http/node.ts
 internal/http2/core src/crypto/webcrypto.ts
 internal/http2/core src/crypto/crypto.ts
 internal/http2/core src/tls/tls.ts
@@ -1716,6 +1752,15 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   fi
   # So does a static member (`AbortSignal.abort()`).
   printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\|TextEncoder\|TextDecoder\)\.\([A-Za-z]\)#\1__web.\2.\3#g"
+  # `const Agent = https.Agent`: the bare name is http's class in the bundle.
+  if requires_module "https" && grep -qE '\bAgent = https\.Agent\b' "$SRC"; then
+    printf '%s\n' "s#\bnew Agent\b#new __HttpsAgent#g"
+  fi
+  # The message classes of Node's own http are values, not classes of the bundle:
+  # a class over one names it as a member, or its methods are not found.
+  if requires_module "http"; then
+    printf '%s\n' "s#\(extends[[:space:]]\{1,\}\)\(OutgoingMessage\|IncomingMessage\|ServerResponse\|ClientRequest\)\b#\1__node_http.\2#g"
+  fi
   # The bare global `crypto`, in a test that binds no `crypto` of its own: the
   # name belongs to the engine's prelude, the property to this library.
   case "$SRC_TEXT" in *subtle*)

@@ -139,38 +139,15 @@ function __httpsDefaultAgent(): any {
   return __httpsGlobalAgent;
 }
 
-// `https.request(input[, options][, cb])`: http's argument shapes, with this
-// module's agent as the default.
-function __httpsRequest(input?: any, options?: any, cb?: any): any {
-  let first: any = input;
-  let second: any = options;
-  let callback: any = cb;
-  if (typeof first === "string" || __httpIsUrlObject(first)) {
-    if (typeof second === "function") {
-      callback = second;
-      second = {};
-    } else if (second === undefined || second === null) {
-      second = {};
-    }
-    second = __httpLikeMerge(second, null);
-    second._defaultAgent = __httpsDefaultAgent();
-  } else {
-    if (typeof first === "function") {
-      callback = first;
-      first = {};
-    } else if (first === undefined || first === null) {
-      first = {};
-    }
-    if (typeof first === "object") {
-      first = __httpLikeMerge(first, null);
-      first._defaultAgent = __httpsDefaultAgent();
-    }
-    if (typeof second === "function") {
-      callback = second;
-      second = undefined;
-    }
-  }
-  return new ClientRequest(first, second, callback);
+// `https.request(input[, options][, cb])`, as `lib/https.js` reduces it.
+function __httpsRequest(...args: any[]): any {
+  let options: any = {};
+  const internal: any = __webRequire("internal/url");
+  if (typeof args[0] === "string") options = internal.urlToHttpOptions(new (internal.URL)(args.shift()));
+  else if (internal.isURL(args[0])) options = internal.urlToHttpOptions(args.shift());
+  if (args[0] && typeof args[0] !== "function") options = Object.assign(options, args.shift());
+  options._defaultAgent = __httpsDefaultAgent();
+  return new ClientRequest(options, args[0]);
 }
 
 function __httpsGet(input?: any, options?: any, cb?: any): any {
@@ -179,10 +156,11 @@ function __httpsGet(input?: any, options?: any, cb?: any): any {
   return req;
 }
 
-class __HttpsServer extends __HttpServer {
-  _tlsServerState: any = null;
-  ALPNProtocols: any = undefined;
-  ALPNCallback: any = undefined;
+// `lib/https.js`' Server: a TLS server whose connections speak HTTP.
+class __HttpsServer extends __TlsServer {
+  timeout: any = 0;
+  maxHeadersCount: any = null;
+  httpAllowHalfOpen: any = false;
 
   constructor(options?: any, requestListener?: any) {
     let opts: any = options;
@@ -195,48 +173,35 @@ class __HttpsServer extends __HttpServer {
     } else if (typeof opts !== "object" || Array.isArray(opts)) {
       throw new ERR_INVALID_ARG_TYPE("options", "Object", options);
     }
-    super(opts, listener);
-    const tlsOpts: any = __httpLikeMerge(opts, null);
-    // `lib/https.js` offers 'http/1.1' only when neither ALPN option is given.
+    const tlsOpts: any = Object.assign({ noDelay: true }, opts);
+    // 'http/1.1' is only offered when neither ALPN option is given.
     if (!tlsOpts.ALPNProtocols && !tlsOpts.ALPNCallback) tlsOpts.ALPNProtocols = ["http/1.1"];
-    __tlsServerInit(this, tlsOpts);
-    // tls.Server publishes both: the protocols in wire format, and the callback.
-    const alpnOut: any = {};
-    if (tlsOpts.ALPNProtocols) __tlsConvertALPNProtocols(tlsOpts.ALPNProtocols, alpnOut);
-    this.ALPNProtocols = alpnOut.ALPNProtocols;
-    this.ALPNCallback = tlsOpts.ALPNCallback;
-    // http's own `'connection'` listener attaches the HTTP parser to the TCP
-    // socket; for https it belongs on the TLS socket instead.
-    this.removeAllListeners("connection");
+    super(tlsOpts, undefined);
     const self: any = this;
-    this.on("connection", function (raw: any): void {
-      __tlsServerAccept(self, raw, null);
+    __httpWebServer.storeHTTPOptions.call(self, opts);
+    this.on("secureConnection", (socket: any): void => __httpServerAttach(self, socket));
+    if (listener) this.on("request", listener);
+    this.on("tlsClientError", (err: any, conn: any): void => {
+      if (!self.emit("clientError", err, conn)) conn.destroy(err);
     });
-    // `lib/https.js`: a TLS-level failure (handshake error or timeout) is the
-    // HTTP server's `'clientError'`. Without a listener the TLS layer's own
-    // destroy (which follows) is the whole handling.
-    this.on("tlsClientError", function (err: any, conn: any): void {
-      if (self.listenerCount("clientError") > 0) self.emit("clientError", err, conn);
-    });
-    this.on("secureConnection", function (sock: any): void {
-      __httpServerAttach(self, sock);
-    });
+    this.on("listening", (): void => __httpWebServer.setupConnectionsTracking.call(self));
   }
 
-  addContext(servername: any, context: any): void {
-    __tlsServerAddContext(this, servername, context);
+  closeAllConnections(): void {
+    __HttpServer.prototype.closeAllConnections.call(this);
   }
 
-  setSecureContext(options: any): void {
-    __tlsServerSetSecureContext(this, options);
+  closeIdleConnections(): void {
+    __HttpServer.prototype.closeIdleConnections.call(this);
   }
 
-  getTicketKeys(): any {
-    return this._tlsServerState.ticketKeys;
+  setTimeout(msecs: any, callback?: any): any {
+    return __HttpServer.prototype.setTimeout.call(this, msecs, callback);
   }
 
-  setTicketKeys(keys: any): void {
-    __tlsServerSetTicketKeys(this, keys);
+  close(callback?: any): any {
+    __httpWebServer.httpServerPreClose(this);
+    return super.close(callback);
   }
 }
 
