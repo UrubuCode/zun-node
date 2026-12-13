@@ -433,13 +433,14 @@ function __dnsCallerFrames(): string {
     if (
       trimmed.startsWith("at __dns") ||
       trimmed.startsWith("at DNSException") ||
+      trimmed.startsWith("at new DNSException") ||
       trimmed.startsWith("at NodeError") ||
       trimmed.startsWith("at constructor ")
     ) {
       continue;
     }
-    if (trimmed.startsWith("at <main>")) {
-      out = out + "\n    at Object.<anonymous>" + trimmed.slice(9);
+    if (trimmed.startsWith("at <anonymous>")) {
+      out = out + "\n    at Object.<anonymous>" + trimmed.slice(14);
     } else {
       out = out + "\n    " + trimmed;
     }

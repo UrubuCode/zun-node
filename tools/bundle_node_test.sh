@@ -1696,6 +1696,12 @@ src/crypto/crypto.ts
 ";;
 esac
 
+# Node's own streams (src/stream/node.ts), while they are being tried.
+if [ "${ZUN_NODE_STREAM:-}" = node ]; then
+  FILES="$(printf '%s' "$FILES" | awk '$0 == "src/stream/stream.ts" { print "src/stream/host.ts"; print "src/stream/node.ts"; print "src/stream/tail.ts"; next } { print }')
+"
+fi
+
 # ---------------------------------------------------------------------------
 # Build the sed program that rewrites the test body.
 # ---------------------------------------------------------------------------
@@ -2307,6 +2313,9 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # out of reach too, since `_` is a word character and `\b` does not match
   # inside them.
   cat "$LATE"
+  if [ "${ZUN_NODE_STREAM:-}" = node ]; then
+    printf '%s\n' 's#\(extends[[:space:]]\{1,\}\)\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\)\b#\1__node_stream.\2#g'
+  fi
   # Engine workaround, same shape as the stream rule below: a local bound to
   # `<controller>.signal` is typed `AbortSignal`, and the readline corpus
   # replaces a method on it (`signal.removeEventListener = common.mustCall(...)`),
@@ -2606,7 +2615,13 @@ CALL_STREAM_CLASSES="$CALL_STREAM_CLASSES"';s/(?<![\w\$.])(?<!new )(?<!function 
   done <<EOF_FILES
 $FILES
 EOF_FILES
-  cat "$@"
+  # Over Node's own streams the classes are values, and a class over a value
+  # names it as a member, or its methods are not found.
+  if [ "${ZUN_NODE_STREAM:-}" = node ]; then
+    cat "$@" | perl -pe 's/^(class \w+ extends )(Readable|Writable|Duplex|Transform|PassThrough|Stream)\b/$1__node_stream.$2/'
+  else
+    cat "$@"
+  fi
   # Every member name the inlined library declares (see DECLARE_DERIVED_FIELDS).
   LIB_MEMBERS="$OUT.members"
   perl -ne '$c = 1 if /^(?:export\s+)?(?:abstract\s+)?class\s/; $c = 0 if /^\}/; print "$1\n" if $c && /^ {2}(?:static\s+|async\s+|get\s+|set\s+|readonly\s+|private\s+|public\s+|protected\s+|\*\s*)*([A-Za-z_\$][\w\$]*)\s*[(:;=?!]/' "$@" | sort -u > "$LIB_MEMBERS"

@@ -162,6 +162,67 @@ const __node_internal_priority_queue: any = __webRequire("internal/priority_queu
 const __node_internal_validators: any = __webRequire("node:internal/validators");
 """
 
+STREAM = ["internal/streams/" + n for n in (
+    "legacy", "utils", "state", "destroy", "end-of-stream", "add-abort-signal", "from", "readable", "writable", "duplex",
+    "transform", "passthrough", "duplexpair", "pipeline", "compose", "operators", "duplexify")] + ["stream/promises", "stream"]
+STREAM_TAIL = """
+const __node_stream: any = __webRequire("stream");
+"""
+
+# The constructor functions of the streams: file, name, base, and what the
+# function does that the class does otherwise.
+STREAM_CLASSES = {
+    "internal/streams/legacy": [("Stream", "EE")],
+    "internal/streams/readable": [("ReadableState", None), ("Readable", "Stream")],
+    "internal/streams/writable": [("WritableState", None), ("Writable", "Stream")],
+    "internal/streams/duplex": [("Duplex", "Readable")],
+    "internal/streams/transform": [("Transform", "Duplex")],
+    "internal/streams/passthrough": [("PassThrough", "Transform")],
+}
+
+
+def stream_classes(name, text):
+    """The classes go where the prototypes were linked, since a class is not
+    there before its line; the base is built first, since `this` is not."""
+    made = []
+    for cls, base in STREAM_CLASSES.get(name, []):
+        m = re.search(r"(?ms)^function %s\((.*?)\) \{\n(.*?)^\}\n" % cls, text)
+        args, body = m.group(1), m.group(2)
+        text = text[:m.start()] + text[m.end():]
+        body = body.replace("  if (!(this instanceof %s))\n    return new %s(options);\n" % (cls, cls), "")
+        # Built before them here, the emitter already has a table of its own.
+        body = body.replace("  this._events ??= {\n", "  this._events = {\n    __proto__: null,\n")
+        call = re.search(r"(?m)^  \w+\.call\(this, (\w+)\);\n", body)
+        before = ""
+        if call:
+            # Only Transform settles its options before the base sees them.
+            if cls == "Transform":
+                before = body[:call.start()].replace("getHighWaterMark(this, ", "getHighWaterMark({}, ")
+                body = body[call.end():]
+            else:
+                body = body[:call.start()] + body[call.end():]
+            before += "  super(%s);\n" % call.group(1)
+        methods = []
+        def take(m):
+            methods.append("\n  %s%s(%s) {\n%s  }\n" % (m.group(2) or "", m.group(1), m.group(3), re.sub(r"(?m)^(?=.)", "  ", m.group(4))))
+            return ""
+        text = re.sub(r"(?ms)^%s\.prototype\.(\w+) = (async )?function(?: \w+)?\(([^)]*)\) \{\n(.*?)^\};\n" % cls, take, text)
+        head = "class %s%s {\n" % (cls, " extends " + base if base else "")
+        made.append(head + "  constructor(%s) {\n%s  }\n%s}\n" % (args, re.sub(r"(?m)^(?=.)", "  ", before + body), "".join(methods)))
+        links = r"(?m)^ObjectSetPrototypeOf\(%s(\.prototype)?, [\w.]+\);\n" % cls
+        if base:
+            at = re.search(links, text).start()
+            text = re.sub(links, "", text)
+    if not made:
+        return text
+    first = re.search(r"(?m)^module\.exports = \w+;\n(\w+\.\w+State = \w+State;\n)?", text)
+    if first and first.start() < at:
+        made.append(first.group(0))
+        text = text[:first.start()] + text[first.end():]
+        at -= len(first.group(0))
+    return text[:at] + "\n".join(made) + text[at:]
+
+
 HTTP = ["internal/freelist", "internal/http", "_http_incoming", "_http_common", "_http_outgoing", "_http_client", "_http_server"]
 HTTP_TAIL = """
 const IncomingMessage: any = __webRequire("_http_incoming").IncomingMessage;
@@ -260,6 +321,11 @@ EDITS = [
     ("_http_outgoing", "const Stream = require('stream');", "const { Stream } = require('stream');"),
     ("_http_server", "socket._handle?.isStreamBase &&\n      !socket._handle._consumed", "!socket.__consumed"),
     ("_http_server", "    socket._handle._consumed = true;", "    socket.__consumed = true;"),
+    ("internal/streams/readable", "    super(options);\n", "    super(options === __streamBare ? __streamBare.options : options);\n    if (options === __streamBare) return;\n"),
+    ("internal/streams/duplex", "    super(options);\n", "    __streamBare.options = options;\n    super(__streamBare);\n"),
+    ("internal/streams/readable", "const FastBuffer = Buffer[SymbolSpecies];", "const FastBuffer = __req('internal/buffer').FastBuffer;"),
+    # The methods of a class are not among its prototype's enumerable keys.
+    ("internal/streams/duplex", "ObjectKeys(Writable.prototype);", "Object.getOwnPropertyNames(Writable.prototype).filter((k) => k !== 'constructor' && typeof ObjectGetOwnPropertyDescriptor(Writable.prototype, k).value === 'function');"),
     ("_http_client", "socket._handle ? socket._handle.getAsyncId() : undefined", "undefined"),
     ("_http_server", "    this._handle.readStart();\n", "    if (typeof this._handle.readStart === 'function') this._handle.readStart();\n"),
     ("_http_server", "    this._handle.readStop();\n", "    if (typeof this._handle.readStop === 'function') this._handle.readStop();\n"),
@@ -423,6 +489,7 @@ def port(checkout, name):
     text = subprocess.run(["git", "-C", checkout, "show", path], capture_output=True, check=True).stdout.decode("utf-8")
     text = text.replace("'use strict';\n", "", 1)
     text = classes(name, text)
+    text = stream_classes(name, text)
     for file, old, new in EDITS:
         if file == name:
             if old not in text:
@@ -483,6 +550,7 @@ if __name__ == "__main__":
     write(os.path.join(here, "events.ts"), sys.argv[1], EVENTS, EVENTS_TAIL)
     write(os.path.join(here, "streams.ts"), sys.argv[1], STREAMS, STREAMS_TAIL)
     write(os.path.join(here, "blob.ts"), sys.argv[1], BLOB, BLOB_TAIL)
+    write(os.path.join(here, "..", "stream", "node.ts"), sys.argv[1], STREAM, STREAM_TAIL)
     write(os.path.join(here, "..", "http", "node.ts"), sys.argv[1], HTTP, HTTP_TAIL)
     path = os.path.join(here, "..", "internal", "node.ts")
     write(path, sys.argv[1], INTERNAL, INTERNAL_TAIL)

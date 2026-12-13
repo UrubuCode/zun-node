@@ -396,6 +396,7 @@ __webDefine("internal/validators", function (module: any): void {
 __webDefine("events", function (module: any): void {
   const out: any = EventEmitter;
   out.kMaxEventTargetListeners = __kWebMaxListeners;
+  out.listenerCount = (emitter: any, type: any): any => __eventsListenerCount(emitter, type);
   out.kMaxEventTargetListenersWarned = __kWebMaxListenersWarned;
   module.exports = out;
 });

@@ -923,7 +923,7 @@ class __UnhandledRejectionError extends NodeError {
     Object.defineProperty(this, "name", { value: "UnhandledPromiseRejection", writable: true, configurable: true });
   }
   toString(): string {
-    return "Error: " + this.message;
+    return "UnhandledPromiseRejection: " + this.message;
   }
 }
 
