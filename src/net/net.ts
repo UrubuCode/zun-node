@@ -604,7 +604,8 @@ function __netDefaultLookup(hostname: any, options: any, callback: any): void {
       ? 0
       : Number(options.family);
   const all: boolean = __netIsObj(options) && options.all === true;
-  __netTick(function (): void {
+  // `getaddrinfo` answers from the loop, never ahead of the ticks already queued.
+  setImmediate(function (): void {
     const ops: any = __netOps();
     if (ops === null || ops === undefined) {
       __netInvoke(callback, [new NodeError("ENOSYS", "no resolver"), undefined]);
@@ -2516,6 +2517,8 @@ class Server extends EventEmitter {
       // no handle to apply it to and has to be remembered, which is what
       // Node's own `_unref` flag does.
       unrefPending: false,
+      // Moves on with each `close()`.
+      attempt: 0,
     };
 
     this.allowHalfOpen = settings.allowHalfOpen === true;
@@ -2540,18 +2543,7 @@ class Server extends EventEmitter {
       }
       this.on("connection", listener);
     }
-    // `Server.prototype[EventEmitter.captureRejectionSymbol]`: a rejected
-    // async `'connection'` listener destroys that socket with the error;
-    // any other event's rejection is the server's `'error'`. An own
-    // property, because the handler closes over the server.
     const server: any = this;
-    (this as any)[captureRejectionSymbol] = function (err: any, event: any, sock: any): void {
-      if (event === "connection" && sock !== null && sock !== undefined) {
-        sock.destroy(err);
-        return;
-      }
-      server.emit("error", err);
-    };
     // `Server.prototype[SymbolAsyncDispose]`: close, resolving once closed;
     // an already-closed server resolves at once.
     (this as any)[(Symbol as any).asyncDispose] = function (): any {
@@ -2620,6 +2612,13 @@ class Server extends EventEmitter {
     this._connections = value;
   }
 }
+
+// A rejected async `'connection'` listener destroys that socket with the error;
+// any other event's rejection is the server's `'error'`.
+(Server.prototype as any)[captureRejectionSymbol] = function (this: any, err: any, event: any, sock: any): void {
+  if (event === "connection") sock.destroy(err);
+  else this.emit("error", err);
+};
 
 // `listen`'s first argument, judged the way Node judges it.
 //
@@ -2762,7 +2761,11 @@ function __netServerListen(self: any, a: any, b: any, c: any, d: any): any {
     exclusive: exclusive,
     ipv6Only: ipv6Only,
   };
+  // A `close()` before the answer calls the whole attempt off.
+  const state: any = self._srvState;
+  const attempt: number = Number(state.attempt);
   __netDefaultLookup(name, { family: 0 }, __evBox(function (err: any, address: any): void {
+    if (Number(state.attempt) !== attempt) return;
     if (err !== null && err !== undefined) {
       self.emit("error", err);
       return;
@@ -3027,6 +3030,7 @@ function __netServerConnectionClosed(self: any): void {
 // accepted socket is gone. Node calls the callback with `ERR_SERVER_NOT_RUNNING`
 // when the server was not listening, and the error is *not* emitted.
 function __netServerClose(self: any, callback: any): any {
+  self._srvState.attempt = Number(self._srvState.attempt) + 1;
   const state: any = self._srvState;
   // Node only takes a function here; `close('bad argument')` closes all the
   // same (test-net-listen-close-server-callback-is-not-function.js).

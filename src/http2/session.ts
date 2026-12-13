@@ -420,6 +420,11 @@ class Http2Session extends EventEmitter {
   }
 }
 
+(Http2Session.prototype as any)[captureRejectionSymbol] = function (this: any, err: any, event: any, ...args: any[]): void {
+  if (event === "stream") args[0].destroy(err);
+  else this.destroy(err);
+};
+
 // `type` is nghttp2's: 0 server, 1 client.
 function __h2SessionInit(self: any, type: number, options: any, socket: any): void {
   if (socket.__h2Bound !== undefined && socket.__h2Bound !== null) throw __h2Err("ERR_HTTP2_SOCKET_BOUND");

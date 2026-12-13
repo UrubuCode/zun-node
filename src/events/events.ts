@@ -104,6 +104,13 @@ const captureRejectionSymbol: any = Symbol.for("nodejs.rejection");
 // spelling `target[__kCaptureKey]` still works, and is what the EventTarget-like
 // and plain-object receivers below use.
 const __kCaptureKey: string = "__zunEventsCapture";
+// `EventEmitter.captureRejections`: what an emitter built without the option gets.
+const __evCapture: any = { all: false };
+
+function __evSetCaptureAll(value: any): void {
+  __evValidateBoolean(value, "EventEmitter.captureRejections");
+  __evCapture.all = value;
+}
 
 // ---------------------------------------------------------------------------
 // Value helpers
@@ -1033,7 +1040,7 @@ function __evEmitUnhandledRejectionOrErr(ee: any, err: any, type: any, args: any
   if (__evIsFn(handler)) {
     const rejectionArgs: any[] = [err, type];
     for (const arg of args) rejectionArgs.push(arg);
-    __evCall(handler, rejectionArgs);
+    __evCallOn(handler, ee, rejectionArgs);
     return;
   }
   const previous: any = ee[__kCaptureKey];
@@ -1138,7 +1145,7 @@ class EventEmitter {
       __evValidateBoolean(options.captureRejections, "options.captureRejections");
       self[__kCaptureKey] = options.captureRejections === true;
     } else {
-      self[__kCaptureKey] = false;
+      self[__kCaptureKey] = __evCapture.all;
     }
     // `node:domain`'s patched `EventEmitter.init`: a no-op unless
     // `src/domain/domain.ts` is in the bundle. See `__domainHooks`.
@@ -1272,6 +1279,13 @@ class EventEmitter {
   static errorMonitor: any = errorMonitor;
   static captureRejectionSymbol: any = captureRejectionSymbol;
   static usingDomains: boolean = false;
+
+  static get captureRejections(): any {
+    return __evCapture.all;
+  }
+  static set captureRejections(value: any) {
+    __evSetCaptureAll(value);
+  }
 
   static addAbortListener(signal: any, listener: any): any {
     return __eventsAddAbortListener(signal, listener);
@@ -1818,7 +1832,12 @@ const __node_events: any = {
   EventEmitter,
   errorMonitor,
   captureRejectionSymbol,
-  captureRejections: false,
+  get captureRejections(): any {
+    return __evCapture.all;
+  },
+  set captureRejections(value: any) {
+    __evSetCaptureAll(value);
+  },
   usingDomains: false,
   once: __eventsOnce,
   on: __eventsOn,

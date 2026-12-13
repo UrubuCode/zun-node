@@ -62,6 +62,8 @@ class __WebRegistry {
     this.held = new FinalizationRegistry((value: any) => cleanup(value));
   }
   register(target: any, value: any, token?: any): void {
+    // This engine does not watch functions; what hangs on one is never cleaned up.
+    if (typeof target === "function") return;
     if (token === undefined) this.held.register(target, value);
     else this.held.register(target, value, token);
   }

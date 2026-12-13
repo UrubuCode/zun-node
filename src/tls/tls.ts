@@ -1975,6 +1975,11 @@ class __TlsServer extends Server {
   }
 }
 
+(__TlsServer.prototype as any)[captureRejectionSymbol] = function (this: any, err: any, event: any, sock: any): void {
+  if (event === "secureConnection") sock.destroy(err);
+  else (Server.prototype as any)[captureRejectionSymbol].call(this, err, event, sock);
+};
+
 function __tlsCreateServer(options?: any, listener?: any): any {
   return new __TlsServer(options, listener);
 }

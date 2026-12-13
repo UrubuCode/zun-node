@@ -834,6 +834,32 @@ class Http2Server extends Server {
   }
 }
 
+// What a rejected async listener of an HTTP/2 server does, as `lib/internal/http2/core.js`
+// has it: a 500 while nothing was sent, the end of the stream otherwise.
+function __h2ServerRejection(this: any, err: any, event: any, ...args: any[]): void {
+  if (event === "stream") {
+    const stream: any = args[0];
+    if (stream.sentHeaders) {
+      stream.destroy(err);
+    } else {
+      stream.respond({ ":status": 500 });
+      stream.end();
+    }
+  } else if (event === "request") {
+    const res: any = args[1];
+    if (!res.headersSent && !res.finished) {
+      for (const name of res.getHeaderNames()) res.removeHeader(name);
+      res.statusCode = 500;
+      res.end("Internal Server Error");
+    } else {
+      res.destroy();
+    }
+  } else {
+    (Server.prototype as any)[captureRejectionSymbol].call(this, err, event, ...args);
+  }
+}
+(Http2Server.prototype as any)[captureRejectionSymbol] = __h2ServerRejection;
+
 // With `allowHTTP1` the secure server also is an HTTP/1 one, with Node's
 // defaults.
 function __h2SetupHttp1(server: any, options: any): void {
@@ -890,6 +916,8 @@ class Http2SecureServer extends __TlsServer {
   }
   closeIdleConnections(): void { __h2CloseIdleHttp1(this); }
 }
+
+(Http2SecureServer.prototype as any)[captureRejectionSymbol] = __h2ServerRejection;
 
 function __h2CreateServer(options?: any, handler?: any): any {
   if (__h2IsFn(options)) return new Http2Server({}, options);

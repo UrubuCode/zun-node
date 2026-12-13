@@ -152,6 +152,11 @@ function __qsCall(fn: any, args: any[]): any {
   return callable(...args);
 }
 
+// The same, with a receiver: `Object.prototype.toString` answers by it.
+function __qsCallOn(fn: any, receiver: any, args: any[]): any {
+  return Reflect.apply(__qsUnbox(fn), receiver, args);
+}
+
 // Is this value callable — a bare function or one of the boxed records above?
 function __qsIsFn(value: any): boolean {
   if (value === null || value === undefined) return false;
@@ -405,7 +410,7 @@ function __qsToString(value: any): string {
   // if callable, each only if it answers a primitive.
   const toPrimitive: any = value[Symbol.toPrimitive];
   if (__qsIsFn(toPrimitive)) {
-    const primitive: any = __qsCall(toPrimitive, ["string"]);
+    const primitive: any = __qsCallOn(toPrimitive, value, ["string"]);
     if (typeof primitive !== "object" || primitive === null) {
       return __qsToString(primitive);
     }
@@ -414,11 +419,11 @@ function __qsToString(value: any): string {
   const asString: any = value["toString"];
   const asValue: any = value["valueOf"];
   if (__qsIsFn(asString)) {
-    const produced: any = __qsCall(asString, []);
+    const produced: any = __qsCallOn(asString, value, []);
     if (typeof produced !== "object" || produced === null) return __qsToString(produced);
   }
   if (__qsIsFn(asValue)) {
-    const produced: any = __qsCall(asValue, []);
+    const produced: any = __qsCallOn(asValue, value, []);
     if (typeof produced !== "object" || produced === null) return __qsToString(produced);
   }
   // Neither hook is callable *as an own member*. When neither is even present,

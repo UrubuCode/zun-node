@@ -789,7 +789,10 @@ function __httpParseHead(p: any): boolean {
   } else {
     info.shouldKeepAlive = hasKeep;
   }
-  const hasUpgrade: boolean = __httpTokenIn(connection, "upgrade") && upgradeHeader;
+  // In a response the two headers only announce what the server offers, unless the
+  // status says the switch is happening.
+  const hasUpgrade: boolean = __httpTokenIn(connection, "upgrade") && upgradeHeader &&
+    (Number(p.kind) === 0 || Number(info.statusCode) === 101);
   info.upgrade = hasUpgrade || (Number(p.kind) === 0 && info.method === "CONNECT");
   info.contentLength = contentLength;
   info.chunked = chunked;

@@ -1205,6 +1205,7 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
       entry = parts[i];
       gsub(/^[[:space:]]+/, "", entry); gsub(/[[:space:]]+$/, "", entry);
       if (entry == "") continue;
+      if (entry == "__zunMessageChannel") { dropped = 1; continue; }
       if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*$/) {
         # A canonical class binding of this module object (`Readable` of
         # `__node_stream`) is already the bundle-level class: redeclaring it
@@ -1239,7 +1240,7 @@ function unpack(line,   kw, obj, inner, count, parts, out, ok, i, entry, key, na
     for (i = 1; i <= count; i++) {
       entry = parts[i];
       gsub(/^[[:space:]]+/, "", entry); gsub(/[[:space:]]+$/, "", entry);
-      if (entry == "") continue;
+      if (entry == "" || entry == "__zunMessageChannel") continue;
       if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*$/) {
         out = out kw " " entry " = " tmp "." entry "; "; names++;
       } else if (entry ~ /^[A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*:[[:space:]]*[A-Za-z_$][A-Za-z0-9_$]*$/) {
