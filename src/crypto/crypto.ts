@@ -378,7 +378,7 @@ function __cValidateEncoding(data: string, encoding: any): void {
 // `byteLength` is unreadable through `any` (zun#38).
 function __cIsByteView(value: any): boolean {
   if (value === null || value === undefined) return false;
-  return (value instanceof Uint8Array) || ArrayBuffer.isView(value);
+  return __utilIsU8(value) || ArrayBuffer.isView(value);
 }
 
 // A data argument as base64, accepting what Node's `update()` accepts: a

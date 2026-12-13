@@ -41,20 +41,6 @@
 //     `Object.prototype`'s members even on a null-prototype object, so
 //     `_events[type]` answers `Object.prototype.toString` for the event name
 //     `toString`. Every slot read asks `in` first (a new engine regression).
-//   * `__evRawSet` — `events.__proto__ = value` sets the *prototype* of a
-//     null-prototype object instead of creating an own property, except when
-//     the value is a bare callable. `Object.defineProperty` is exact for every
-//     other value and is what the helper uses (a new engine regression).
-//   * `__evTypes` — the key insertion order is tracked alongside `_events`,
-//     because a **symbol** key is invisible to `Object.getOwnPropertySymbols`
-//     and `sym in obj` throws (zun#32's remaining half), so `eventNames()`
-//     cannot read the full key set back out. String keys *are* visible to
-//     `Object.keys`/`getOwnPropertyNames`/`Reflect.ownKeys`/`for-in` in
-//     insertion order now, function-valued ones included.
-//   * `__evRawDelete` — `delete obj[sym]` is rejected by the checker outright
-//     ("`delete obj[k]` requires a string key"), so a symbol slot is blanked
-//     with `undefined` instead. A *string* key needs no special case any more:
-//     `delete` clears a function-valued property (zun#32).
 //   * `splice`'s start index must be an integer, which only an `any`-typed array
 //     receiver accepts; array-held flags such as `warned` likewise need an `any`
 //     receiver.
@@ -123,79 +109,39 @@ const __kCaptureKey: string = "__zunEventsCapture";
 // Value helpers
 // ---------------------------------------------------------------------------
 
-// Unwrap a `functionBox` record back to its callable (zun#17). A box reports
-// `typeof === "function"` now (it used to say `"object"`), so the `__boxedFn`
-// slot has to be probed for both kinds; the slot reads back the original
-// function with identity intact.
+// The engine keeps a function inside an array in a box, and `list.concat(fn)` on
+// an untyped array lets the box out: an argument that looks like a function and
+// does not run. It is opened where a callback comes in, not at every call.
 function __evUnbox(value: any): any {
-  if (value === null || value === undefined) return value;
+  if (value === undefined || value === null) return value;
   const kind = typeof value;
-  if (kind !== "object" && kind !== "function") return value;
+  if (kind !== "function" && kind !== "object") return value;
   const inner: any = value["__boxedFn"];
-  if (inner !== undefined) return inner;
-  return value;
+  return inner === undefined ? value : inner;
 }
 
-// Strict equality that sees through function boxing.
 function __evSame(a: any, b: any): boolean {
-  return __evUnbox(a) === __evUnbox(b);
+  return a === b;
 }
 
 function __evIsFn(value: any): boolean {
-  return typeof __evUnbox(value) === "function";
+  return typeof value === "function";
 }
 
-// A bare callable, as opposed to a `functionBox` record holding one. The two
-// are indistinguishable by `typeof` now, and the storage layer has to tell them
-// apart for the `__proto__` key (see `__evRawSet`).
-function __evIsBareFn(value: any): boolean {
-  return typeof value === "function" && !__evIsBox(value);
-}
-
-// Wrap a callable in a `functionBox` record *deliberately*.
-//
-// Boxing is normally something this engine does to a function on its way into
-// an array; routing a function through a one-element array is therefore the way
-// to obtain the box, and the box is still more useful than the bare callable
-// for a once-wrapper, because it is a real object:
-//   * it survives being returned from an object-literal method, which a
-//     function value does not (the return degrades to an opaque object that no
-//     longer compares equal to the original);
-//   * it keeps the properties written onto it when it enters an array, where a
-//     bare function loses every one of them — that is how a once-wrapper
-//     carries `.listener`;
-//   * it is found by `indexOf`/`includes`, which answer -1/`false` for a bare
-//     function (zun#17).
-// Two reasons this helper used to exist are gone: a function value assigned
-// under a **symbol** key now round-trips, and a function written over a slot
-// holding an object is no longer swallowed (zun#32).
-// Re-boxing a box is identity-preserving (`[box][0] === box`).
 function __evBox(fn: any): any {
-  if (__evIsBox(fn)) return fn;
-  if (fn !== null && fn !== undefined && typeof fn === "object") return fn;
-  const holder: any[] = [fn];
-  return holder[0];
+  return fn;
 }
 
-// Is this value one of those records (as opposed to a bare callable)? A box
-// reports `typeof === "function"` now, so both kinds are probed.
 function __evIsBox(value: any): boolean {
-  if (value === null || value === undefined) return false;
-  const kind = typeof value;
-  if (kind !== "object" && kind !== "function") return false;
-  return value["__boxedFn"] !== undefined;
+  return false;
 }
 
 function __evLen(value: any): number {
   return Number(value.length);
 }
 
-// Invoke a listener. `fn(...args)` is the only spelling that reaches the
-// callable with the right `arguments.length`; `apply`/`call` cannot bind a
-// receiver in this engine, so no `this` is threaded (zun#1).
 function __evCall(listener: any, args: any[]): any {
-  const fn: any = __evUnbox(listener);
-  return fn(...args);
+  return listener(...args);
 }
 
 // Invoke a listener with `receiver` as its `this`, which is what `emit` does in
@@ -203,7 +149,7 @@ function __evCall(listener: any, args: any[]): any {
 // a plain function value now (zun#1 is fixed), so the listener's `this` is the
 // emitter.
 function __evCallOn(listener: any, receiver: any, args: any[]): any {
-  const fn: any = __evUnbox(listener);
+  const fn: any = listener;
   // A method read off a module object (`console.log`) may come without
   // `Function.prototype` in this engine; it wants no receiver either.
   if (fn !== null && fn !== undefined && fn.apply === undefined) return fn(...args);
@@ -214,32 +160,10 @@ function __evIsSymbol(value: any): boolean {
   return typeof value === "symbol";
 }
 
-// An event name as a *property key*.
-//
-// Node stores listeners on a plain object, so an event name that is not a
-// symbol goes through the ordinary ToPropertyKey coercion: `ee.on(123, fn)`
-// occupies the slot `"123"`, `ee.emit(123)` finds it, and `ee.eventNames()`
-// answers `["123"]`. This engine keeps a numeric computed key on a dynamic
-// object in a different place from the string of the same digits — the write
-// lands somewhere `in`, `Object.keys` and the string-keyed read cannot see it,
-// so `ee.on(123, fn)` followed by `ee.listenerCount(123)` answered 0. Every
-// slot key and every `__evTypes` entry therefore passes through here, which is
-// the coercion Node gets from the object model for free.
+// An event name as a property key.
 function __evKeyOf(type: any): any {
-  if (__evIsSymbol(type)) return type;
-  return String(type);
+  return typeof type === "symbol" || typeof type === "string" ? type : String(type);
 }
-
-// `__evTypes` used to be keyed by a *description-derived* id, because a symbol
-// never compared equal to itself (`s === s` was `false`) and a dynamic object
-// keyed a symbol-valued property by its description. Both are fixed
-// (https://github.com/UrubuCode/zun/issues/23): `s === s` holds, two symbols
-// with the same description stay distinct, `Symbol.for(k) === Symbol.for(k)`,
-// and `_events[sym]` is keyed by identity. A symbol also survives array
-// storage with its identity intact, so `indexOf` locates it. The event-name
-// bookkeeping below is therefore plain identity, which is both simpler and
-// correct for two listeners registered under `Symbol('x')` and `Symbol('x')` —
-// the description-derived id merged those two.
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -709,12 +633,8 @@ class MaxListenersExceededWarning extends Error {
 // ---------------------------------------------------------------------------
 // Listener storage
 //
-// `_events` keeps Node's shape for string keys: the slot holds the listener
-// itself while there is exactly one, and an array from the second on. Symbol
-// keys always hold an array, because a function assigned under a symbol key on a
-// dynamic object is dropped by this engine. `__evTypes` records the key
-// insertion order, because a function-valued property is invisible to
-// `Object.keys`.
+// `_events` has Node's shape: the slot holds the listener itself while there is
+// exactly one, and an array from the second on.
 // ---------------------------------------------------------------------------
 
 // `_events` is `Object.create(null)`, exactly as in Node, so that an event
@@ -723,66 +643,23 @@ class MaxListenersExceededWarning extends Error {
 // `events[type] = value` / `events[type]` pair wrong on such a name, and the
 // three raw helpers below are the whole of the compensation.
 
-// Read a slot. A computed read with a **variable** key resolves
-// `Object.prototype`'s members even on a null-prototype object: for the event
-// name "toString", `events[type]` answers `Object.prototype.toString` instead
-// of `undefined`, so `on('toString', fn)` saw a listener already in the slot
-// and stored a two-element list. (The same read spelled with a literal key —
-// `events["toString"]` — is correct, so this is the dynamic-key path alone.)
-// `in` reports the truth, including for a function-valued property, so every
-// slot read asks it first. `sym in obj` throws ("Cannot convert a Symbol value
-// to a string"), and a symbol can never collide with an `Object.prototype`
-// member, so a symbol key skips the question.
-function __evRawGet(events: any, rawType: any): any {
-  const type: any = __evKeyOf(rawType);
-  if (!__evIsSymbol(type) && !(type in events)) return undefined;
-  return events[type];
+function __evRawGet(events: any, type: any): any {
+  return events[__evKeyOf(type)];
 }
 
-// Write a slot.
-//
-// `events.__proto__ = value` sets the **prototype** of a null-prototype object
-// rather than creating an own property, so the slot for an event named
-// `__proto__` is simply lost: the engine applies its `__proto__` rule without
-// asking whether `Object.prototype`'s accessor is on the chain at all, which is
-// the only thing that makes `__proto__` special. A **bare callable** happens to
-// take the ordinary path and land correctly; every other value — an array of
-// listeners, or a `functionBox` once-wrapper, which is a record object however
-// much `typeof` now calls it a function — has to be installed with
-// `Object.defineProperty`, which is exact. The two paths cannot be merged in
-// either direction: `defineProperty` with a bare callable stores nothing
-// readable, and assignment with anything else loses the slot.
-//
-// Two reasons this helper used to carry more are gone (zun#32): a function
-// written over a slot that holds an object is no longer swallowed, so the
-// unconditional `delete` first is unnecessary, and a function value under a
-// symbol key round-trips.
+// Assigning `__proto__` sets the prototype here even on an object that has none,
+// so the slot of an event by that name is defined.
 function __evRawSet(events: any, rawType: any, value: any): void {
   const type: any = __evKeyOf(rawType);
-  if (!__evIsSymbol(type) && type === "__proto__" && !__evIsBareFn(value)) {
-    Object.defineProperty(events, type, {
-      value: value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-    return;
+  if (type === "__proto__") {
+    Object.defineProperty(events, type, { value: value, writable: true, enumerable: true, configurable: true });
+  } else {
+    events[type] = value;
   }
-  events[type] = value;
 }
 
-// Clear a slot. `delete obj[sym]` is rejected by the checker outright
-// ("`delete obj[k]` requires a string key"), so a symbol slot is blanked
-// instead; `__evRawGet` reports `undefined` either way and `eventNames()` reads
-// `__evTypes`, so the key that lingers costs nothing. `delete` does clear a
-// function-valued property now (zun#32), so a string key needs no special case.
-function __evRawDelete(events: any, rawType: any): void {
-  const type: any = __evKeyOf(rawType);
-  if (__evIsSymbol(type)) {
-    events[type] = undefined;
-    return;
-  }
-  delete events[type];
+function __evRawDelete(events: any, type: any): void {
+  Reflect.deleteProperty(events, __evKeyOf(type));
 }
 
 function __evSlotGet(target: any, type: any): any {
@@ -798,29 +675,13 @@ function __evSlotSet(target: any, type: any, value: any): void {
   // bare function assigned under a symbol key was silently dropped (zun#32).
   // It round-trips now, so a symbol slot keeps Node's shape like every other.
   __evRawSet(events, type, value);
-  __evTrackType(target, type);
 }
 
 function __evSlotDelete(target: any, type: any): void {
   const events: any = target._events;
-  if (events === undefined || events === null) return;
-  __evRawDelete(events, type);
-  const types: any = target.__evTypes;
-  if (types === undefined) return;
-  const at = Number(types.indexOf(__evKeyOf(type)));
-  if (at >= 0) types.splice(at, 1);
+  if (events !== undefined && events !== null) __evRawDelete(events, type);
 }
 
-function __evTrackType(target: any, rawType: any): void {
-  const type: any = __evKeyOf(rawType);
-  let types: any = target.__evTypes;
-  if (types === undefined) {
-    types = [];
-    target.__evTypes = types;
-  }
-  if (Number(types.indexOf(type)) >= 0) return;
-  types.push(type);
-}
 
 // The live listener list for a type, as an array, or `undefined` when there is
 // none. A single string-keyed listener is reported as a one-element array by the
@@ -839,22 +700,12 @@ function __evCountOf(target: any, type: any): number {
   return 1;
 }
 
-// Is this slot "one listener" rather than "a list"?
 function __evSlotIsSingle(type: any, slot: any): boolean {
-  if (Array.isArray(slot)) return false;
-  return __evIsFn(slot);
+  return typeof slot === "function";
 }
 
-// The value to store when a slot holds exactly one listener: the bare callable,
-// so that `_events.foo === listener` holds as in Node. A symbol key used to
-// need the boxed form here, because a bare callable under a symbol key was
-// dropped; it round-trips now (zun#32).
 function __evSingleFor(type: any, listener: any): any {
-  if (__evIsBox(listener) && listener.listener !== undefined) {
-    // A once-wrapper: keep the box, it is what carries `.listener`.
-    return listener;
-  }
-  return __evUnbox(listener);
+  return listener;
 }
 
 // `events.defaultMaxListeners` resolution for a target.
@@ -870,9 +721,7 @@ function __evEnsureEvents(target: any): any {
     events = Object.create(null);
     target._events = events;
     target._eventsCount = 0;
-    target.__evTypes = [];
   }
-  if (target.__evTypes === undefined) target.__evTypes = [];
   return events;
 }
 
@@ -880,14 +729,15 @@ function __evEnsureEvents(target: any): any {
 // _addListener / _onceWrap
 // ---------------------------------------------------------------------------
 
-function __evAddListener(target: any, type: any, listener: any, prepend: boolean): any {
-  __evCheckListener(listener);
+function __evAddListener(target: any, type: any, given: any, prepend: boolean): any {
+  __evCheckListener(given);
+  // A once wrapper stays as it is: `.listener` is on the box.
+  const listener: any = given.listener === undefined ? __evUnbox(given) : given;
 
   let events: any = target._events;
   if (events === undefined || events === null) {
     events = __evEnsureEvents(target);
   } else {
-    if (target.__evTypes === undefined) target.__evTypes = [];
     // Emit 'newListener' before inserting, so a handler cannot recurse into the
     // listener it is about to see.
     if (__evSlotGet(target, "newListener") !== undefined) {
@@ -915,7 +765,6 @@ function __evAddListener(target: any, type: any, listener: any, prepend: boolean
     // Assign the array directly: `__evSlotSet` would re-wrap a single callable.
     const store: any = target._events;
     __evRawSet(store, type, list);
-    __evTrackType(target, type);
   } else {
     list = existing;
     if (prepend) {
@@ -956,28 +805,21 @@ function __evAddListener(target: any, type: any, listener: any, prepend: boolean
 
 // The one-shot wrapper. `wrapped.listener` is the original, which `listeners()`
 // unwraps and `rawListeners()` exposes.
-function __evOnceWrap(target: any, type: any, listener: any): any {
+function __evOnceWrap(target: any, type: any, given: any): any {
+  const listener: any = __evUnbox(given);
   const state: any = { fired: false };
-  // A **rest parameter**, not the implicit call-arguments object. The
-  // parser looks for that word textually anywhere inside a function's
-  // source span and, where it finds it, injects a synthetic trailing rest
-  // parameter into the *enclosing* function too
-  // (https://github.com/UrubuCode/zun/issues/40); a dynamic call through an
-  // `any` receiver -- which `events.once(...)` and `events.on(...)` are, as
-  // the module object is the only lane to them -- then leaves that synthetic
-  // parameter unbound and the injected spread aborts with "spread: value is
-  // not iterable". The listener is invoked as `fn(...args)` by `__evCall`,
-  // so a real rest parameter sees exactly the same list.
   const wrapped: any = function (...passed: any[]): any {
     if (state.fired === true) return undefined;
     state.fired = true;
-    __evRemoveListener(target, type, state.wrapFn);
+    // Through the emitter's own method, as in Node: a stream overrides it.
+    if (typeof target.removeListener === "function") target.removeListener(type, state.wrapFn);
+    else __evRemoveListener(target, type, state.wrapFn);
     return __evCallOn(listener, target, passed);
   };
-  // The wrapper is handed out boxed, so that it survives being returned, keeps
-  // one identity, and can carry `.listener` the way Node's does.
-  const box: any = __evBox(wrapped);
-  box.listener = __evUnbox(listener);
+  // Through an array first: a function's own properties are lost when it enters
+  // one later on, and `.listener` has to survive in the list of listeners.
+  const box: any = [wrapped][0];
+  box.listener = listener;
   __evRawSet(state, "wrapFn", box);
   return box;
 }
@@ -1054,13 +896,11 @@ function __evRemoveAllListeners(target: any, type: any, hasType: boolean): any {
     if (!hasType) {
       target._events = Object.create(null);
       target._eventsCount = 0;
-      target.__evTypes = [];
     } else if (__evSlotGet(target, type) !== undefined) {
       target._eventsCount = Number(target._eventsCount) - 1;
       __evSlotDelete(target, type);
       if (Number(target._eventsCount) === 0) {
         target._events = Object.create(null);
-        target.__evTypes = [];
       }
     }
     return target;
@@ -1079,7 +919,6 @@ function __evRemoveAllListeners(target: any, type: any, hasType: boolean): any {
     __evRemoveAllListeners(target, "removeListener", true);
     target._events = Object.create(null);
     target._eventsCount = 0;
-    target.__evTypes = [];
     return target;
   }
 
@@ -1254,47 +1093,15 @@ function __evListenerCountOf(target: any, type: any, listener: any): number {
   return total;
 }
 
-// `Reflect.ownKeys(_events)` order: integer-like string keys ascending, then the
-// remaining string keys in insertion order, then symbols in insertion order.
+// `Reflect.ownKeys(_events)`; a stream has an order of its own for the events it
+// is about (`__evSeed`).
 function __evEventNames(target: any): any[] {
   if (Number(target._eventsCount) === 0) return [];
-  const types: any = target.__evTypes;
-  if (types === undefined) return [];
-  const integers: any[] = [];
-  const strings: any[] = [];
-  const symbols: any[] = [];
-  for (const type of types) {
-    if (__evSlotGet(target, type) === undefined) continue;
-    if (__evIsSymbol(type)) {
-      symbols.push(type);
-      continue;
-    }
-    const text = String(type);
-    if (__evIsIndexKey(text)) {
-      integers.push(text);
-    } else {
-      strings.push(type);
-    }
-  }
-  integers.sort(function (a: any, b: any): number {
-    return Number(a) - Number(b);
-  });
-  const out: any[] = [];
-  for (const key of integers) out.push(key);
-  for (const key of strings) out.push(key);
-  for (const key of symbols) out.push(key);
-  return out;
-}
-
-function __evIsIndexKey(text: string): boolean {
-  const n = Number(text.length);
-  if (n === 0 || n > 10) return false;
-  for (let i = 0; i < n; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 48 || code > 57) return false;
-  }
-  if (n > 1 && text.charCodeAt(0) === 48) return false;
-  return true;
+  const events: any = target._events;
+  const live: any[] = Reflect.ownKeys(events).filter((name: any): boolean => events[name] !== undefined);
+  const first: any = target.__evSeed;
+  if (first === undefined) return live;
+  return [...first.filter((name: any): boolean => live.includes(name)), ...live.filter((name: any): boolean => !first.includes(name))];
 }
 
 // ---------------------------------------------------------------------------
@@ -1305,7 +1112,6 @@ class EventEmitter {
   _events: any;
   _eventsCount: number = 0;
   _maxListeners: any;
-  __evTypes: any[] = [];
   // The `captureRejections` flag, declared rather than attached: see
   // `__kCaptureKey` above and https://github.com/UrubuCode/zun/issues/37.
   __zunEventsCapture: boolean = false;
@@ -1317,16 +1123,16 @@ class EventEmitter {
   // no class declares), and a property added to a class instance afterwards
   // poisons every later typed read of that instance's own fields
   // (https://github.com/UrubuCode/zun/issues/37). The one cost is that it is
-  // enumerable where Node's is not, which is already true of `__evTypes` and
+  // enumerable where Node's is not, which is already true of
   // `__zunEventsCapture`. With no `domain` in the bundle it simply stays
   // `null`, which is what Node answers too.
   domain: any = null;
+  __evSeed: any = undefined;
 
   constructor(options?: any) {
     this._events = Object.create(null);
     this._eventsCount = 0;
     this._maxListeners = undefined;
-    this.__evTypes = [];
     const self: any = this;
     if (options !== undefined && options !== null && options.captureRejections !== undefined) {
       __evValidateBoolean(options.captureRejections, "options.captureRejections");
@@ -1346,7 +1152,6 @@ class EventEmitter {
     if (self._events === undefined || self._events === null) {
       self._events = Object.create(null);
       self._eventsCount = 0;
-      self.__evTypes = [];
     }
     if (options !== undefined && options !== null && options.captureRejections !== undefined) {
       __evValidateBoolean(options.captureRejections, "options.captureRejections");

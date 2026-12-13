@@ -438,7 +438,7 @@ function __bufTranscode(source: any, fromEncoding: any, toEncoding: any): any {
   // `isUint8Array(source)`: an `ArrayBuffer` and a `Uint16Array` are both
   // rejected by Node, and `Buffer.isBuffer` is the engine predicate that says
   // `U8` view and nothing else.
-  if (!(source instanceof Uint8Array)) {
+  if (!__utilIsU8(source)) {
     throw new ERR_INVALID_ARG_TYPE("source", ["Buffer", "Uint8Array"], source);
   }
   if (__bufViewLength(source) === 0) return Buffer.alloc(0);

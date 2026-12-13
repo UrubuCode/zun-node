@@ -474,7 +474,7 @@ function __fsGetValidatedPath(value: any, name?: string): string {
   let text: any = value;
   if (__fsIsUrl(value)) {
     text = __fsUrlToPath(value);
-  } else if ((value instanceof Uint8Array)) {
+  } else if (__utilIsU8(value)) {
     text = value.toString("utf8");
   } else if (typeof value !== "string") {
     throw new ERR_INVALID_ARG_TYPE(label, ["string", "Buffer", "URL"], value);
@@ -1065,7 +1065,7 @@ function __fsBufferOf(base64: string): Buffer {
 // unreadable through `any`.
 function __fsIsUint8Array(value: any): boolean {
   if (value === null || value === undefined) return false;
-  return (value instanceof Uint8Array);
+  return __utilIsU8(value);
 }
 
 // The data argument of a write as base64, accepting everything Node accepts: a
@@ -1719,7 +1719,7 @@ let __fsMkdtempWarned: boolean = false;
 // some platforms' `mkdtemp(3)` would consume those as template characters.
 function __fsMkdtempSync(input: any, options?: any): any {
   let source: any = input;
-  if (source instanceof Uint8Array && !Buffer.isBuffer(source)) {
+  if (__utilIsU8(source) && !Buffer.isBuffer(source)) {
     source = Buffer.from(source.buffer, source.byteOffset, source.byteLength);
   }
   const prefix: string = __fsGetValidatedPath(source, "prefix");

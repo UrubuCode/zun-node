@@ -300,7 +300,7 @@ function __sViewLen(view: Buffer): number {
 function __sIsView(value: any): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value !== "object") return false;
-  return (value instanceof Uint8Array) === true;
+  return __utilIsU8(value) === true;
 }
 
 // The UTF-8 byte length of a string: what `Buffer.byteLength(s, 'utf8')` would
@@ -639,6 +639,7 @@ function __sNewWritableState(options: any, stream: any, isDuplex: boolean): any 
     corked: 0,
     sync: true,
     bufferProcessing: false,
+    noWritev: false,
     onwrite: null,
     writecb: null,
     writelen: 0,
@@ -720,13 +721,9 @@ function __sNewWritableState(options: any, stream: any, isDuplex: boolean): any 
 
 // Node seeds `this._events` with the events each kind of stream is about to
 // care about, so `eventNames()` reports them in that order rather than in
-// registration order — which is exactly what `test-stream-event-names.js`
-// pins. `events.ts` tracks key order in `__evTypes` and `eventNames()` skips a
-// slot with no listeners, so seeding the names there reproduces it.
+// registration order.
 function __sSeedEvents(stream: any, names: string[]): void {
-  const types: any = stream.__evTypes;
-  if (types === undefined || types === null) return;
-  for (const name of names) types.push(name);
+  stream.__evSeed = names;
 }
 
 const __S_READABLE_EVENTS: string[] = ["close", "error", "data", "end", "readable"];
@@ -2302,38 +2299,12 @@ function __sUnpipe(src: any, dest: any): any {
   return src;
 }
 
-// `events`' own once-wrapper removes the listener by calling
-// `__evRemoveListener` directly, which bypasses `Readable.prototype
-// .removeListener` — and that override is the step that schedules
-// `updateReadableListening`, which is what hands a stream back to flowing mode
-// after a `once('readable')` cycle. Node gets this for free because its
-// `_onceWrap` calls `this.removeListener(...)`. So `once` here wraps with a
-// local copy that removes through the stream.
-function __sOnceWrap(stream: any, type: any, listener: any): any {
-  const state: any = { fired: false };
-  const wrapped: any = function (): any {
-    if (state.fired === true) return undefined;
-    state.fired = true;
-    const passed: any[] = [];
-    const count = Number(arguments.length);
-    for (let i = 0; i < count; i++) passed.push(arguments[i]);
-    __sReadableOff(stream, type, state.wrapFn);
-    return __evCallOn(listener, stream, passed);
-  };
-  // Boxed, so it survives being returned, keeps one identity and can carry
-  // `.listener` the way Node's wrapper does.
-  const box: any = __evBox(wrapped);
-  box.listener = __evUnbox(listener);
-  __evRawSet(state, "wrapFn", box);
-  return box;
-}
-
 // `Readable.prototype.on`, which Node overrides to arm flowing mode.
 function __sReadableOn(stream: any, ev: any, fn: any, once: boolean): any {
   let listener: any = fn;
   if (once) {
     __evCheckListener(fn);
-    listener = __sOnceWrap(stream, ev, fn);
+    listener = __evOnceWrap(stream, ev, fn);
   }
   const res: any = __evAddListener(stream, ev, listener, false);
   const state: any = stream._readableState;
@@ -2500,7 +2471,7 @@ class Readable extends Stream {
 
   prependOnceListener(ev: any, fn: any): any {
     __evCheckListener(fn);
-    return __evAddListener(this, ev, __sOnceWrap(this, ev, fn), true);
+    return __evAddListener(this, ev, __evOnceWrap(this, ev, fn), true);
   }
 
   removeListener(ev: any, fn: any): any {
@@ -3064,7 +3035,7 @@ function __sClearBuffer(stream: any, state: any): void {
   let i = bufferedIndex;
   state.bufferProcessing = true;
 
-  if (bufferedLength > 1) {
+  if (bufferedLength > 1 && state.noWritev !== true) {
     // Try the vectored path first. The base `_writev` throws the sentinel when
     // neither an option nor an override supplied one, which is how "no
     // `_writev`" is discovered here; the throw is synchronous and precedes any
@@ -3118,6 +3089,8 @@ function __sClearBuffer(stream: any, state: any): void {
     }
 
     // Roll back: there is no `_writev`, so fall through to one write per chunk.
+    // Remembered, or every chunk of the queue would copy the queue to find out.
+    state.noWritev = true;
     state.pendingcb = savedPending;
     state.writelen = 0;
     state.writecb = null;
@@ -3535,7 +3508,6 @@ class Duplex extends Readable {
     super(undefined);
     // `Readable` seeded its own event order; a Duplex cares about both sides,
     // so the list is replaced rather than appended to.
-    this.__evTypes = [];
     __sSeedEvents(this, __S_DUPLEX_EVENTS);
     // The readable side was built by `Readable` with no options so that its
     // construct probe does not run twice; both states are rebuilt here with

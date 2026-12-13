@@ -143,7 +143,7 @@ function __zAsBuffer(value: any): Buffer {
 // through `any`.
 function __zIsByteView(value: any): boolean {
   if (value === null || value === undefined) return false;
-  return (value instanceof Uint8Array) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer;
+  return __utilIsU8(value) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer;
 }
 
 // An encoding name for a string chunk. The writable side of a Zun stream keeps

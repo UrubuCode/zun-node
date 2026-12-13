@@ -393,7 +393,7 @@ function __wcDictionary(dict: string, value: any, at: any): any {
     } else if (kind === "key") {
       converted = __wcCryptoKey(given, where);
     } else if (kind === "u8") {
-      if (!(given instanceof Uint8Array)) throw __wcException("is not an Uint8Array object.", where);
+      if (!__utilIsU8(given)) throw __wcException("is not an Uint8Array object.", where);
       converted = __wcBufferSource(given, where);
     } else {
       converted = __wcBufferSource(given, where);

@@ -836,6 +836,9 @@ class Socket extends Duplex {
     __sSetOptFn(self, "write", function (chunk: any, encoding: any, cb: any): void {
       __netWriteHook(self, chunk, encoding, cb);
     });
+    __sSetOptFn(self, "writev", function (chunks: any, cb: any): void {
+      __netWriteHook(self, __netJoinChunks(chunks), "buffer", cb);
+    });
     __sSetOptFn(self, "final", function (cb: any): void {
       __netFinalHook(self, cb);
     });
@@ -1375,6 +1378,15 @@ function __netOnReadableEnd(self: any): void {
 // ---------------------------------------------------------------------------
 // Socket: the writable side
 // ---------------------------------------------------------------------------
+
+// What piled up behind a write goes out as one, as `writev(2)` does it in Node.
+function __netJoinChunks(entries: any): any {
+  const parts: any[] = [];
+  for (const entry of entries) {
+    parts.push(typeof entry.chunk === "string" ? Buffer.from(entry.chunk, entry.encoding) : entry.chunk);
+  }
+  return Buffer.concat(parts);
+}
 
 // `_write(chunk, encoding, cb)` — queue the chunk and offer it to the kernel.
 function __netWriteHook(self: any, chunk: any, encoding: any, cb: any): void {
@@ -2408,10 +2420,10 @@ function __netAttachListener(self: any, event: string, a: any, b: any, c: any, d
 // Which of the four arguments is the trailing callback, for the one caller
 // (`net._normalizeArgs`) that has to hand it back rather than register it.
 function __netLastFn(a: any, b: any, c: any, d: any): any {
-  if (__netIsFn(d)) return d;
-  if (__netIsFn(c)) return c;
-  if (__netIsFn(b)) return b;
-  if (__netIsFn(a)) return a;
+  if (__netIsFn(d)) return __evUnbox(d);
+  if (__netIsFn(c)) return __evUnbox(c);
+  if (__netIsFn(b)) return __evUnbox(b);
+  if (__netIsFn(a)) return __evUnbox(a);
   return undefined;
 }
 

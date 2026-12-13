@@ -278,7 +278,7 @@ __webDefine("internal/util/types", function (module: any): void {
     isAnyArrayBuffer: (v: any): any => v instanceof ArrayBuffer || Object.prototype.toString.call(v) === "[object ArrayBuffer]" || Object.prototype.toString.call(v) === "[object SharedArrayBuffer]",
     isArrayBufferView: (v: any): any => ArrayBuffer.isView(v),
     isDataView: (v: any): any => v instanceof DataView,
-    isUint8Array: (v: any): any => v instanceof Uint8Array,
+    isUint8Array: (v: any): any => __utilIsU8(v),
   };
 });
 

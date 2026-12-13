@@ -743,7 +743,7 @@ function __wtCloneValue(value: any, moved: any[], replacements: any[], seen: any
     clones.push(copy);
     return copy;
   }
-  if ((value instanceof Uint8Array)) {
+  if (__utilIsU8(value)) {
     // A byte view is copied, not shared. The copy goes through a `number[]`:
     // `Buffer.from(aBuffer)` is rejected by the checker ("expects a string,
     // array or ArrayBuffer, found BufferView(U8)"), so the bytes are read out
@@ -2338,7 +2338,7 @@ function __wtDataUrlSource(url: string): string {
 function __wtTypedName(value: any): string {
   if (value instanceof Int8Array) return "Int8Array";
   if (value instanceof Uint8ClampedArray) return "Uint8ClampedArray";
-  if (value instanceof Uint8Array) return "Uint8Array";
+  if (__utilIsU8(value)) return "Uint8Array";
   if (value instanceof Int16Array) return "Int16Array";
   if (value instanceof Uint16Array) return "Uint16Array";
   if (value instanceof Int32Array) return "Int32Array";
@@ -2433,7 +2433,7 @@ function __wtEncodeValue(value: any, seen: any[], link: any): any {
       p: props,
     };
   }
-  if (value instanceof Uint8Array) return { $: "b", i: id, v: __wtBytesOf(value) };
+  if (__utilIsU8(value)) return { $: "b", i: id, v: __wtBytesOf(value) };
   if (value instanceof ArrayBuffer) {
     const all: any = new Uint8Array(value);
     return { $: "ab", i: id, v: __wtBytesOf(all) };

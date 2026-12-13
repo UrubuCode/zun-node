@@ -183,20 +183,12 @@ function __cc(value: string, index: number): number {
 // `[object Object]`, `__utilFormatFunctionValue` then read it as a class and
 // printed `[class (anonymous)]` for every ordinary function.
 function __utilUnbox(value: any): any {
-  if (value === null || value === undefined) return value;
-  const kind = typeof value;
-  if (kind !== "object" && kind !== "function") return value;
-  const inner: any = value["__boxedFn"];
-  if (inner !== undefined) return inner;
   return value;
 }
 
 // Is this value a `functionBox` record rather than a bare callable?
 function __utilIsBox(value: any): boolean {
-  if (value === null || value === undefined) return false;
-  const kind = typeof value;
-  if (kind !== "object" && kind !== "function") return false;
-  return value["__boxedFn"] !== undefined;
+  return false;
 }
 
 // Hand a function value out of an object-literal method: route it through a
@@ -1185,6 +1177,13 @@ function __utilIsInspectOptionKey(key: string): boolean {
   return false;
 }
 
+// `value instanceof Uint8Array`, which in a program this size costs the engine a
+// hundred microseconds -- several times over for every chunk of a stream.
+function __utilIsU8(value: any): boolean {
+  if (Buffer.isBuffer(value)) return true;
+  return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+
 // The options object handed to a `[util.inspect.custom]` implementation.
 function __utilUserOptions(ctx: any): any {
   const ret: any = {
@@ -1255,7 +1254,7 @@ function __utilFormatValue(ctx: any, value: any, recurseTimes: number): string {
   // A plain `Uint8Array` prints as one, `Uint8Array(2) [ 1, 2 ]`, whatever
   // `customInspect` says: the engine brands a `Buffer`, so the two can be told
   // apart.
-  if ((value instanceof Uint8Array)) {
+  if (__utilIsU8(value)) {
     return __utilFormatByteView(ctx, value, recurseTimes);
   }
 
@@ -2566,7 +2565,7 @@ function __utilInnerDeepEqual(a: any, b: any, seen: any[], skipProto: boolean): 
 
   // Byte views are compared as bytes (`areSimilarTypedArrays`): walking the
   // elements as properties takes minutes for a file-sized Buffer.
-  if (a instanceof Uint8Array && b instanceof Uint8Array) {
+  if (__utilIsU8(a) && __utilIsU8(b)) {
     const left: Uint8Array = a;
     const right: Uint8Array = b;
     return Buffer.compare(left, right) === 0;
@@ -2948,7 +2947,7 @@ const __utilTypes: any = {
     return false;
   },
   isUint8Array(value: any): boolean {
-    return (value instanceof Uint8Array);
+    return __utilIsU8(value);
   },
   isUint8ClampedArray(value: any): boolean {
     return false;

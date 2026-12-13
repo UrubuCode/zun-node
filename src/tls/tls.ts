@@ -869,6 +869,9 @@ class TLSSocket extends Socket {
     __sSetOptFn(self, "write", function (chunk: any, encoding: any, cb: any): void {
       __tlsWriteHook(self, chunk, encoding, cb);
     });
+    __sSetOptFn(self, "writev", function (chunks: any, cb: any): void {
+      __tlsWriteHook(self, __netJoinChunks(chunks), "buffer", cb);
+    });
     __sSetOptFn(self, "final", function (cb: any): void {
       __tlsFinalHook(self, cb);
     });

@@ -428,6 +428,71 @@ function __httpParse(p: any, input: string): void {
   __httpDrive(p);
 }
 
+// The chunks of a chunked body, walked by position and over bytes: the engine
+// goes through a whole string to cut or search it, so doing that at every chunk
+// costs the buffer's size each time. Answers whether there is more to drive.
+function __httpDriveChunks(p: any): boolean {
+  const buf: Buffer = __httpFromLatin1(p.buf);
+  const have: number = Number(buf.length);
+  let pos: number = 0;
+  const leave = (more: boolean): boolean => {
+    p.buf = pos >= have ? "" : buf.subarray(pos).toString("latin1");
+    return more;
+  };
+  const fail = (code: string, reason: string): boolean => {
+    leave(false);
+    __httpParserError(p, code, reason);
+    return false;
+  };
+  while (true) {
+    const st: number = Number(p.state);
+    if (st === 2) {
+      // Node caps chunk extensions at 16 KiB (`kMaxChunkExtensionsSize`).
+      const limit: number = Math.min(have, pos + 16386);
+      let eol: number = pos;
+      while (eol + 1 < limit && !(buf[eol] === 13 && buf[eol + 1] === 10)) eol++;
+      if (eol + 1 >= limit) {
+        if (have - pos > 16384) return fail("HPE_CHUNK_EXTENSIONS_OVERFLOW", "Chunk extensions overflow");
+        return leave(false);
+      }
+      let line: string = buf.subarray(pos, eol).toString("latin1");
+      if (line.indexOf("\r") >= 0 || line.indexOf("\n") >= 0) {
+        // A bare CR or LF inside the size line (smuggling).
+        return fail("HPE_LF_EXPECTED", "Expected LF after chunk size");
+      }
+      const semi: number = Number(line.indexOf(";"));
+      if (semi >= 0) line = line.slice(0, semi);
+      line = line.trim();
+      if (line === "" || !__httpIsHex(line)) return fail("HPE_INVALID_CHUNK_SIZE", "Invalid character in chunk size");
+      pos = eol + 2;
+      const size: number = parseInt(line, 16);
+      if (size === 0) {
+        p.state = 5;
+        p.trailers = [];
+        return leave(true);
+      }
+      p.remaining = size;
+      p.state = 3;
+    } else if (st === 3) {
+      if (pos >= have) return leave(false);
+      const end: number = Math.min(have, pos + Number(p.remaining));
+      const piece: Buffer = buf.subarray(pos, end);
+      p.remaining = Number(p.remaining) - (end - pos);
+      pos = end;
+      p.handler.body(piece);
+      if (Number(p.state) === 7) return leave(false);
+      if (Number(p.remaining) === 0) p.state = 4;
+    } else if (st === 4) {
+      if (have - pos < 2) return leave(false);
+      if (buf[pos] !== 13 || buf[pos + 1] !== 10) return fail("HPE_STRICT", "Expected LF after chunk data");
+      pos = pos + 2;
+      p.state = 2;
+    } else {
+      return leave(true);
+    }
+  }
+}
+
 function __httpDrive(p: any): void {
   while (true) {
     const st: number = Number(p.state);
@@ -450,58 +515,8 @@ function __httpDrive(p: any): void {
       if (Number(p.remaining) === 0) __httpFinishMessage(p);
       continue;
     }
-    if (st === 2) {
-      const eol: number = Number(buf.indexOf("\r\n"));
-      // Node caps chunk extensions at 16 KiB (`kMaxChunkExtensionsSize`).
-      if ((eol < 0 && have > 16384) || eol > 16384) {
-        __httpParserError(p, "HPE_CHUNK_EXTENSIONS_OVERFLOW", "Chunk extensions overflow");
-        return;
-      }
-      if (eol < 0) return;
-      let line: string = buf.slice(0, eol);
-      if (line.indexOf("\r") >= 0 || line.indexOf("\n") >= 0) {
-        // A bare CR or LF inside the size line (smuggling).
-        __httpParserError(p, "HPE_LF_EXPECTED", "Expected LF after chunk size");
-        return;
-      }
-      const semi: number = Number(line.indexOf(";"));
-      if (semi >= 0) line = line.slice(0, semi);
-      line = line.trim();
-      if (line === "" || !__httpIsHex(line)) {
-        __httpParserError(p, "HPE_INVALID_CHUNK_SIZE", "Invalid character in chunk size");
-        return;
-      }
-      p.buf = buf.slice(eol + 2);
-      const size: number = parseInt(line, 16);
-      if (size === 0) {
-        p.state = 5;
-        p.trailers = [];
-      } else {
-        p.remaining = size;
-        p.state = 3;
-      }
-      continue;
-    }
-    if (st === 3) {
-      if (have === 0) return;
-      let take: number = Number(p.remaining);
-      if (take > have) take = have;
-      const slice: string = buf.slice(0, take);
-      p.buf = buf.slice(take);
-      p.remaining = Number(p.remaining) - take;
-      p.handler.body(__httpFromLatin1(slice));
-      if (Number(p.state) === 7) return;
-      if (Number(p.remaining) === 0) p.state = 4;
-      continue;
-    }
-    if (st === 4) {
-      if (have < 2) return;
-      if (buf.slice(0, 2) !== "\r\n") {
-        __httpParserError(p, "HPE_STRICT", "Expected LF after chunk data");
-        return;
-      }
-      p.buf = buf.slice(2);
-      p.state = 2;
+    if (st === 2 || st === 3 || st === 4) {
+      if (!__httpDriveChunks(p)) return;
       continue;
     }
     if (st === 5) {
@@ -2673,6 +2688,13 @@ function __httpMerge(a: any, b: any): any {
   return out;
 }
 
+// A pooled socket that fails while nobody uses it is simply discarded.
+function __httpFreeSocketError(this: any): void {
+  const socket: any = this;
+  socket.destroy();
+  socket.emit("agentRemove");
+}
+
 class Agent extends EventEmitter {
   defaultPort: any = 80;
   protocol: any = "http:";
@@ -2684,40 +2706,62 @@ class Agent extends EventEmitter {
   keepAlive: any = false;
   maxSockets: any = Infinity;
   maxFreeSockets: any = 256;
+  scheduling: any = "lifo";
   maxTotalSockets: any = Infinity;
   totalSocketCount: any = 0;
-  scheduling: any = "lifo";
+  agentKeepAliveTimeoutBuffer: any = 1000;
+  static defaultMaxSockets: any = Infinity;
 
   constructor(options?: any) {
     super();
     const opts: any = __httpMerge(options, null);
-    if (opts.noDelay === undefined) opts.noDelay = true;
-    opts.path = null;
     this.options = opts;
-    this.requests = {};
-    this.sockets = {};
-    this.freeSockets = {};
-    this.keepAliveMsecs = opts.keepAliveMsecs === undefined ? 1000 : opts.keepAliveMsecs;
-    this.keepAlive = opts.keepAlive === true;
-    this.maxSockets = opts.maxSockets === undefined ? Infinity : opts.maxSockets;
-    this.maxFreeSockets = opts.maxFreeSockets === undefined ? 256 : opts.maxFreeSockets;
-    this.maxTotalSockets = opts.maxTotalSockets === undefined ? Infinity : opts.maxTotalSockets;
-    if (opts.scheduling !== undefined) {
-      if (opts.scheduling !== "fifo" && opts.scheduling !== "lifo") {
-        throw new ERR_INVALID_ARG_VALUE("scheduling", opts.scheduling, "must be one of: 'fifo', 'lifo'");
-      }
-      this.scheduling = opts.scheduling;
+    this.defaultPort = opts.defaultPort || 80;
+    this.protocol = opts.protocol || "http:";
+    if (opts.noDelay === undefined) opts.noDelay = true;
+    // Don't confuse net and make it think that we're connecting to a pipe.
+    opts.path = null;
+    this.requests = Object.create(null);
+    this.sockets = Object.create(null);
+    this.freeSockets = Object.create(null);
+    this.keepAliveMsecs = opts.keepAliveMsecs || 1000;
+    this.keepAlive = opts.keepAlive || false;
+    this.maxSockets = opts.maxSockets || Agent.defaultMaxSockets;
+    this.maxFreeSockets = opts.maxFreeSockets || 256;
+    this.scheduling = opts.scheduling || "lifo";
+    this.maxTotalSockets = opts.maxTotalSockets;
+    const buffer: any = opts.agentKeepAliveTimeoutBuffer;
+    this.agentKeepAliveTimeoutBuffer = typeof buffer === "number" && buffer >= 0 && Number.isFinite(buffer) ? buffer : 1000;
+    if (this.scheduling !== "fifo" && this.scheduling !== "lifo") {
+      throw new ERR_INVALID_ARG_VALUE("scheduling", this.scheduling, "must be one of: 'fifo', 'lifo'");
     }
-    if (opts.maxTotalSockets !== undefined) {
-      __httpValidateAgentNumber(opts.maxTotalSockets, "maxTotalSockets");
+    if (this.maxTotalSockets !== undefined) {
+      const most: any = this.maxTotalSockets;
+      if (typeof most !== "number") throw new ERR_INVALID_ARG_TYPE("maxTotalSockets", "number", most);
+      if (Number.isNaN(most) || most < 1) throw new ERR_OUT_OF_RANGE("maxTotalSockets", ">= 1", most);
+    } else {
+      this.maxTotalSockets = Infinity;
     }
-    __httpValidateAgentNumber(this.maxSockets, "maxSockets");
-    __httpValidateAgentNumber(this.maxFreeSockets, "maxFreeSockets");
     const self: any = this;
     this.on("free", function (socket: any, opt: any): void {
       __httpAgentOnFree(self, socket, opt);
     });
+    // Keylog events are only asked of the sockets once somebody listens.
+    const watch: any = function (name: any): void {
+      if (name !== "keylog") return;
+      self.removeListener("newListener", watch);
+      self.__httpOnKeylog = function (this: any, line: any): void {
+        self.emit("keylog", line, this);
+      };
+      for (const list of Object.values(self.sockets) as any[]) {
+        for (const socket of list) socket.on("keylog", self.__httpOnKeylog);
+      }
+    };
+    this.on("newListener", watch);
   }
+
+  // Set by the 'newListener' watch above.
+  __httpOnKeylog: any = undefined;
 
   createConnection(options?: any, callback?: any): any {
     return __netConnect(options, undefined, undefined, undefined);
@@ -2725,13 +2769,12 @@ class Agent extends EventEmitter {
 
   getName(options?: any): any {
     const o: any = options === undefined || options === null ? {} : options;
-    let name: string = o.host !== undefined && o.host !== null && o.host !== "" ? String(o.host) : "localhost";
-    name = name + ":";
-    if (o.port) name = name + String(o.port);
-    name = name + ":";
-    if (o.localAddress) name = name + String(o.localAddress);
-    if (o.family === 4 || o.family === 6) name = name + ":" + String(o.family);
-    if (o.socketPath) name = name + ":" + String(o.socketPath);
+    let name: string = String(o.host || "localhost") + ":";
+    if (o.port) name += String(o.port);
+    name += ":";
+    if (o.localAddress) name += String(o.localAddress);
+    if (o.family === 4 || o.family === 6) name += ":" + String(o.family);
+    if (o.socketPath) name += ":" + String(o.socketPath);
     return name;
   }
 
@@ -2746,14 +2789,23 @@ class Agent extends EventEmitter {
   keepSocketAlive(socket: any): any {
     socket.setKeepAlive(true, this.keepAliveMsecs);
     socket.unref();
-    const agentTimeout: any = this.options.timeout === undefined ? 0 : this.options.timeout;
-    if (socket.timeout !== agentTimeout && !(socket.timeout === undefined && Number(agentTimeout) === 0)) {
-      socket.setTimeout(agentTimeout);
+    let idle: any = this.options.timeout || 0;
+    let keep: boolean = true;
+    const res: any = socket._httpMessage ? socket._httpMessage.res : undefined;
+    const hint: any = res ? /^timeout=(\d+)/.exec(String(res.headers["keep-alive"])) : null;
+    if (hint !== null) {
+      // The timer runs out before the announced timeout, which makes an
+      // ECONNRESET less likely.
+      const announced: number = Math.max(0, parseInt(hint[1], 10) * 1000 - Number(this.agentKeepAliveTimeoutBuffer));
+      if (announced === 0) keep = false;
+      else if (announced < idle) idle = announced;
     }
-    return true;
+    if (socket.timeout !== idle && !(socket.timeout === undefined && idle === 0)) socket.setTimeout(idle);
+    return keep;
   }
 
   reuseSocket(socket: any, req: any): void {
+    socket.removeListener("error", __httpFreeSocketError);
     req.reusedSocket = true;
     socket.ref();
   }
@@ -2763,62 +2815,72 @@ class Agent extends EventEmitter {
   }
 
   destroy(): void {
-    const groups: any[] = [this.sockets, this.freeSockets];
-    for (const group of groups) {
-      const names: string[] = Object.keys(group);
-      for (const name of names) {
-        const list: any = group[name].slice();
-        for (const sock of list) sock.destroy();
+    for (const group of [this.freeSockets, this.sockets] as any[]) {
+      for (const name of Object.keys(group)) {
+        for (const socket of group[name].slice()) socket.destroy();
       }
     }
   }
 }
 
-function __httpValidateAgentNumber(value: any, name: string): void {
-  if (typeof value !== "number") throw new ERR_INVALID_ARG_TYPE(name, "number", value);
-  if (Number.isNaN(value) || value <= 0) {
-    throw new ERR_OUT_OF_RANGE(name, "> 0", value);
-  }
-}
-
 function __httpSetRequestSocket(agent: any, req: any, socket: any): void {
   req.onSocket(socket);
-  const agentTimeout: any = agent.options.timeout === undefined ? 0 : agent.options.timeout;
+  const agentTimeout: any = agent.options.timeout || 0;
   if (req.timeout === undefined || req.timeout === agentTimeout) return;
   socket.setTimeout(req.timeout);
 }
 
+// The SNI name a request sends: `servername`, else the `Host` header's host,
+// else `host` -- and none for an IP literal.
+function __httpServerName(options: any, req: any): void {
+  if (options.servername || options.servername === "") return;
+  let name: any = options.host;
+  let header: any = typeof req.getHeader === "function" ? req.getHeader("host") : undefined;
+  // Headers given as a list are sent as they are; Node never looks in them.
+  if (Array.isArray(header)) header = undefined;
+  if (header) {
+    if (typeof header !== "string") throw new ERR_INVALID_ARG_TYPE("options.headers.host", "string", header);
+    if (header.charAt(0) === "[") {
+      const close: number = header.indexOf("]");
+      name = close === -1 ? header : header.substring(1, close);
+    } else {
+      name = header.split(":")[0];
+    }
+  }
+  options.servername = name !== undefined && name !== null && __netIsIP(String(name)) !== 0 ? "" : name;
+}
+
 function __httpAgentAddRequest(agent: any, req: any, opts: any, port: any, localAddress: any): void {
   let options: any = opts;
-  if (typeof options === "string") {
-    options = { host: options, port: port, localAddress: localAddress };
-  }
+  if (typeof options === "string") options = { host: options, port: port, localAddress: localAddress };
+  // Here the agent options will override per-request options.
   options = __httpMerge(options, agent.options);
   if (options.socketPath) options.path = options.socketPath;
-  if (options.servername === undefined || options.servername === null) {
-    // Node derives the SNI name from the Host header; nothing here uses it.
-  }
+  __httpServerName(options, req);
   const name: string = agent.getName(options);
   if (agent.sockets[name] === undefined) agent.sockets[name] = [];
-  let freeList: any = agent.freeSockets[name];
+  const free: any = agent.freeSockets[name];
   let socket: any = undefined;
-  if (freeList !== undefined) {
-    while (Number(freeList.length) > 0 && freeList[0].destroyed === true) freeList.shift();
-    socket = agent.scheduling === "fifo" ? freeList.shift() : freeList.pop();
-    if (Number(freeList.length) === 0) delete agent.freeSockets[name];
+  if (free !== undefined) {
+    while (free.length > 0 && free[0].destroyed === true) free.shift();
+    socket = agent.scheduling === "fifo" ? free.shift() : free.pop();
+    if (free.length === 0) delete agent.freeSockets[name];
   }
-  const freeLen: number = freeList === undefined ? 0 : Number(freeList.length);
-  const sockLen: number = freeLen + Number(agent.sockets[name].length);
-  if (socket !== undefined && socket !== null) {
+  const inUse: number = (free === undefined ? 0 : Number(free.length)) + Number(agent.sockets[name].length);
+  if (socket) {
     agent.reuseSocket(socket, req);
     __httpSetRequestSocket(agent, req, socket);
     agent.sockets[name].push(socket);
-  } else if (sockLen < Number(agent.maxSockets) && Number(agent.totalSocketCount) < Number(agent.maxTotalSockets)) {
-    agent.createSocket(req, options, function (err: any, s: any): void {
-      if (err !== undefined && err !== null) req.onSocket(s, err);
-      else __httpSetRequestSocket(agent, req, s);
+  } else if (inUse < agent.maxSockets && agent.totalSocketCount < agent.maxTotalSockets) {
+    agent.createSocket(req, options, function (err: any, made: any): void {
+      if (err) req.onSocket(made, err);
+      else __httpSetRequestSocket(agent, req, made);
     });
   } else {
+    // Over the limit: the request waits, with what it takes to make its socket
+    // and with the async context it was made in.
+    req._agentOptions = options;
+    req._agentContext = __asyncCapture("QueuedRequest", req);
     if (agent.requests[name] === undefined) agent.requests[name] = [];
     agent.requests[name].push(req);
   }
@@ -2827,52 +2889,55 @@ function __httpAgentAddRequest(agent: any, req: any, opts: any, port: any, local
 function __httpAgentCreateSocket(agent: any, req: any, opts: any, cb: any): void {
   const options: any = __httpMerge(opts, agent.options);
   if (options.socketPath) options.path = options.socketPath;
+  __httpServerName(options, req);
+  const timeout: any = req.timeout || agent.options.timeout || undefined;
+  if (timeout) options.timeout = timeout;
   const name: string = agent.getName(options);
   options._agentKey = name;
-  let called = false;
+  options.encoding = null;
+  let called: boolean = false;
   const oncreate: any = function (err: any, s: any): void {
     if (called) return;
     called = true;
-    if (err !== undefined && err !== null) {
-      __httpInvoke(cb, [err]);
+    if (err) {
+      cb(err);
       return;
     }
     if (agent.sockets[name] === undefined) agent.sockets[name] = [];
     agent.sockets[name].push(s);
     agent.totalSocketCount = Number(agent.totalSocketCount) + 1;
     __httpAgentInstall(agent, s, options);
-    __httpInvoke(cb, [null, s]);
+    cb(null, s);
   };
-  // `path` is the *request* path here; the connection must not see it.
-  const connOptions: any = __httpMerge(options, null);
-  if (connOptions.path === null || connOptions.path === undefined || !connOptions.socketPath) {
-    delete connOptions.path;
+  if (agent.keepAlive) {
+    options.keepAlive = agent.keepAlive;
+    options.keepAliveInitialDelay = agent.keepAliveMsecs;
   }
-  const created: any = agent.createConnection(connOptions, oncreate);
-  if (created !== undefined && created !== null) oncreate(null, created);
+  const made: any = agent.createConnection(options, oncreate);
+  if (made) oncreate(null, made);
 }
 
 function __httpAgentInstall(agent: any, s: any, options: any): void {
   const onFree: any = function (): void {
     agent.emit("free", s, options);
   };
+  // The only place where sockets get removed from the agent: every error of a
+  // socket ends in a close.
   const onClose: any = function (): void {
+    agent.totalSocketCount = Number(agent.totalSocketCount) - 1;
     agent.removeSocket(s, options);
   };
-  // Node's agent `onTimeout`: an idle pooled socket that times out is closed.
   const onTimeout: any = function (): void {
-    const lists: any = agent.freeSockets;
-    const names: string[] = Object.keys(lists);
-    for (const name of names) {
-      if (Number(lists[name].indexOf(s)) >= 0) {
+    for (const list of Object.values(agent.freeSockets) as any[]) {
+      if (list.includes(s)) {
         s.destroy();
         return;
       }
     }
   };
-  // The socket leaves the pool for good (an upgrade, or the request was told
-  // not to keep it): nothing of the agent's stays on it.
+  // An upgrade takes the socket out of the pool for good.
   const onRemove: any = function (): void {
+    agent.totalSocketCount = Number(agent.totalSocketCount) - 1;
     agent.removeSocket(s, options);
     s.removeListener("close", onClose);
     s.removeListener("free", onFree);
@@ -2883,76 +2948,88 @@ function __httpAgentInstall(agent: any, s: any, options: any): void {
   s.on("close", onClose);
   s.on("timeout", onTimeout);
   s.on("agentRemove", onRemove);
+  if (agent.__httpOnKeylog !== undefined) s.on("keylog", agent.__httpOnKeylog);
 }
 
 function __httpAgentOnFree(agent: any, socket: any, options: any): void {
   const name: string = agent.getName(options);
-  const queued: any = agent.requests[name];
-  if (socket.writable === true && queued !== undefined && Number(queued.length) > 0) {
-    const req: any = queued.shift();
-    __httpSetRequestSocket(agent, req, socket);
-    if (Number(queued.length) === 0) delete agent.requests[name];
-    return;
-  }
-  const req2: any = socket._httpMessage;
-  if (req2 === null || req2 === undefined || req2.shouldKeepAlive !== true || socket.writable !== true) {
+  if (!socket.writable) {
     socket.destroy();
     return;
   }
-  let freeList: any = agent.freeSockets[name];
-  if (freeList === undefined) freeList = [];
-  const freeLen: number = Number(freeList.length);
-  let count: number = freeLen;
-  if (agent.sockets[name] !== undefined) count = count + Number(agent.sockets[name].length);
+  const waiting: any = agent.requests[name];
+  if (waiting !== undefined && waiting.length > 0) {
+    const next: any = waiting.shift();
+    const context: any = next._agentContext;
+    next._agentContext = undefined;
+    if (context !== undefined && context !== null) {
+      __evCall(__asyncScope.run, [context, (): void => __httpSetRequestSocket(agent, next, socket)]);
+    } else {
+      __httpSetRequestSocket(agent, next, socket);
+    }
+    if (waiting.length === 0) delete agent.requests[name];
+    return;
+  }
+  // With nobody waiting it joins the free sockets, if it may.
+  const req: any = socket._httpMessage;
+  if (!req || !req.shouldKeepAlive || !agent.keepAlive) {
+    socket.destroy();
+    return;
+  }
+  const free: any = agent.freeSockets[name] || [];
+  let count: number = Number(free.length);
+  if (agent.sockets[name] !== undefined) count += Number(agent.sockets[name].length);
   if (
-    Number(agent.totalSocketCount) > Number(agent.maxTotalSockets) ||
-    count > Number(agent.maxSockets) ||
-    freeLen >= Number(agent.maxFreeSockets) ||
-    agent.keepSocketAlive(socket) !== true
+    agent.totalSocketCount > agent.maxTotalSockets ||
+    count > agent.maxSockets ||
+    free.length >= agent.maxFreeSockets ||
+    !agent.keepSocketAlive(socket)
   ) {
     socket.destroy();
     return;
   }
-  agent.freeSockets[name] = freeList;
+  agent.freeSockets[name] = free;
   socket._httpMessage = null;
   agent.removeSocket(socket, options);
-  socket.once("error", function (): void {
-    // A free socket that errors is simply discarded.
-    socket.destroy();
-  });
-  freeList.push(socket);
+  socket.once("error", __httpFreeSocketError);
+  free.push(socket);
 }
 
-function __httpAgentRemoveSocket(agent: any, s: any, options: any): void {
+function __httpAgentRemoveSocket(agent: any, s: any, given: any): void {
+  let options: any = given;
   const name: string = agent.getName(options);
-  const list: any = agent.sockets[name];
-  if (list !== undefined) {
-    const at: number = Number(list.indexOf(s));
-    if (at !== -1) {
-      list.splice(at, 1);
-      agent.totalSocketCount = Number(agent.totalSocketCount) - 1;
-      if (Number(list.length) === 0) delete agent.sockets[name];
-    }
+  // One that was destroyed leaves the free sockets too.
+  const sets: any[] = s.writable ? [agent.sockets] : [agent.sockets, agent.freeSockets];
+  for (const set of sets) {
+    const list: any = set[name];
+    if (list === undefined) continue;
+    const at: number = list.indexOf(s);
+    if (at === -1) continue;
+    list.splice(at, 1);
+    if (list.length === 0) delete set[name];
   }
-  const free: any = agent.freeSockets[name];
-  if (free !== undefined) {
-    const at2: number = Number(free.indexOf(s));
-    if (at2 !== -1) {
-      free.splice(at2, 1);
-      if (Number(free.length) === 0) delete agent.freeSockets[name];
-    }
-  }
+  let req: any = undefined;
   const waiting: any = agent.requests[name];
-  if (waiting !== undefined && Number(waiting.length) > 0) {
-    const req: any = waiting[0];
-    agent.createSocket(req, options, function (err: any, ns: any): void {
-      if (err !== undefined && err !== null) {
-        req.onSocket(ns, err);
-        return;
-      }
-      ns.emit("free");
-    });
+  if (waiting !== undefined && waiting.length > 0) {
+    req = waiting[0];
+  } else {
+    // A request to somewhere else may have been waiting for the total to drop.
+    for (const other of Object.keys(agent.requests)) {
+      if (agent.sockets[other] !== undefined && agent.sockets[other].length > 0) break;
+      req = agent.requests[other][0];
+      options = req._agentOptions;
+      break;
+    }
   }
+  if (req === undefined || !options) return;
+  req._agentOptions = undefined;
+  agent.createSocket(req, options, function (err: any, made: any): void {
+    if (err) {
+      req.onSocket(null, err);
+      return;
+    }
+    made.emit("free");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2968,6 +3045,9 @@ class ClientRequest extends OutgoingMessage {
   aborted: any = false;
   timeout: any = undefined;
   reusedSocket: any = false;
+  // What a request waiting for the agent needs later.
+  _agentOptions: any = undefined;
+  _agentContext: any = undefined;
   maxHeadersCount: any = null;
   insecureHTTPParser: any = false;
   _maxHeaderSize: any = undefined;
@@ -2975,8 +3055,7 @@ class ClientRequest extends OutgoingMessage {
   _ended: any = false;
   _cs: any = null;
   _deferred: any = null;
-  _timeoutArmed: any = false;
-  _timeoutCb: any = null;
+  timeoutCb: any = null;
   _errored: any = false;
   _hasBodyMethod: any = true;
   _dcStarted: any = false;
@@ -3078,20 +3157,28 @@ function __httpClientSetSocketTimeout(sock: any, msecs: any): void {
   }
 }
 
+// Node's two delegates of a socket's 'timeout': to the request, then to the
+// response.
+function __httpRequestOnTimeout(this: any): void {
+  const req: any = this._httpMessage;
+  if (req) req.emit("timeout");
+}
+
+function __httpResponseOnTimeout(this: any): void {
+  const req: any = this._httpMessage;
+  if (req && req.res) req.res.emit("timeout");
+}
+
 function __httpClientListenTimeout(req: any): void {
-  if (req._timeoutArmed === true) return;
-  req._timeoutArmed = true;
-  // Node's `listenSocketTimeout` delegates the socket's timeout once.
-  const arm: any = function (s: any): void {
-    const onTimeout: any = function (): void {
-      const cs: any = s._httpConn;
-      if (cs !== null && cs !== undefined && cs.req === req) req.emit("timeout");
-    };
-    req._timeoutCb = onTimeout;
-    s.once("timeout", onTimeout);
-  };
-  if (req.socket !== null && req.socket !== undefined) arm(req.socket);
-  else req.once("socket", arm);
+  if (req.timeoutCb) return;
+  req.timeoutCb = __httpRequestOnTimeout;
+  if (req.socket) {
+    req.socket.once("timeout", __httpRequestOnTimeout);
+  } else {
+    req.on("socket", (socket: any): void => {
+      socket.once("timeout", __httpRequestOnTimeout);
+    });
+  }
 }
 
 // The host of a special-scheme URL is percent-decoded by the URL parser.
@@ -3520,7 +3607,7 @@ function __httpClientTickOnSocket(req: any, socket: any): void {
   socket.on("end", cs.onEnd);
   socket.on("close", cs.onClose);
   socket.on("error", cs.onError);
-  if (req.timeout !== undefined) {
+  if (req.timeout !== undefined || (req.agent && req.agent.options && req.agent.options.timeout)) {
     __httpClientListenTimeout(req);
   }
   req.emit("socket", socket);
@@ -3643,6 +3730,7 @@ function __httpClientOnHeaders(cs: any, info: any): any {
       if (res.destroyed !== true) res.destroy();
     });
   });
+  socket.on("timeout", __httpResponseOnTimeout);
   __dcBuiltinPublish("http.client.response.finish", { request: req, response: res });
   if (req._perfStart !== undefined && __perfBuiltinWanted(__PERF_TYPE_HTTP)) {
     __perfBuiltinPublish(__PERF_TYPE_HTTP, "HttpClient", req._perfStart, {
@@ -3676,10 +3764,9 @@ function __httpClientOnComplete(cs: any, trailers: any): void {
   if (res === null || res === undefined) return;
   // Node's `responseOnEnd`: the request's socket-timeout delegate goes.
   const req: any = cs.req;
-  if (req._timeoutCb !== null && req._timeoutCb !== undefined) {
-    cs.socket.removeListener("timeout", req._timeoutCb);
-    req._timeoutCb = null;
-  }
+  if (req.timeoutCb) cs.socket.removeListener("timeout", req.timeoutCb);
+  req.timeoutCb = null;
+  cs.socket.removeListener("timeout", __httpResponseOnTimeout);
   res.rawTrailers = trailers;
   res.complete = true;
   res.push(null);
@@ -3700,10 +3787,9 @@ function __httpClientOnUpgrade(cs: any, info: any, rest: string): void {
     req.res = res;
     // The socket is the application's from here on.
     socket.emit("agentRemove");
-    if (req._timeoutCb !== null && req._timeoutCb !== undefined) {
-      socket.removeListener("timeout", req._timeoutCb);
-      req._timeoutCb = null;
-    }
+    if (req.timeoutCb) socket.removeListener("timeout", req.timeoutCb);
+    req.timeoutCb = null;
+    socket.removeListener("timeout", __httpResponseOnTimeout);
     socket._httpMessage = null;
     req.destroyed = true;
     req.emit(evName, res, socket, head);

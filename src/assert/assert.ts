@@ -947,7 +947,7 @@ function __asObjectComparison(a: any, b: any, mode: number, seen: any[]): boolea
     }
   }
 
-  if (mode === __AS_LOOSE && a instanceof Uint8Array && b instanceof Uint8Array) {
+  if (mode === __AS_LOOSE && __utilIsU8(a) && __utilIsU8(b)) {
     const left: Uint8Array = a;
     const right: Uint8Array = b;
     return Buffer.compare(left, right) === 0;
