@@ -3856,7 +3856,9 @@ function __sAddAbortSignalNoValidate(signal: any, stream: any): any {
     return stream;
   }
   const onAbort: any = function (): void {
-    stream.destroy(new AbortError(undefined, { cause: signal.reason }));
+    const error: any = new AbortError(undefined, { cause: signal.reason });
+    if (__sIsNodeStream(stream)) stream.destroy(error);
+    else stream[Symbol.for("nodejs.webstream.controllerErrorFunction")](error);
   };
   if (signal.aborted === true) {
     __sInvoke(onAbort, []);
@@ -4092,21 +4094,57 @@ function __sEos(stream: any, options: any, callback: any): any {
 // A WHATWG stream has a closed promise; without the prelude globals this is
 // only reachable for an object a test built itself.
 function __sEosWeb(stream: any, options: any, callback: any): any {
-  const held: any = stream[Symbol.for("nodejs.webstream.isClosedPromise")];
-  const closed: any = held !== undefined ? held.promise : stream.closed;
-  if (closed !== undefined && closed !== null && __sDuck(closed, "then")) {
-    closed.then(
-      function (): void {
-        __sTick(callback);
-      },
-      function (err: any): void {
-        __sTick1(callback, err);
-      },
-    );
-  } else {
-    __sTick(callback);
+  const h: any = { aborted: false, callback: callback };
+  const signal: any = options.signal;
+  if (signal !== undefined && signal !== null) {
+    const abort: any = function (): void {
+      h.aborted = true;
+      __sInvoke(h.callback, [new AbortError(undefined, { cause: signal.reason })]);
+    };
+    if (signal.aborted === true) {
+      __sTick(abort);
+    } else {
+      const listening: any = __eventsAddAbortListener(signal, abort);
+      h.callback = __sOnce(function (err: any): void {
+        listening[Symbol.dispose]();
+        __sInvoke(callback, [err]);
+      });
+    }
   }
+  stream[Symbol.for("nodejs.webstream.isClosedPromise")].promise.then(
+    function (): void {
+      if (!h.aborted) __sTick(h.callback);
+    },
+    function (err: any): void {
+      if (!h.aborted) __sTick1(h.callback, err);
+    },
+  );
   return __sNop;
+}
+
+// The chunks of a web stream, or of the readable side of a transform.
+function __sWebChunks(stream: any): any {
+  return (__sIsTransformStream(stream) ? stream.readable : stream).values();
+}
+
+async function __sPumpToWeb(readable: any, target: any, finish: any, end: boolean): Promise<void> {
+  const writer: any = (__sIsTransformStream(target) ? target.writable : target).getWriter();
+  try {
+    for await (const chunk of readable) {
+      await writer.ready;
+      writer.write(chunk).catch(__sNop);
+    }
+    await writer.ready;
+    if (end) await writer.close();
+    __sInvoke(finish, []);
+  } catch (err: any) {
+    try {
+      await writer.abort(err);
+      __sInvoke(finish, [err]);
+    } catch (second: any) {
+      __sInvoke(finish, [second]);
+    }
+  }
 }
 
 function __sFinishedPromise(stream: any, opts?: any): any {
@@ -4538,6 +4576,7 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
       } else if (
         __sIsIterable(stream) ||
         __sIsReadableNodeStream(stream) ||
+        __sIsReadableStream(stream) ||
         __sIsTransformStream(stream)
       ) {
         ret = stream;
@@ -4545,8 +4584,8 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
         ret = __sDuplexFrom(stream);
       }
     } else if (__sIsFn(stream)) {
-      const source: any = __sIsTransformStream(ret)
-        ? __sMakeAsyncIterable(ret.readable)
+      const source: any = __sIsTransformStream(ret) || __sIsReadableStream(ret)
+        ? __sWebChunks(ret)
         : __sMakeAsyncIterable(ret);
       ret = __sInvoke(stream, [source, { signal: signal }]);
 
@@ -4570,6 +4609,9 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
               __sTick1(finish, err);
             },
           );
+        } else if (__sIsReadableStream(ret) || __sIsTransformStream(ret)) {
+          h.finishCount = Number(h.finishCount) + 1;
+          __sPumpToNode(__sWebChunks(ret), pt, finish, end);
         } else if (__sIsIterable(ret, true)) {
           h.finishCount = Number(h.finishCount) + 1;
           __sPumpToNode(ret, pt, finish, end);
@@ -4588,9 +4630,26 @@ function __sPipelineImpl(streams: any[], callback: any, opts: any): any {
         if (__sIsReadable(stream) === true && isLastStream) {
           h.lastStreamCleanup.push(cleanup);
         }
+      } else if (__sIsTransformStream(ret) || __sIsReadableStream(ret)) {
+        h.finishCount = Number(h.finishCount) + 1;
+        __sPumpToNode(__sWebChunks(ret), stream, finish, end);
       } else if (__sIsIterable(ret)) {
         h.finishCount = Number(h.finishCount) + 1;
         __sPumpToNode(ret, stream, finish, end);
+      } else {
+        throw new ERR_INVALID_ARG_TYPE(
+          "val",
+          ["Readable", "Iterable", "AsyncIterable", "ReadableStream", "TransformStream"],
+          ret,
+        );
+      }
+      ret = stream;
+    } else if (__sIsWebStream(stream)) {
+      h.finishCount = Number(h.finishCount) + 1;
+      if (__sIsReadableStream(ret) || __sIsTransformStream(ret)) {
+        __sPumpToWeb(__sWebChunks(ret), stream, finish, end);
+      } else if (__sIsReadableNodeStream(ret) || __sIsIterable(ret)) {
+        __sPumpToWeb(__sMakeAsyncIterable(ret), stream, finish, end);
       } else {
         throw new ERR_INVALID_ARG_TYPE(
           "val",
@@ -4663,18 +4722,26 @@ function __sDuplexFrom(body: any): any {
   if (__sIsDuplexNodeStream(body)) return body;
   if (__sIsReadableNodeStream(body)) return __sDuplexifyReadable(body);
   if (__sIsWritableNodeStream(body)) return __sDuplexifyWritable(body);
+  if (__sIsReadableStream(body)) return __sDuplexifyReadable(__sReadableFromWeb(body));
+  if (__sIsWritableStream(body)) return __sDuplexifyWritable(__sWritableFromWeb(body));
+  if (__sIsObj(body) && __sIsReadableStream(body.readable) && __sIsWritableStream(body.writable)) return __sDuplexFromWeb(body);
+  if (__libModules.blob !== undefined && __libModules.blob.isBlob(body)) return __sDuplexFrom(body.arrayBuffer());
   if (__sIsFn(body)) return __sDuplexifyFunction(body);
   if (__sIsObj(body)) {
     const readableSide: any = body.readable;
     const writableSide: any = body.writable;
-    if (readableSide !== undefined && writableSide !== undefined) {
-      return __sDuplexifyPair(readableSide, writableSide);
+    if (__sIsIterable(body)) {
+      return __sReadableFromAsDuplex(body);
+    }
+    if (__sIsObj(readableSide) || __sIsObj(writableSide)) {
+      const rd: any = !readableSide ? undefined : __sIsReadableNodeStream(readableSide) ? readableSide : __sDuplexFrom(readableSide);
+      const wr: any = !writableSide ? undefined : __sIsWritableNodeStream(writableSide) ? writableSide : __sDuplexFrom(writableSide);
+      if (rd === undefined) return __sDuplexifyWritable(wr);
+      if (wr === undefined) return __sDuplexifyReadable(rd);
+      return __sDuplexifyPair(rd, wr);
     }
     if (__sDuck(body, "then")) {
       return __sDuplexifyPromise(body);
-    }
-    if (__sIsIterable(body)) {
-      return __sReadableFromAsDuplex(body);
     }
   }
   if (typeof body === "string" || __sIsView(body) || __sIsIterable(body)) {
@@ -4693,19 +4760,93 @@ function __sReadableFromAsDuplex(body: any): any {
 }
 
 function __sDuplexifyReadable(readable: any): any {
-  const d: any = new Duplex({
-    objectMode: true,
-    writable: false,
-    readable: true,
-    read: function (): void {
-      const self: any = this;
-      __sDuplexPumpRead(self, readable);
+  return __sDuplexifySides(readable, undefined);
+}
+
+// `_duplexify` of Node's lib/internal/streams/duplexify.js: one stream over a
+// readable, a writable or one of each.
+function __sDuplexifySides(r: any, w: any): any {
+  const c: any = {
+    readable: r !== undefined && __sIsReadable(r) === true,
+    writable: w !== undefined && __sIsWritable(w) === true,
+    ondrain: null,
+    onfinish: null,
+    onreadable: null,
+    onclose: undefined,
+  };
+  const call = (slot: string): void => {
+    const cb: any = c[slot];
+    if (cb === null || cb === undefined) return;
+    c[slot] = null;
+    cb();
+  };
+  const onfinished = (err: any): void => {
+    const cb: any = c.onclose;
+    c.onclose = null;
+    if (cb !== null && cb !== undefined) cb(err);
+    else if (err) d.destroy(err);
+  };
+  const opts: any = {
+    readableObjectMode: r !== undefined && r.readableObjectMode === true,
+    writableObjectMode: w !== undefined && w.writableObjectMode === true,
+    readable: c.readable,
+    writable: c.writable,
+    destroy: (err: any, callback: any): void => {
+      const error: any = !err && c.onclose !== null ? new AbortError() : err;
+      c.onreadable = null;
+      c.ondrain = null;
+      c.onfinish = null;
+      if (c.onclose === null) {
+        callback(error);
+        return;
+      }
+      c.onclose = callback;
+      if (w !== undefined) __sDestroyer(w, error);
+      if (r !== undefined) __sDestroyer(r, error);
     },
-    destroy: function (err: any, cb: any): void {
-      __sDestroyer(readable, err);
-      __sInvoke(cb, [err]);
-    },
-  });
+  };
+  if (c.writable) {
+    opts.write = (chunk: any, encoding: any, callback: any): void => {
+      if (w.write(chunk, encoding)) callback();
+      else c.ondrain = callback;
+    };
+    opts.final = (callback: any): void => {
+      w.end();
+      c.onfinish = callback;
+    };
+  }
+  const pull = (): void => {
+    while (true) {
+      const chunk: any = r.read();
+      if (chunk === null) {
+        c.onreadable = pull;
+        return;
+      }
+      if (!d.push(chunk)) return;
+    }
+  };
+  if (c.readable) opts.read = (): void => pull();
+  const d: any = new Duplex(opts);
+  if (opts.write !== undefined) {
+    __sEos(w, undefined, (err: any): void => {
+      c.writable = false;
+      if (err && r !== undefined) __sDestroyer(r, err);
+      onfinished(err);
+    });
+    w.on("drain", (): void => call("ondrain"));
+    w.on("finish", (): void => call("onfinish"));
+  }
+  if (opts.read !== undefined) {
+    __sEos(r, undefined, (err: any): void => {
+      c.readable = false;
+      if (err) __sDestroyer(r, err);
+      onfinished(err);
+    });
+    r.on("readable", (): void => call("onreadable"));
+    r.on("end", (): void => {
+      d.push(null);
+    });
+  }
   return d;
 }
 
@@ -4729,61 +4870,11 @@ function __sDuplexPumpRead(target: any, source: any): void {
 }
 
 function __sDuplexifyWritable(writable: any): any {
-  return new Duplex({
-    objectMode: true,
-    readable: false,
-    writable: true,
-    write: function (chunk: any, encoding: any, cb: any): void {
-      if (writable.write(chunk, encoding) === false) {
-        writable.once("drain", function (): void {
-          __sInvoke(cb, []);
-        });
-      } else {
-        __sInvoke(cb, []);
-      }
-    },
-    final: function (cb: any): void {
-      writable.end();
-      __sInvoke(cb, []);
-    },
-    destroy: function (err: any, cb: any): void {
-      __sDestroyer(writable, err);
-      __sInvoke(cb, [err]);
-    },
-  });
+  return __sDuplexifySides(undefined, writable);
 }
 
 function __sDuplexifyPair(readableSide: any, writableSide: any): any {
-  const rd: any = __sIsReadableNodeStream(readableSide)
-    ? readableSide
-    : __sReadableFrom(readableSide);
-  const wr: any = writableSide;
-  const d: any = new Duplex({
-    objectMode: true,
-    write: function (chunk: any, encoding: any, cb: any): void {
-      if (wr.write(chunk, encoding) === false) {
-        wr.once("drain", function (): void {
-          __sInvoke(cb, []);
-        });
-      } else {
-        __sInvoke(cb, []);
-      }
-    },
-    final: function (cb: any): void {
-      wr.end();
-      __sInvoke(cb, []);
-    },
-    read: function (): void {
-      const self: any = this;
-      __sDuplexPumpRead(self, rd);
-    },
-    destroy: function (err: any, cb: any): void {
-      __sDestroyer(wr, err);
-      __sDestroyer(rd, err);
-      __sInvoke(cb, [err]);
-    },
-  });
-  return d;
+  return __sDuplexifySides(readableSide, writableSide);
 }
 
 function __sDuplexifyPromise(promise: any): any {
@@ -5068,6 +5159,32 @@ function __sComposeList(streams: any[]): any {
         __sInvoke(cb, []);
       }
     });
+  } else if (writable) {
+    const writer: any = (__sIsTransformStream(head) ? head.writable : head).getWriter();
+    opts.write = function (chunk: any, encoding: any, callback: any): void {
+      writer.ready.then(
+        function (): void {
+          writer.write(chunk).catch(__sNop);
+          __sInvoke(callback, []);
+        },
+        function (err: any): void {
+          __sInvoke(callback, [err]);
+        },
+      );
+    };
+    opts.final = function (callback: any): void {
+      writer.ready.then(
+        function (): void {
+          writer.close().catch(__sNop);
+          c.onfinish = callback;
+        },
+        function (err: any): void {
+          __sInvoke(callback, [err]);
+        },
+      );
+    };
+  }
+  if (writable) {
     const toRead: any = __sIsTransformStream(tail) ? tail.readable : tail;
     __sEos(toRead, undefined, function (): void {
       if (c.onfinish !== null) {
@@ -5101,6 +5218,25 @@ function __sComposeList(streams: any[]): any {
     };
     opts.read = function (): void {
       __sInvoke(pull, []);
+    };
+  } else if (readable) {
+    const reader: any = (__sIsTransformStream(tail) ? tail.readable : tail).getReader();
+    const step: any = async function (): Promise<void> {
+      while (true) {
+        try {
+          const got: any = await reader.read();
+          if (got.done === true) {
+            c.d.push(null);
+            return;
+          }
+          if (!c.d.push(got.value)) return;
+        } catch (ignored) {
+          return;
+        }
+      }
+    };
+    opts.read = function (): void {
+      step();
     };
   }
 

@@ -2756,7 +2756,8 @@ function promisify(original: any): any {
 
   const argumentNames: any = original[__customPromisifyArgsSymbol];
   const state: any = { original: original, argumentNames: argumentNames };
-  const fn: any = function (...passed: any[]): any {
+  const fn: any = function (this: any, ...passed: any[]): any {
+    const self: any = this;
     return new Promise(function (resolve: any, reject: any): any {
       const callback: any = function (...settled: any[]): any {
         const err: any = settled[0];
@@ -2778,7 +2779,7 @@ function promisify(original: any): any {
         return undefined;
       };
       passed.push(__utilBox(callback));
-      const produced: any = __utilCall(state.original, passed);
+      const produced: any = Reflect.apply(state.original, self, passed);
       if (__utilIsPromise(produced)) {
         process.emitWarning(
           "Calling promisify on a function that returns a Promise is likely a mistake.",
