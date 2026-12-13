@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-diagnostics-channel*.js`. Gene
 <!-- node-diagnostics_channel:start -->
 ### Node.js v25 `diagnostics_channel` compatibility
 
-`███████████████████░░░░░` **79.5%** — 39 / 49 Node `test-diagnostics-channel*` tests passing
+`███████████████████░░░░░` **81.6%** — 40 / 49 Node `test-diagnostics-channel*` tests passing
 <!-- node-diagnostics_channel:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -53,7 +53,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-diagnostics-channel-tracing-channel-has-subscribers.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-early-exit.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-error.js` | ✅ pass | |
-| `test-diagnostics-channel-tracing-channel-promise-run-stores.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
+| `test-diagnostics-channel-tracing-channel-promise-run-stores.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise-unhandled.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-promise.js` | ✅ pass | |
 | `test-diagnostics-channel-tracing-channel-sync-early-exit.js` | ✅ pass | |

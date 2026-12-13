@@ -22,7 +22,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-performance-function-async.js` | ❌ parse | TypeError [ERR_INVALID_ARG_TYPE]: The "fn" argument must be of type function. Received undefined |
 | `test-performance-function.js` | ✅ pass | |
 | `test-performance-gc.js` | ❌ parse | TypeError: gc is not a function |
-| `test-performance-global.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-performance-global.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |
 | `test-performance-many-marks.js` | ❌ timeout |  |
 | `test-performance-measure-detail.js` | ✅ pass | |
 | `test-performance-measure.js` | ✅ pass | |

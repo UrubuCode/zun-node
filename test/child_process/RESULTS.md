@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-child-process*.js`. Generated 
 <!-- node-child_process:start -->
 ### Node.js v25 `child_process` compatibility
 
-`█████████████████░░░░░░░` **71.5%** — 78 / 109 Node `test-child-process*` tests passing
+`█████████████████░░░░░░░` **73.3%** — 80 / 109 Node `test-child-process*` tests passing
 <!-- node-child_process:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -14,7 +14,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | Test | Result | Why |
 |---|---|---|
 | `test-child-process-advanced-serialization-largebuffer.js` | ❌ timeout |  |
-| `test-child-process-advanced-serialization-splitted-length-field.js` | ❌ timeout |  |
+| `test-child-process-advanced-serialization-splitted-length-field.js` | ✅ pass | |
 | `test-child-process-advanced-serialization.js` | ❌ assertion | AssertionError [throws]: Missing expected exception. |
 | `test-child-process-bad-stdio.js` | ✅ pass | |
 | `test-child-process-can-write-to-stdout.js` | ✅ pass | |
@@ -33,7 +33,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-exec-encoding.js` | ✅ pass | |
 | `test-child-process-exec-env.js` | ✅ pass | |
 | `test-child-process-exec-error.js` | ✅ pass | |
-| `test-child-process-exec-kill-throws.js` | ❌ runtime | Uncaught RangeError: stdout maxBuffer length exceeded |
+| `test-child-process-exec-kill-throws.js` | ✅ pass | |
 | `test-child-process-exec-maxbuf.js` | ✅ pass | |
 | `test-child-process-exec-std-encoding.js` | ✅ pass | |
 | `test-child-process-exec-stdout-stderr-data-string.js` | ✅ pass | |
@@ -69,7 +69,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-child-process-fork-url.mjs` | ❌ unsupported import/require | bundles/test-child-process-fork-url.ts: error: OXC adapter: unsupported expression 'ImportMeta' |
 | `test-child-process-fork.js` | ✅ pass | |
 | `test-child-process-fork3.js` | ✅ pass | |
-| `test-child-process-http-socket-leak.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
+| `test-child-process-http-socket-leak.js` | ❌ parse | Uncaught TypeError: Cannot read properties of undefined (reading '_httpMessage') |
 | `test-child-process-internal.js` | ✅ pass | |
 | `test-child-process-ipc-next-tick.js` | ✅ pass | |
 | `test-child-process-ipc.js` | ❌ timeout |  |

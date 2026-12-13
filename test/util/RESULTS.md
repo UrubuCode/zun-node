@@ -14,24 +14,24 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | Test | Result | Why |
 |---|---|---|
 | `test-util.js` | ❌ runtime | TypeError: Class constructor Array cannot be invoked without 'new' |
-| `test-util-callbackify.js` | ❌ parse | TypeError: invalid argument to built-in function |
+| `test-util-callbackify.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-deprecate.js` | ✅ pass | |
 | `test-util-deprecate-invalid-code.js` | ✅ pass | |
 | `test-util-emit-experimental-warning.js` | ✅ pass | |
 | `test-util-format.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-getcallsites.js` | ❌ assertion | AssertionError [==]: false == true |
-| `test-util-inherits.js` | ❌ type error | bundles/test-util-inherits.ts:23902:22: error: [SEM0001] no method 'getValue' on this type |
+| `test-util-inherits.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-util-inspect.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-util-inspect.js: |
 | `test-util-inspect-getters-accessing-this.js` | ✅ pass | |
 | `test-util-inspect-long-running.js` | ❌ timeout |  |
 | `test-util-inspect-namespace.js` | ✅ pass | |
-| `test-util-inspect-proxy.js` | ❌ runtime | Error: internalBinding: util is not served by the harness |
+| `test-util-inspect-proxy.js` | ❌ runtime | Error: getPrototypeOf |
 | `test-util-inspect-regexp.js` | ❌ parse | SyntaxError: Invalid regular expression: regex parse error: |
 | `test-util-internal.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-util-internal.js: |
 | `test-util-isDeepStrictEqual.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-parse-env.js` | ✅ pass | |
 | `test-util-primordial-monkeypatching.js` | ✅ pass | |
-| `test-util-promisify.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |
+| `test-util-promisify.js` | ❌ assertion | AssertionError [notStrictEqual]: Expected "actual" not to be reference-equal to "expected": |
 | `test-util-sigint-watchdog.js` | ❌ runtime | Error: internalBinding: contextify is not served by the harness |
 | `test-util-sleep.js` | ✅ pass | |
 | `test-util-stripvtcontrolcharacters.js` | ✅ pass | |

@@ -23,7 +23,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-readline-interface-escapecodetimeout.js` | ✅ pass | |
 | `test-readline-interface-no-trailing-newline.js` | ✅ pass | |
 | `test-readline-interface-recursive-writes.js` | ✅ pass | |
-| `test-readline-interface.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-readline-interface.js` | ❌ parse | Error: This error originated either by throwing inside of an async function without a catch block, or by rejec |
 | `test-readline-keys.js` | ✅ pass | |
 | `test-readline-line-separators.js` | ✅ pass | |
 | `test-readline-position.js` | ✅ pass | |

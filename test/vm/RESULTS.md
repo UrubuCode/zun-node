@@ -20,7 +20,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-vm-cached-data.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-vm-codegen.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'Module') |
 | `test-vm-context-async-script.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-vm-context-dont-contextify.js` | ❌ unsupported import/require | bundles/test-vm-context-dont-contextify.ts:26868:36: error: [SEM0001] import() specifier must be a string |
+| `test-vm-context-dont-contextify.js` | ❌ unsupported import/require | bundles/test-vm-context-dont-contextify.ts:30762:36: error: [SEM0001] import() specifier must be a string |
 | `test-vm-context-property-forwarding.js` | ✅ pass | |
 | `test-vm-context.js` | ❌ assertion | AssertionError [match]: The input did not match the regular expression /expected-filename/. Input: |
 | `test-vm-create-and-run-in-context.js` | ❌ runtime | TypeError: gc is not a function |
@@ -47,9 +47,9 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-vm-global-setter.js` | ❌ parse | TypeError: Getter must be a function |
 | `test-vm-harmony-symbols.js` | ❌ assertion | AssertionError [notStrictEqual]: Expected "actual" not to be reference-equal to "expected": |
 | `test-vm-indexed-properties.js` | ✅ pass | |
-| `test-vm-inherited_properties.js` | ❌ runtime | TypeError: hasOwnProperty is not a function |
+| `test-vm-inherited_properties.js` | ❌ runtime | TypeError: invalid argument to built-in function |
 | `test-vm-is-context.js` | ✅ pass | |
-| `test-vm-low-stack-space.js` | ❌ timeout |  |
+| `test-vm-low-stack-space.js` | ❌ runtime | thread '<unknown>' (427362) has overflowed its stack |
 | `test-vm-measure-memory-lazy.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-vm-measure-memory-lazy.js: |
 | `test-vm-measure-memory-multi-context.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-vm-measure-memory-multi-context.js: |
 | `test-vm-measure-memory.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-vm-measure-memory.js: |

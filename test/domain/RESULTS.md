@@ -13,7 +13,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-domain-abort-on-uncaught.js` | ✅ pass | |
+| `test-domain-abort-on-uncaught.js` | ❌ timeout |  |
 | `test-domain-add-remove.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-domain-async-id-map-leak.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-domain-async-id-map-leak.js: |
 | `test-domain-bind-timeout.js` | ✅ pass | |
@@ -33,7 +33,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-domain-intercept.js` | ✅ pass | |
 | `test-domain-load-after-set-uncaught-exception-capture.js` | ❌ runtime | Error [ERR_DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE]: The 'domain' module is in use, which is mutually exc |
 | `test-domain-multi.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
-| `test-domain-multiple-errors.js` | ❌ assertion | AssertionError [==]: false == true |
+| `test-domain-multiple-errors.js` | ✅ pass | |
 | `test-domain-nested-throw.js` | ✅ pass | |
 | `test-domain-nested.js` | ✅ pass | |
 | `test-domain-nexttick.js` | ✅ pass | |

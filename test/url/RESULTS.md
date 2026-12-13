@@ -51,7 +51,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-whatwg-url-custom-searchparams-sort.js` | ✅ pass | |
 | `test-whatwg-url-custom-searchparams-stringifier.js` | ✅ pass | |
 | `test-whatwg-url-custom-searchparams-values.js` | ✅ pass | |
-| `test-whatwg-url-custom-searchparams.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |
+| `test-whatwg-url-custom-searchparams.js` | ❌ assertion | AssertionError [strictEqual]: 5 |
 | `test-whatwg-url-custom-setters.js` | ✅ pass | |
 | `test-whatwg-url-custom-tostringtag.js` | ✅ pass | |
 | `test-whatwg-url-invalidthis.js` | ✅ pass | |
