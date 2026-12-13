@@ -56,9 +56,8 @@
 //   (`kGroupIndentationWidth`, `kColorMode`, `kIsConsole`, ...) and binds every
 //   prototype method to the instance in the constructor. A class computed
 //   member key must be the literal `Symbol.<wellKnown>` here
-//   (https://github.com/UrubuCode/zun/issues/31), and a class method cannot be
-//   read as a value to be bound (zun#19), so the internals are declared fields
-//   with reserved names and the methods stay on the class. The two observable
+//   (https://github.com/UrubuCode/zun/issues/31), so the internals are declared
+//   fields with reserved names. The two observable
 //   consequences the corpus checks are both preserved: `_times` is a real `Map`,
 //   and no enumerable own key named `Symbol(groupIndent)` exists.
 //
@@ -535,6 +534,11 @@ function __consolePublish(level: string, args: any[]): void {
   target.publish(args);
 }
 
+const __CONSOLE_METHODS: string[] = [
+  "log", "info", "debug", "dirxml", "warn", "error", "dir", "trace", "assert", "clear", "count", "countReset", "group",
+  "groupCollapsed", "groupEnd", "time", "timeEnd", "timeLog", "table",
+];
+
 class Console {
   // Node's `_stdout`/`_stderr`/`_ignoreErrors`/`_times` are public by name and
   // read (and written) by the corpus, so they keep their names.
@@ -622,6 +626,15 @@ class Console {
     this.consoleColorMode = colorMode;
     this.consoleGroupIndent = "";
     this.consoleGroupWidth = groupIndentation === undefined ? 2 : Number(groupIndentation);
+
+    // Bound, as Node's are, so that `const { log } = console` works. Read off the
+    // instance: a subclass may have its own.
+    const self: any = this;
+    for (const key of __CONSOLE_METHODS) {
+      const bound: any = self[key].bind(self);
+      Object.defineProperty(bound, "name", { value: key, configurable: true });
+      self[key] = bound;
+    }
   }
 
   // Node's `kGetInspectOptions`.
