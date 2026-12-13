@@ -144,3 +144,81 @@ fn an_ordinary_certificate_cannot_issue_others() {
     let _ = roots.add(CertificateDer::from(root.clone()));
     assert!(verdict_for(&provider, &roots, &[root], &forged, std::slice::from_ref(&agent1)).is_some());
 }
+
+/// Feeds each side what the other produced, through the natives' own path, and
+/// answers the sessions the client was given.
+fn converse(client: &mut Session, server: &mut Session) -> Vec<String> {
+    let mut sessions = Vec::new();
+    let field = |record: &str, at: usize| record[1..].split(US).nth(at).unwrap().to_owned();
+    let mut from_client = field(&poll(client), 1);
+    for _ in 0..6 {
+        let answer = feed_bytes(server, &base64::decode(&from_client));
+        let answer = feed_bytes(client, &base64::decode(&field(&answer, 1)));
+        from_client = field(&answer, 1);
+        sessions.extend(field(&answer, 5).split(GS).filter(|id| !id.is_empty()).map(str::to_owned));
+    }
+    sessions
+}
+
+fn kind(session: &Session) -> Option<rustls::HandshakeKind> {
+    session.conn.as_ref().unwrap().handshake_kind()
+}
+
+/// Connects twice with `version`, the second time with the first one's session
+/// and a server keyed with `second_keys`; says whether it was resumed.
+fn resumes(version: &str, second_keys: [u8; 48]) -> bool {
+    let server = |keys: &[u8; 48]| {
+        let options = [
+            ("cert", base64::encode(CERT)),
+            ("key", base64::encode(KEY)),
+            ("ticketKeys", base64::encode(keys)),
+        ];
+        new_session(true, &record(&options)).unwrap()
+    };
+    let client = |session: &str| {
+        let options = [
+            ("servername", "agent1".to_owned()),
+            ("maxVersion", version.to_owned()),
+            ("session", session.to_owned()),
+        ];
+        new_session(false, &record(&options)).unwrap()
+    };
+    let (mut a, mut b) = (client(""), server(&[7; 48]));
+    let sessions = converse(&mut a, &mut b);
+    assert_eq!(kind(&a), Some(rustls::HandshakeKind::Full));
+    assert_eq!(sessions.len(), if version == "TLSv1.3" { 2 } else { 1 });
+    let (mut c, mut d) = (client(&sessions[0]), server(&second_keys));
+    converse(&mut c, &mut d);
+    assert_eq!(kind(&c), kind(&d));
+    // Nobody trusts agent1's authority here, resumed or not.
+    assert!(c.verdict.lock().unwrap().is_some());
+    kind(&c) == Some(rustls::HandshakeKind::Resumed)
+}
+
+#[test]
+fn a_session_is_resumed_under_the_same_ticket_keys() {
+    assert!(resumes("TLSv1.2", [7; 48]));
+    assert!(resumes("TLSv1.3", [7; 48]));
+}
+
+#[test]
+fn other_ticket_keys_mean_a_full_handshake() {
+    assert!(!resumes("TLSv1.2", [8; 48]));
+    assert!(!resumes("TLSv1.3", [8; 48]));
+}
+
+#[test]
+fn a_ticket_that_was_touched_does_not_open() {
+    use rustls::server::ProducesTickets;
+    let tickets = resume::Tickets::new(&[7; 48]).unwrap();
+    let ticket = tickets.encrypt(b"state").unwrap();
+    assert_eq!(tickets.decrypt(&ticket).as_deref(), Some(&b"state"[..]));
+    for at in 0..ticket.len() {
+        let mut touched = ticket.clone();
+        touched[at] ^= 1;
+        assert_eq!(tickets.decrypt(&touched), None);
+    }
+    for len in 0..ticket.len() {
+        assert_eq!(tickets.decrypt(&ticket[..len]), None);
+    }
+}

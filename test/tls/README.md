@@ -40,7 +40,7 @@ is [`RESULTS.md`](RESULTS.md).
 | Area | Deviation |
 |---|---|
 | Protocols | TLS 1.2 and 1.3 only, AEAD suites only (ECDHE + AES-GCM / ChaCha20). No TLS 1.0/1.1, RSA key exchange, CBC, DHE, PSK, renegotiation, OCSP stapling. |
-| Sessions | No resumption: `getSession()`/`getTLSTicket()` answer `undefined`, `isSessionReused()` is `false`, no `'session'`/`'keylog'` events, ticket keys are stored only. |
+| Sessions | Resumption works, in TLS 1.2 and 1.3, but only with tickets and only inside one process: rustls writes no session out, so the `Buffer` of `'session'`/`getSession()` is a name for one kept on the native side, and a TLS 1.3 one is good for one connection. `getTLSTicket()` answers `undefined`; there is no `'newSession'`/`'resumeSession'`. |
 | PFX | `pfx` is accepted but not decoded (no PKCS#12 parser). |
 | CA store | No bundled/system roots: `rootCertificates` and `getCACertificates()` are empty, so verification without `ca` fails. |
 | `tls.Server` | A factory (as `http.Server`): `new tls.Server(...)` is rewritten by the bundler to the call form; `instanceof tls.Server` is unavailable. |

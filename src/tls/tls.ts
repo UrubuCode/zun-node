@@ -994,8 +994,11 @@ class TLSSocket extends Socket {
     return info.protocol;
   }
 
+  // The bytes only name the session, which stays with the native side: rustls
+  // writes none out. They are good for `session` in this process.
   getSession(): any {
-    return undefined;
+    const session: any = this._tlsState.session;
+    return session === null ? undefined : session;
   }
 
   getTLSTicket(): any {
@@ -1003,11 +1006,12 @@ class TLSSocket extends Socket {
   }
 
   isSessionReused(): boolean {
-    return false;
+    const info: any = this._tlsState.info;
+    return info !== null && info !== undefined && info.reused === true;
   }
 
   setSession(session: any): void {
-    this._tlsState.session = session;
+    this._tlsState.session = typeof session === "string" ? Buffer.from(session, "latin1") : session;
   }
 
   getFinished(): any {
@@ -1020,6 +1024,11 @@ class TLSSocket extends Socket {
 
   getEphemeralKeyInfo(): any {
     if (this._tlsState.isServer === true) return null;
+    const info: any = this._tlsState.info;
+    const group: string = info === null || info === undefined ? "" : info.group;
+    if (group === "X25519") return { type: "ECDH", name: "X25519", size: 253 };
+    if (group === "secp256r1") return { type: "ECDH", name: "prime256v1", size: 256 };
+    if (group === "secp384r1") return { type: "ECDH", name: "secp384r1", size: 384 };
     return {};
   }
 
@@ -1028,7 +1037,21 @@ class TLSSocket extends Socket {
   }
 
   exportKeyingMaterial(length: any, label: any, context?: any): any {
-    throw new NodeError("ERR_TLS_EXPORT_KEYING_MATERIAL", "exportKeyingMaterial is not supported on this runtime");
+    if (typeof length !== "number") throw new ERR_INVALID_ARG_TYPE("length", "number", length);
+    if (!Number.isInteger(length)) throw new ERR_OUT_OF_RANGE("length", "an integer", length);
+    if (length < 1 || length > 4294967295) throw new ERR_OUT_OF_RANGE("length", ">= 1 && <= 4294967295", length);
+    if (typeof label !== "string") throw new ERR_INVALID_ARG_TYPE("label", "string", label);
+    if (context !== undefined && !__tlsIsBytes(context)) {
+      throw new ERR_INVALID_ARG_TYPE("context", ["Buffer", "TypedArray", "DataView"], context);
+    }
+    if (this._secureEstablished !== true) {
+      throw new NodeError("ERR_TLS_INVALID_STATE", "TLS socket connection must be securely established");
+    }
+    const result: string = String(
+      __tlsNative.tlsExport(Number(this._tlsState.handle), length, label, context === undefined ? "" : __tlsB64(context), context !== undefined),
+    );
+    if (result.charAt(0) !== "+") throw __tlsNativeError();
+    return Buffer.from(result.slice(1), "base64");
   }
 
   setMaxSendFragment(size: any): boolean {
@@ -1173,6 +1196,13 @@ function __tlsSessionExtras(self: any): any[] {
   const alpn: string[] = __tlsAlpnList(opts.ALPNProtocols);
   if (Number(alpn.length) > 0) extra.push(["alpn", alpn.join(__TLS_GS)]);
   if (st.isServer === true && self._requestCert === true) extra.push(["requestCert", "1"]);
+  if (st.isServer !== true && __tlsIsBytes(st.session)) extra.push(["session", __tlsB64(st.session)]);
+  const server: any = opts.server;
+  if (st.isServer === true && server !== undefined && server !== null && server._tlsServerState !== undefined && server._tlsServerState !== null) {
+    // `SSL_OP_NO_TICKET`
+    const noTickets: boolean = (Number(server._tlsServerState.options.secureOptions) & 0x4000) !== 0;
+    if (!noTickets) extra.push(["ticketKeys", __tlsB64(server._tlsServerState.ticketKeys)]);
+  }
   return extra;
 }
 
@@ -1309,8 +1339,15 @@ function __tlsRawWrite(self: any, b64: string, cb: any): void {
     return;
   }
   const bytes: Buffer = Buffer.from(b64, "base64");
-  if (cb !== undefined && cb !== null) raw.write(bytes, cb);
-  else raw.write(bytes);
+  if (cb !== undefined && cb !== null) {
+    raw.write(bytes, cb);
+    return;
+  }
+  // A record of the protocol's own: tickets, an alert, the close notice.
+  const st: any = self._tlsState;
+  raw.write(bytes, function (err: any): void {
+    if (err !== undefined && err !== null && st.secured === true) st.ownWriteFailed = true;
+  });
 }
 
 // Act on one poll record.
@@ -1329,8 +1366,18 @@ function __tlsApply(self: any, result: string): boolean {
     return true;
   }
   __tlsRawWrite(self, fields[1], null);
+  if (fields[4] !== undefined && fields[4] !== "") __tlsOnKeylog(self, fields[4].split(__TLS_GS));
+  // A TLS 1.2 session is there before `'secureConnect'`, which may ask for it.
+  const sessions: string[] = fields[5] === undefined || fields[5] === "" ? [] : fields[5].split(__TLS_GS);
+  if (Number(sessions.length) > 0) st.session = Buffer.from(sessions[Number(sessions.length) - 1], "base64");
   if (fields[0] === "1" && st.secured !== true) {
+    // TLS 1.3 has no session to resume until a ticket comes.
+    if (st.isServer !== true && (st.session === undefined || st.session === null)) st.session = __tlsRandomTicketKeys();
     __tlsOnSecure(self);
+    if (self.destroyed === true) return false;
+  }
+  for (const id of sessions) {
+    self.emit("session", Buffer.from(id, "base64"));
     if (self.destroyed === true) return false;
   }
   if (fields[2] !== "") {
@@ -1355,6 +1402,16 @@ function __tlsApply(self: any, result: string): boolean {
   return true;
 }
 
+// `'keylog'`: on the client's socket, or on the server with the socket.
+function __tlsOnKeylog(self: any, lines: string[]): void {
+  const server: any = self._tlsOptions.server;
+  for (const line of lines) {
+    const bytes: Buffer = Buffer.from(line, "base64");
+    if (self._tlsState.isServer !== true) self.emit("keylog", bytes);
+    else if (server !== undefined && server !== null) server.emit("keylog", bytes, self);
+  }
+}
+
 function __tlsParseInfo(self: any): any {
   const st: any = self._tlsState;
   const result: string = String(__tlsNative.tlsInfo(Number(st.handle)));
@@ -1370,6 +1427,8 @@ function __tlsParseInfo(self: any): any {
     verifyCode: f[6],
     verifyMessage: f[7],
     chain: f[8] === "" ? [] : f[8].split(__TLS_GS),
+    reused: f[9] === "1",
+    group: f[10],
   };
 }
 
@@ -1547,6 +1606,12 @@ function __tlsOnRawClose(self: any): void {
 }
 
 function __tlsOnRawError(self: any, err: any): void {
+  // Nobody waits for such a record (`TLSWrap::OnStreamAfterWrite`): a peer that
+  // left before it arrived is a closed connection and no more.
+  if (self._tlsState.ownWriteFailed === true && err.syscall === "write") {
+    self.destroy();
+    return;
+  }
   if (self.destroyed === true) return;
   const st: any = self._tlsState;
   if (st.isServer === true && st.secured !== true) {
@@ -1775,6 +1840,7 @@ function __tlsConnect(a?: any, b?: any, c?: any, d?: any): any {
   const given: any = options.socket;
   const tlssock: any = new TLSSocket(given === undefined || given === null ? undefined : given, options);
   tlssock.servername = options.servername;
+  if (options.session) tlssock.setSession(options.session);
   if (callback !== undefined) tlssock.once("secureConnect", callback);
   if (options.timeout !== undefined && options.timeout !== null) tlssock.setTimeout(options.timeout);
   if (given === undefined || given === null) {
@@ -1852,13 +1918,7 @@ function __tlsServerInit(server: any, options: any): void {
 }
 
 function __tlsRandomTicketKeys(): Buffer {
-  const out: Buffer = Buffer.alloc(48);
-  let i = 0;
-  while (i < 48) {
-    out[i] = Math.floor(Math.random() * 256);
-    i = i + 1;
-  }
-  return out;
+  return Buffer.from(String(__tlsNative.tlsTicketKeys()).slice(1), "base64");
 }
 
 function __tlsServerAccept(server: any, raw: any, onSecure: any): any {

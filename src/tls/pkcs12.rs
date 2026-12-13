@@ -137,7 +137,7 @@ fn derive<D: Digest>(password: &[u8], salt: &[u8], id: u8, rounds: u32, block: u
     }
 }
 
-fn hmac<D: Digest>(key: &[u8], data: &[u8], block: usize) -> Vec<u8> {
+pub(crate) fn hmac<D: Digest>(key: &[u8], data: &[u8], block: usize) -> Vec<u8> {
     let mut padded = if key.len() > block { D::digest(key).to_vec() } else { key.to_vec() };
     padded.resize(block, 0);
     let inner: Vec<u8> = padded.iter().map(|b| b ^ 0x36).collect();

@@ -36,6 +36,29 @@ class __HttpsAgent extends Agent {
   getName(options?: any): any {
     return __httpsAgentGetName(options);
   }
+
+  _getSession(key: any): any {
+    return this._sessionCache.map[key];
+  }
+
+  _cacheSession(key: any, session: any): void {
+    if (this.maxCachedSessions === 0) return;
+    const cache: any = this._sessionCache;
+    if (cache.map[key]) {
+      cache.map[key] = session;
+      return;
+    }
+    if (cache.list.length >= this.maxCachedSessions) delete cache.map[cache.list.shift()];
+    cache.list.push(key);
+    cache.map[key] = session;
+  }
+
+  _evictSession(key: any): void {
+    const index: number = this._sessionCache.list.indexOf(key);
+    if (index === -1) return;
+    this._sessionCache.list.splice(index, 1);
+    delete this._sessionCache.map[key];
+  }
 }
 
 // The SNI name a request sends: `servername`, else the `Host` header's host,
@@ -75,7 +98,20 @@ function __httpsCreateConnection(agent: any, port: any, host: any, options: any)
   if (typeof port === "number") opts.port = port;
   if (typeof host === "string") opts.host = host;
   if (opts.servername === undefined || opts.servername === null) opts.servername = __httpsServername(opts);
-  if (opts.servername === "") delete opts.servername;  return __tlsConnect(opts, undefined, undefined, undefined);
+  if (opts.servername === "") delete opts.servername;
+  const key: any = opts._agentKey;
+  if (!key) return __tlsConnect(opts, undefined, undefined, undefined);
+  if (opts.session === undefined) {
+    const session: any = agent._getSession(key);
+    if (session) opts.session = session;
+  }
+  const socket: any = __tlsConnect(opts, undefined, undefined, undefined);
+  socket.on("session", (session: any): void => agent._cacheSession(key, session));
+  // A connection that failed takes its session with it.
+  socket.once("close", (err: any): void => {
+    if (err) agent._evictSession(key);
+  });
+  return socket;
 }
 
 function __httpsAgentGetName(options?: any): any {

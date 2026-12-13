@@ -45,6 +45,7 @@ use std::io::{Read, Write};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use rustls::client::ResolvesClientCert;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::pem::PemObject;
@@ -64,6 +65,7 @@ use crate::Descriptor;
 use zun_abi::ZunTy::{Bool, I64, Str};
 
 pub(crate) mod pkcs12;
+mod resume;
 pub(crate) mod x509;
 
 #[cfg(test)]
@@ -93,6 +95,37 @@ struct Session {
     eof: bool,
     /// A fatal error already reported; later calls answer it again.
     failed: Option<(String, String)>,
+    keylog: Arc<resume::Lines>,
+    /// A client's: where its new sessions arrive, with what they are filed with.
+    store: Option<ClientResume>,
+    /// Judges the peer once the handshake ends, where the connection's own
+    /// verifier was not asked: in a resumed session, and in any handshake of a
+    /// client that offered one (it has to run with that session's verifier).
+    recheck: Option<Arc<Verifier>>,
+}
+
+struct ClientResume {
+    store: Arc<resume::Store>,
+    verifier: Arc<dyn ServerCertVerifier>,
+    creds: Arc<dyn ResolvesClientCert>,
+}
+
+impl Session {
+    fn new(conn: Option<Connection>, verdict: Verdict) -> Session {
+        Session {
+            conn,
+            accepting: None,
+            accepted: None,
+            pending: Vec::new(),
+            verdict,
+            plain: Vec::new(),
+            eof: false,
+            failed: None,
+            keylog: Arc::default(),
+            store: None,
+            recheck: None,
+        }
+    }
 }
 
 struct Table(HashMap<i64, Session>);
@@ -732,23 +765,18 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
     let passphrase = options.get("passphrase");
     let alpn = alpn_from(options);
 
-    let conn = if is_server {
+    let (conn, keylog, store, recheck) = if is_server {
         if options.flag("lazy") {
-            return Ok(Session {
-                conn: None,
-                accepting: Some(rustls::server::Acceptor::default()),
-                accepted: None,
-                pending: Vec::new(),
-                verdict,
-                plain: Vec::new(),
-                eof: false,
-                failed: None,
-            });
+            let mut session = Session::new(None, verdict);
+            session.accepting = Some(rustls::server::Acceptor::default());
+            return Ok(session);
         }
-        let config = server_config(options, verdict.clone())?;
+        let mut session = Session::new(None, verdict);
+        let config = server_config(options, &mut session)?;
         let conn = ServerConnection::new(Arc::new(config))
             .map_err(|e| fail("ERR_SSL_INTERNAL", &e.to_string()))?;
-        Connection::Server(conn)
+        session.conn = Some(Connection::Server(conn));
+        return Ok(session);
     } else {
         let verifier = Arc::new(Verifier {
             provider: provider.clone(),
@@ -763,7 +791,7 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
             .with_protocol_versions(&versions)
             .map_err(|e| fail("ERR_SSL_NO_PROTOCOLS_AVAILABLE", &e.to_string()))?
             .dangerous()
-            .with_custom_certificate_verifier(verifier);
+            .with_custom_certificate_verifier(verifier.clone());
         let mut config = match (options.get("cert"), options.get("key")) {
             (Some(c), Some(k)) => {
                 let passphrase = options.get("keyPassphrase").or(passphrase);
@@ -782,24 +810,34 @@ fn new_session(is_server: bool, options: &Options) -> Result<Session, String> {
             _ => ServerName::IpAddress(std::net::Ipv4Addr::new(127, 0, 0, 1).into()),
         };
         config.enable_sni = true;
+        let keylog: Arc<resume::Lines> = Arc::default();
+        config.key_log = keylog.clone();
+        let mut checks: Arc<dyn ServerCertVerifier> = verifier.clone();
+        let mut store = resume::Store::default();
+        let mut recheck = None;
+        if let Some(saved) = options.get("session").and_then(|id| resume::recall(&base64::decode(id))) {
+            checks = saved.verifier.clone();
+            config.dangerous().set_certificate_verifier(checks.clone());
+            config.client_auth_cert_resolver = saved.creds.clone();
+            store = resume::Store::offering(saved);
+            recheck = Some(verifier);
+        }
+        let store = Arc::new(store);
+        config.resumption = rustls::client::Resumption::store(store.clone());
+        let resumption = ClientResume { store, verifier: checks, creds: config.client_auth_cert_resolver.clone() };
         let conn = ClientConnection::new(Arc::new(config), name)
             .map_err(|e| fail("ERR_SSL_INTERNAL", &e.to_string()))?;
-        Connection::Client(conn)
+        (Connection::Client(conn), keylog, resumption, recheck)
     };
-    Ok(Session {
-        conn: Some(conn),
-        accepting: None,
-        accepted: None,
-        pending: Vec::new(),
-        verdict,
-        plain: Vec::new(),
-        eof: false,
-        failed: None,
-    })
+    let mut session = Session::new(Some(conn), verdict);
+    session.keylog = keylog;
+    session.store = Some(store);
+    session.recheck = recheck;
+    Ok(session)
 }
 
 /// The server half of [`new_session`]'s configuration.
-fn server_config(options: &Options, verdict: Verdict) -> Result<ServerConfig, String> {
+fn server_config(options: &Options, session: &mut Session) -> Result<ServerConfig, String> {
     let provider = provider_for(options);
     let versions = versions_for(options)?;
     let (roots, raw_roots) = roots_from(options);
@@ -811,9 +849,10 @@ fn server_config(options: &Options, verdict: Verdict) -> Result<ServerConfig, St
         roots,
         raw_roots: raw_roots.clone(),
         partial_chain: options.flag("partialChain"),
-        verdict,
+        verdict: session.verdict.clone(),
         request: options.flag("requestCert"),
     });
+    session.recheck = Some(verifier.clone());
     let default = certified_keys(&provider, options, &raw_roots)?;
     let mut by_name = Vec::new();
     for entry in options.all("sni") {
@@ -831,11 +870,15 @@ fn server_config(options: &Options, verdict: Verdict) -> Result<ServerConfig, St
         .with_cert_resolver(Arc::new(Resolver { default, by_name }));
     config.alpn_protocols = alpn_from(options);
     config.ignore_client_order = options.flag("honorCipherOrder");
-    // No resumption is offered (see test/tls/README.md), so no TLS 1.3 tickets
-    // are sent. A ticket arriving after the handshake is unread data on a
-    // client that rejects the peer and closes at once, and closing a socket
-    // with unread data sends a TCP reset the server then reports as an error.
+    config.key_log = session.keylog.clone();
+    // Without keys (a socket wrapped by hand, or tickets turned off) nothing is
+    // offered to resume.
     config.send_tls13_tickets = 0;
+    config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+    if let Some(tickets) = options.get("ticketKeys").and_then(|keys| resume::Tickets::new(&base64::decode(keys))) {
+        config.ticketer = Arc::new(tickets);
+        config.send_tls13_tickets = 2;
+    }
     Ok(config)
 }
 
@@ -914,7 +957,8 @@ fn read_plain(conn: &mut Connection, plain: &mut Vec<u8>, eof: &mut bool) {
     }
 }
 
-/// The poll record: `+ done US out US plain US eof`.
+/// The poll record: `+ done US out US plain US eof US keylog US sessions`, the
+/// last two lists joined by U+001D.
 fn poll(session: &mut Session) -> String {
     if let Some((c, m)) = &session.failed {
         return fail(c, m);
@@ -943,12 +987,30 @@ fn poll(session: &mut Session) -> String {
         }
     }
     let done = !conn.is_handshaking();
+    if done {
+        if let Some(verifier) = session.recheck.take() {
+            let resumed = conn.handshake_kind() == Some(rustls::HandshakeKind::Resumed);
+            if resumed || matches!(conn, Connection::Client(_)) {
+                if let Some([end_entity, intermediates @ ..]) = conn.peer_certificates() {
+                    verifier.record(end_entity, intermediates);
+                }
+            }
+        }
+    }
+    let keylog: Vec<String> = session.keylog.take().iter().map(|line| base64::encode(line.as_bytes())).collect();
+    let sessions: Vec<String> = session
+        .store
+        .as_ref()
+        .map(|s| s.store.collect(&s.verifier, &s.creds).iter().map(|id| base64::encode(id)).collect())
+        .unwrap_or_default();
     format!(
-        "+{}{US}{}{US}{}{US}{}",
+        "+{}{US}{}{US}{}{US}{}{US}{}{US}{}",
         if done { "1" } else { "0" },
         base64::encode(&out),
         base64::encode(&plain),
-        if session.eof { "1" } else { "0" }
+        if session.eof { "1" } else { "0" },
+        keylog.join(&GS.to_string()),
+        sessions.join(&GS.to_string())
     )
 }
 
@@ -1097,7 +1159,7 @@ unsafe extern "C" fn server_accept(args: *const ZunValue, n: usize, out: *mut Zu
         let Some(accepted) = session.accepted.take() else {
             return poll(session);
         };
-        let config = match server_config(&options, session.verdict.clone()) {
+        let config = match server_config(&options, session) {
             Ok(config) => config,
             Err(failure) => return failure,
         };
@@ -1208,7 +1270,8 @@ pub(crate) fn cipher_names(suite: rustls::CipherSuite) -> (&'static str, &'stati
 
 /// `tlsInfo(handle)` →
 /// `+ protocol US cipher US standardName US cipherVersion US alpn(b64) US
-/// servername US verifyCode US verifyMessage US peerChain(b64 GS ...)`.
+/// servername US verifyCode US verifyMessage US peerChain(b64 GS ...) US
+/// reused US keyExchangeGroup`.
 unsafe extern "C" fn info(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
     let handle = unsafe { arg_i64(args, n, 0) };
     let payload = with_sessions(|t| {
@@ -1239,8 +1302,41 @@ unsafe extern "C" fn info(args: *const ZunValue, n: usize, out: *mut ZunValue) -
             .map(|certs| certs.iter().map(|c| base64::encode(c.as_ref())).collect())
             .unwrap_or_default();
         let chain = chain.join(&GS.to_string());
-        format!("+{protocol}{US}{cipher}{US}{standard}{US}{cver}{US}{alpn}{US}{servername}{US}{vcode}{US}{vmsg}{US}{chain}")
+        let reused = if conn.handshake_kind() == Some(rustls::HandshakeKind::Resumed) { "1" } else { "0" };
+        let group = conn.negotiated_key_exchange_group().map(|g| format!("{:?}", g.name())).unwrap_or_default();
+        format!("+{protocol}{US}{cipher}{US}{standard}{US}{cver}{US}{alpn}{US}{servername}{US}{vcode}{US}{vmsg}{US}{chain}{US}{reused}{US}{group}")
     });
+    unsafe { ret_str(out, &payload) }
+}
+
+/// `tlsExport(handle, length, label, context, hasContext)` → `+` the keying
+/// material (RFC 5705).
+unsafe extern "C" fn export(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    let handle = unsafe { arg_i64(args, n, 0) };
+    let length = unsafe { arg_i64(args, n, 1) };
+    let label = str_arg!(args, n, 2);
+    let context = base64::decode(str_arg!(args, n, 3));
+    let has_context = unsafe { arg_bool(args, n, 4) };
+    let payload = with_sessions(|t| {
+        let conn = t.get(&handle).and_then(|session| session.conn.as_ref());
+        let material = conn.and_then(|conn| {
+            let out = vec![0u8; usize::try_from(length).ok()?];
+            conn.export_keying_material(out, label.as_bytes(), has_context.then_some(&context[..])).ok()
+        });
+        match material {
+            Some(bytes) => format!("+{}", base64::encode(&bytes)),
+            None => fail("ERR_SSL_EXPORT_KEYING_MATERIAL", "Key material export failed"),
+        }
+    });
+    unsafe { ret_str(out, &payload) }
+}
+
+/// `tlsTicketKeys()` → `+` 48 random bytes.
+unsafe extern "C" fn ticket_keys(_: *const ZunValue, _: usize, out: *mut ZunValue) -> i32 {
+    let payload = match resume::random::<48>() {
+        Some(bytes) => format!("+{}", base64::encode(&bytes)),
+        None => fail("ERR_CRYPTO_OPERATION_FAILED", "no random bytes"),
+    };
     unsafe { ret_str(out, &payload) }
 }
 
@@ -1359,6 +1455,8 @@ pub(crate) const DESCRIPTORS: &[Descriptor] = &[
     Descriptor { key: b"tlsTakeAlert\0", params: &[], ret: Str, invoke: take_alert },
     Descriptor { key: b"tlsFree\0", params: &[I64], ret: Str, invoke: free },
     Descriptor { key: b"tlsInfo\0", params: &[I64], ret: Str, invoke: info },
+    Descriptor { key: b"tlsExport\0", params: &[I64, I64, Str, Str, Bool], ret: Str, invoke: export },
+    Descriptor { key: b"tlsTicketKeys\0", params: &[], ret: Str, invoke: ticket_keys },
     Descriptor { key: b"tlsParseCert\0", params: &[Str], ret: Str, invoke: parse_cert },
     Descriptor { key: b"tlsPemToDer\0", params: &[Str], ret: Str, invoke: pem_to_der },
     Descriptor { key: b"tlsErrorCode\0", params: &[], ret: Str, invoke: crate::last_error_code },
