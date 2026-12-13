@@ -638,6 +638,7 @@ fs src/stream/host.ts
 fs src/stream/node.ts
 fs src/stream/tail.ts
 fs src/fs/fs.ts
+fs src/fs/streams_host.ts
 fs src/fs/streams.ts
 fs src/fs/watchers.ts
 internal/fs/utils src/buffer/buffer.ts
@@ -646,6 +647,7 @@ internal/fs/utils src/stream/host.ts
 internal/fs/utils src/stream/node.ts
 internal/fs/utils src/stream/tail.ts
 internal/fs/utils src/fs/fs.ts
+internal/fs/utils src/fs/streams_host.ts
 internal/fs/utils src/fs/streams.ts
 internal/fs/utils src/fs/watchers.ts
 internal/fs/utils src/fs/internal.ts
@@ -655,6 +657,7 @@ internal/fs/promises src/stream/host.ts
 internal/fs/promises src/stream/node.ts
 internal/fs/promises src/stream/tail.ts
 internal/fs/promises src/fs/fs.ts
+internal/fs/promises src/fs/streams_host.ts
 internal/fs/promises src/fs/streams.ts
 internal/fs/promises src/fs/watchers.ts
 fs/promises src/buffer/buffer.ts
@@ -663,6 +666,7 @@ fs/promises src/stream/host.ts
 fs/promises src/stream/node.ts
 fs/promises src/stream/tail.ts
 fs/promises src/fs/fs.ts
+fs/promises src/fs/streams_host.ts
 fs/promises src/fs/streams.ts
 fs/promises src/fs/watchers.ts
 child_process src/buffer/buffer.ts
@@ -947,6 +951,7 @@ http2 src/stream/host.ts
 http2 src/stream/node.ts
 http2 src/stream/tail.ts
 http2 src/fs/fs.ts
+http2 src/fs/streams_host.ts
 http2 src/fs/streams.ts
 http2 src/fs/watchers.ts
 http2 src/net/addresses_host.ts
@@ -971,6 +976,7 @@ internal/http2/util src/stream/host.ts
 internal/http2/util src/stream/node.ts
 internal/http2/util src/stream/tail.ts
 internal/http2/util src/fs/fs.ts
+internal/http2/util src/fs/streams_host.ts
 internal/http2/util src/fs/streams.ts
 internal/http2/util src/fs/watchers.ts
 internal/http2/util src/net/addresses_host.ts
@@ -995,6 +1001,7 @@ internal/http2/core src/stream/host.ts
 internal/http2/core src/stream/node.ts
 internal/http2/core src/stream/tail.ts
 internal/http2/core src/fs/fs.ts
+internal/http2/core src/fs/streams_host.ts
 internal/http2/core src/fs/streams.ts
 internal/http2/core src/fs/watchers.ts
 internal/http2/core src/net/addresses_host.ts
@@ -1535,7 +1542,7 @@ src/test/test.ts
   # A child launched with a file `--test-reporter-destination` writes its
   # report through `fs` (src/bin/zun-node-run.rs sets ZUN_NODE_TEST_FS).
   if [ -n "${ZUN_NODE_TEST_FS:-}" ] || printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_$.])run([^A-Za-z0-9_$]|$)|[.]run[(]'; then
-    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts         src/child_process/child_process.ts src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts src/test/run.ts; do
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts         src/child_process/child_process.ts src/fs/fs.ts src/fs/streams_host.ts src/fs/streams.ts src/fs/watchers.ts src/test/run.ts; do
       case "
 $FILES" in *"
 $required
@@ -1635,7 +1642,7 @@ fi
 # the bundle runs with the extension, with the append-once rule.
 if [ -n "${ZUN_NODE_EXT:-}" ]; then
   case "$SRC_TEXT" in *fixtures.readSync*)
-    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts         src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts; do
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts         src/fs/fs.ts src/fs/streams_host.ts src/fs/streams.ts src/fs/watchers.ts; do
       case "
 $FILES" in *"
 $required

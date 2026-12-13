@@ -169,6 +169,43 @@ STREAM_TAIL = """
 const __node_stream: any = __webRequire("stream");
 """
 
+FS = ["internal/fs/streams"]
+FS_TAIL = """
+{
+  const streams: any = __webRequire("internal/fs/streams");
+  for (const [name, old] of [["ReadStream", "FileReadStream"], ["WriteStream", "FileWriteStream"]] as any[]) {
+    let held: any = streams[name];
+    for (const key of [name, old]) {
+      Object.defineProperty(fs, key, {
+        get: (): any => held,
+        set: (value: any): void => {
+          held = value;
+        },
+        enumerable: true,
+        configurable: true,
+      });
+    }
+  }
+  // Through the properties, which a program may have replaced.
+  __fsStreamHooks.createReadStream = (path: any, options?: any): any => new (fs.ReadStream)(path, options);
+  __fsStreamHooks.createWriteStream = (path: any, options?: any): any => new (fs.WriteStream)(path, options);
+  // Functions, which `new fs.createReadStream(path)` asks for.
+  fs.createReadStream = function createReadStream(path: any, options?: any): any {
+    return new (fs.ReadStream)(path, options);
+  };
+  fs.createWriteStream = function createWriteStream(path: any, options?: any): any {
+    return new (fs.WriteStream)(path, options);
+  };
+  const over = (Stream: any, handle: any, options: any): any => {
+    const given: any = __fsGetOptions(options, {});
+    if (given.signal !== undefined) __evValidateAbortSignal(given.signal, "options.signal");
+    return new Stream(undefined, { ...given, fd: handle });
+  };
+  __fsStreamHooks.handleReadStream = (handle: any, options?: any): any => over(streams.ReadStream, handle, options);
+  __fsStreamHooks.handleWriteStream = (handle: any, options?: any): any => over(streams.WriteStream, handle, options);
+}
+"""
+
 HTTP = ["internal/freelist", "internal/http", "_http_incoming", "_http_common", "_http_outgoing", "_http_client", "_http_server"]
 HTTP_TAIL = """
 const IncomingMessage: any = __webRequire("_http_incoming").IncomingMessage;
@@ -465,6 +502,7 @@ if __name__ == "__main__":
     write(os.path.join(here, "streams.ts"), sys.argv[1], STREAMS, STREAMS_TAIL)
     write(os.path.join(here, "blob.ts"), sys.argv[1], BLOB, BLOB_TAIL)
     write(os.path.join(here, "..", "stream", "node.ts"), sys.argv[1], STREAM, STREAM_TAIL)
+    write(os.path.join(here, "..", "fs", "streams.ts"), sys.argv[1], FS, FS_TAIL)
     write(os.path.join(here, "..", "http", "node.ts"), sys.argv[1], HTTP, HTTP_TAIL)
     path = os.path.join(here, "..", "internal", "node.ts")
     write(path, sys.argv[1], INTERNAL, INTERNAL_TAIL)

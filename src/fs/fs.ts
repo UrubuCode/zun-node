@@ -2903,6 +2903,8 @@ function __fsClosedHandle(syscall: string): any {
 class FileHandle extends EventEmitter {
   fd: number = -1;
   _fhClosing: any = null;
+  _fhSettle: any = null;
+  _fhRefs: number = 1;
   constructor(fd: number) {
     super();
     this.fd = fd;
@@ -2914,27 +2916,52 @@ class FileHandle extends EventEmitter {
       return disposing.close();
     };
   }
+  // Closed for good once nobody uses it: a stream over it is a user too
+  // (`kRef`/`kUnref` of `lib/internal/fs/promises.js`).
   close(): any {
-    // A second `close()` while the first is in flight shares its promise; a
-    // `close()` of an already closed handle resolves.
+    if (this.fd < 0) return Promise.resolve(undefined);
     if (this._fhClosing !== null) return this._fhClosing;
+    const self: any = this;
+    this._fhRefs = this._fhRefs - 1;
+    const done = (): void => {
+      self._fhClosing = null;
+      self._fhSettle = null;
+    };
+    const closing: any =
+      this._fhRefs === 0
+        ? this._fhCloseNow()
+        : new Promise((resolve: any, reject: any): void => {
+            self._fhSettle = { resolve, reject };
+          });
+    this._fhClosing = closing.then(
+      (): any => {
+        done();
+        return undefined;
+      },
+      (error: any): any => {
+        done();
+        throw error;
+      },
+    );
+    this.emit("close");
+    return this._fhClosing;
+  }
+  _fhCloseNow(): any {
     const fd: number = this.fd;
-    if (fd < 0) return Promise.resolve(undefined);
     this.fd = -1;
-    const handle: FileHandle = this;
-    const closing: any = __fsPromise(function (): any {
+    return __fsPromise(function (): any {
       __fsCloseSync(fd);
       return undefined;
     });
-    this._fhClosing = closing.then(function (): any {
-      handle._fhClosing = null;
-      handle.emit("close");
-      return undefined;
-    }, function (error: any): any {
-      handle._fhClosing = null;
-      throw error;
-    });
-    return this._fhClosing;
+  }
+  _fhRef(): void {
+    this._fhRefs = this._fhRefs + 1;
+  }
+  _fhUnref(): void {
+    this._fhRefs = this._fhRefs - 1;
+    if (this._fhRefs !== 0) return;
+    const settle: any = this._fhSettle;
+    this._fhCloseNow().then(settle === null ? undefined : settle.resolve, settle === null ? (): void => {} : settle.reject);
   }
   read(buffer?: any, offset?: any, length?: any, position?: any): any {
     if (this.fd < 0) return __fsClosedHandle("read");
