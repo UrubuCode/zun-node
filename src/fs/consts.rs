@@ -157,6 +157,12 @@ const TABLE: &[Constant] = constants![
     COPYFILE_FICLONE_FORCE = 0x0004,
 ];
 
+/// What only Linux has.
+#[cfg(target_os = "linux")]
+const LINUX: &[Constant] = constants![O_DIRECT = libc::O_DIRECT, O_NOATIME = libc::O_NOATIME];
+#[cfg(not(target_os = "linux"))]
+const LINUX: &[Constant] = &[];
+
 /// The value of one constant by name, or `0` if this platform has none.
 fn value_of(name: &str) -> i64 {
     TABLE.iter().find(|entry| entry.name == name).map(|entry| entry.value).unwrap_or(0)
@@ -186,6 +192,7 @@ pub(crate) unsafe extern "C" fn fs_constants(
 ) -> i32 {
     let records: Vec<Vec<String>> = TABLE
         .iter()
+        .chain(LINUX)
         .map(|entry| vec![entry.name.to_owned(), entry.value.to_string()])
         .collect();
     unsafe { ret_str(out, &ok_records(&records)) }

@@ -209,7 +209,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-fs:start -->
 ### Node.js v25 `fs` compatibility
 
-`███████████████████░░░░░` **80.6%** — 183 / 227 Node `test-fs-*` tests passing
+`███████████████████░░░░░` **81.4%** — 185 / 227 Node `test-fs-*` tests passing
 <!-- node-fs:end -->
 
 > `fs` is implemented as **TS over natives**, the `os` kind: `src/fs/*.rs` holds
@@ -704,7 +704,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-stream:start -->
 ### Node.js v25 `stream` compatibility
 
-`████████████████████░░░░` **84.8%** — 173 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
+`████████████████████░░░░` **85.2%** — 174 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
 <!-- node-stream:end -->
 
 > `stream` is the largest module here by a wide margin — 204 Node files against
@@ -1255,7 +1255,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-worker_threads:start -->
 ### Node.js v25 `worker_threads` compatibility
 
-`██████████████░░░░░░░░░░` **60.2%** — 85 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
+`██████████████░░░░░░░░░░` **60.9%** — 86 / 141 Node `test-worker*|test-messagechannel*|test-messageport*|test-broadcastchannel*` tests passing
 <!-- node-worker_threads:end -->
 
 > `node:worker_threads` is two things wearing one name, and the split decides
@@ -1388,7 +1388,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-tls:start -->
 ### Node.js v25 `tls` compatibility
 
-`███████████████░░░░░░░░░` **65.5%** — 137 / 209 Node `test-tls-*` tests passing
+`████████████████░░░░░░░░` **68.8%** — 144 / 209 Node `test-tls-*` tests passing
 <!-- node-tls:end -->
 
 > `tls` is **Zun TypeScript over `net` and a rustls engine**: the session is a
@@ -1402,7 +1402,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-https:start -->
 ### Node.js v25 `https` compatibility
 
-`██████████████████░░░░░░` **75.8%** — 47 / 62 Node `test-https-*` tests passing
+`██████████████████░░░░░░` **79.0%** — 49 / 62 Node `test-https-*` tests passing
 <!-- node-https:end -->
 
 > `https` is `http` over `tls` ([`src/https/https.ts`](src/https/https.ts)),
@@ -1424,7 +1424,7 @@ target/debug/zun run /tmp/bundle.ts
 <!-- node-core:start -->
 ### Node.js v25 `core` compatibility
 
-`█████████░░░░░░░░░░░░░░░` **39.5%** — 104 / 263 Node `runtime*` tests passing
+`███████████░░░░░░░░░░░░░` **48.2%** — 127 / 263 Node `runtime*` tests passing
 <!-- node-core:end -->
 
 <!-- node-web:start -->

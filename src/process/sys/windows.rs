@@ -355,6 +355,27 @@ pub(in crate::process) fn credentials() -> io::Result<Credentials> {
     Err(io::Error::from_raw_os_error(ERROR_CALL_NOT_IMPLEMENTED as i32))
 }
 
+fn unsupported() -> io::Error {
+    io::Error::from_raw_os_error(ERROR_CALL_NOT_IMPLEMENTED as i32)
+}
+
+/// The POSIX-only calls: `process` has no such member here.
+pub(in crate::process) fn set_id(_: &str, _: &str) -> io::Result<bool> {
+    Err(unsupported())
+}
+
+pub(in crate::process) fn set_groups(_: &[&str]) -> io::Result<usize> {
+    Err(unsupported())
+}
+
+pub(in crate::process) fn init_groups(_: &str, _: &str) -> io::Result<usize> {
+    Err(unsupported())
+}
+
+pub(in crate::process) fn execve(_: &str, _: &[&str], _: &[&str]) -> io::Error {
+    unsupported()
+}
+
 /// `process.title` — libuv's `uv_get_process_title`, which is the console
 /// title on this platform.
 pub(in crate::process) fn title() -> io::Result<String> {

@@ -1800,6 +1800,8 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   if requires_module "https" && grep -qE '\bAgent = https\.Agent\b' "$SRC"; then
     printf '%s\n' "s#\bnew Agent\b#new __HttpsAgent#g"
   fi
+  # Required again inside a block, it would be a constant made of itself.
+  printf '%s\n' 's#^[[:space:]]*\(const\|let\|var\) tmpdir = tmpdir;##' >> "$LATE"
   # The message classes of Node's own http are values, not classes of the bundle:
   # a class over one names it as a member, or its methods are not found.
   if requires_module "http"; then

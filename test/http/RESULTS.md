@@ -59,10 +59,10 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-chunked-304.js` | ✅ pass | |
 | `test-http-chunked-smuggling.js` | ✅ pass | |
 | `test-http-chunked.js` | ✅ pass | |
-| `test-http-client-abort-destroy.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-http-client-abort-destroy.js` | ✅ pass | |
 | `test-http-client-abort-event.js` | ✅ pass | |
 | `test-http-client-abort-keep-alive-destroy-res.js` | ✅ pass | |
-| `test-http-client-abort-keep-alive-queued-tcp-socket.js` | ❌ type error | bundles/test-http-client-abort-keep-alive-queued-tcp-socket.ts:45110:22: error: [SEM0001] 'super' used in a cl |
+| `test-http-client-abort-keep-alive-queued-tcp-socket.js` | ❌ runtime | TypeError: Class extends value undefined is not a constructor or null |
 | `test-http-client-abort-keep-alive-queued-unix-socket.js` | ✅ pass | |
 | `test-http-client-abort-no-agent.js` | ✅ pass | |
 | `test-http-client-abort-response-event.js` | ✅ pass | |
@@ -85,7 +85,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-client-get-url.js` | ✅ pass | |
 | `test-http-client-headers-array.js` | ✅ pass | |
 | `test-http-client-headers-host-array.js` | ✅ pass | |
-| `test-http-client-immediate-error.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-http-client-immediate-error.js: |
+| `test-http-client-immediate-error.js` | ❌ parse | TypeError: undefined is not a function |
 | `test-http-client-incomingmessage-destroy.js` | ✅ pass | |
 | `test-http-client-input-function.js` | ✅ pass | |
 | `test-http-client-insecure-http-parser-error.js` | ✅ pass | |
@@ -212,7 +212,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-max-header-size-per-stream.js` | ✅ pass | |
 | `test-http-max-header-size.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-http-max-headers-count.js` | ✅ pass | |
-| `test-http-max-http-headers.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-http-max-http-headers.js: |
+| `test-http-max-http-headers.js` | ❌ parse | Mismatched function call: function should not have been called |
 | `test-http-max-sockets.js` | ✅ pass | |
 | `test-http-methods.js` | ✅ pass | |
 | `test-http-missing-header-separator-cr.js` | ✅ pass | |
@@ -257,7 +257,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http-perf_hooks.js` | ✅ pass | |
 | `test-http-pipe-fs.js` | ✅ pass | |
 | `test-http-pipeline-assertionerror-finish.js` | ✅ pass | |
-| `test-http-pipeline-flood.js` | ✅ pass | |
+| `test-http-pipeline-flood.js` | ❌ timeout |  |
 | `test-http-pipeline-requests-connection-leak.js` | ❌ timeout |  |
 | `test-http-pipeline-socket-parser-typeerror.js` | ✅ pass | |
 | `test-http-proxy.js` | ✅ pass | |

@@ -1542,13 +1542,9 @@ function __procValidateArray(value: any, name: string): void {
 // every element is a string without a NUL, and an `env` object whose every key
 // and value is a string without a NUL.
 //
-// Replacing the process image itself is **not** implemented: `execve(2)` has no
-// Windows equivalent at all, and on POSIX it would replace this runtime with
-// another program mid-run, which an extension function cannot do without the
-// host's cooperation (the engine would be executing JavaScript on a stack that
-// no longer exists). So a call that passes validation raises
-// `ERR_METHOD_NOT_IMPLEMENTED` — after the validation, so every error Node's
-// own test expects is the error it gets.
+// The image is replaced from under the engine, which is what `execve(2)` is: no
+// 'exit' event, no cleanup. It only comes back with an error, and Node aborts
+// the process then.
 function __processExecve(execPath?: any, args?: any, env?: any): void {
   if (!__processState.execveWarned) {
     __processState.execveWarned = true;
@@ -1584,7 +1580,70 @@ function __processExecve(execPath?: any, args?: any, env?: any): void {
       );
     }
   }
-  throw new ERR_METHOD_NOT_IMPLEMENTED("process.execve");
+  const ops: any = __procOps();
+  if (ops === undefined) throw new ERR_METHOD_NOT_IMPLEMENTED("process.execve");
+  const end: string = String.fromCharCode(30);
+  const list = (items: any[]): string => items.map((item: any): string => item + end).join("");
+  ops.execve(execPath, list(argv), list(Object.keys(block).map((key: any): string => key + "=" + block[key])));
+  const error: any = __procUvException();
+  ops.writeFd(2, Buffer.from("process.execve failed with error code " + error.code + "\n").toString("base64"));
+  ops.abort();
+}
+
+class ERR_UNKNOWN_CREDENTIAL extends NodeError {
+  constructor(kind: string, id: any) {
+    super("ERR_UNKNOWN_CREDENTIAL", kind + " identifier does not exist: " + String(id));
+  }
+}
+
+function __processValidateId(id: any, name: string): void {
+  if (typeof id === "number") {
+    if (!Number.isInteger(id)) throw new ERR_OUT_OF_RANGE(name, "an integer", id);
+    if (id < 0 || id > 4294967295) throw new ERR_OUT_OF_RANGE(name, ">= 0 && <= 4294967295", id);
+  } else if (typeof id !== "string") {
+    throw new ERR_INVALID_ARG_TYPE(name, ["number", "string"], id);
+  }
+}
+
+// A credential as the native side takes it: `#` before a number.
+function __processIdSpec(id: any): string {
+  return typeof id === "number" ? "#" + String(id + 0) : String(id);
+}
+
+// `node::ErrnoException`: the code and the system's words, without the call.
+function __processCredentialError(call: string): any {
+  const error: any = __procErrnoException(call);
+  error.message = error.code + ", " + String(__procOps().errorMessage());
+  return error;
+}
+
+function __processSetId(which: string, kind: string, id: any): void {
+  __processValidateId(id, "id");
+  const payload: string = String(__procOps().setId(which, __processIdSpec(id)));
+  if (__procFailed(payload)) throw __processCredentialError(which);
+  if (payload === "+0") throw new ERR_UNKNOWN_CREDENTIAL(kind, id);
+}
+
+function __processSetgroups(groups: any): void {
+  __procValidateArray(groups, "groups");
+  let list = "";
+  for (let i = 0; i < Number(groups.length); i++) {
+    __processValidateId(groups[i], "groups[" + i + "]");
+    list += __processIdSpec(groups[i]) + String.fromCharCode(30);
+  }
+  const payload: string = String(__procOps().setGroups(list));
+  if (__procFailed(payload)) throw __processCredentialError("setgroups");
+  const missing: number = Number(payload.slice(1));
+  if (missing > 0) throw new ERR_UNKNOWN_CREDENTIAL("Group", groups[missing - 1]);
+}
+
+function __processInitgroups(user: any, extraGroup: any): void {
+  __processValidateId(user, "user");
+  __processValidateId(extraGroup, "extraGroup");
+  const payload: string = String(__procOps().initGroups(__processIdSpec(user), __processIdSpec(extraGroup)));
+  if (__procFailed(payload)) throw __processCredentialError("initgroups");
+  if (payload === "+1") throw new ERR_UNKNOWN_CREDENTIAL("User", user);
+  if (payload === "+2") throw new ERR_UNKNOWN_CREDENTIAL("Group", extraGroup);
 }
 
 // A string with no NUL in it, which is what `execve(2)`'s argument and
@@ -2589,6 +2648,12 @@ function __processInstallNative(ops: any): void {
     process.geteuid = __processGeteuid;
     process.getegid = __processGetegid;
     process.getgroups = __processGetgroups;
+    process.setuid = (id: any): void => __processSetId("setuid", "User", id);
+    process.seteuid = (id: any): void => __processSetId("seteuid", "User", id);
+    process.setgid = (id: any): void => __processSetId("setgid", "Group", id);
+    process.setegid = (id: any): void => __processSetId("setegid", "Group", id);
+    process.setgroups = __processSetgroups;
+    process.initgroups = __processInitgroups;
   }
 
   // `isTTY` is a plain property in Node and the answer cannot change, so it is

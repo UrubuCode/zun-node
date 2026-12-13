@@ -18,12 +18,12 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-assert-checktag.js` | ✅ pass | |
 | `test-assert-class.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
 | `test-assert-class-destructuring.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |
-| `test-assert-deep.js` | ❌ type error | bundles/test-assert-deep.ts:43943:7: error: [SEM0001] array index must be an integer |
+| `test-assert-deep.js` | ❌ type error | bundles/test-assert-deep.ts:43969:7: error: [SEM0001] array index must be an integer |
 | `test-assert-deep-with-error.js` | ✅ pass | |
 | `test-assert-esm-cjs-message-verify.js` | ✅ pass | |
 | `test-assert-fail.js` | ✅ pass | |
 | `test-assert-first-line.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-assert-first-line.js: |
 | `test-assert-if-error.js` | ❌ assertion | AssertionError [ifError]: ifError got unwanted exception: test error |
 | `test-assert-myers-diff.js` | ✅ pass | |
-| `test-assert-partial-deep-equal.js` | ❌ type error | bundles/test-assert-partial-deep-equal.ts:54549:19: error: [SEM0001] array index must be an integer |
+| `test-assert-partial-deep-equal.js` | ❌ type error | bundles/test-assert-partial-deep-equal.ts:54575:19: error: [SEM0001] array index must be an integer |
 | `test-assert-typedarray-deepequal.js` | ❌ runtime |  |

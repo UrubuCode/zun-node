@@ -13,7 +13,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-console-assign-undefined.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (TypeError). |
+| `test-console-assign-undefined.js` | ❌ runtime | TypeError: error is not a function |
 | `test-console-async-write-error.js` | ✅ pass | |
 | `test-console-clear.js` | ✅ pass | |
 | `test-console-count.js` | ✅ pass | |
@@ -25,7 +25,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-console-log-stdio-broken-dest.js` | ✅ pass | |
 | `test-console-log-throw-primitive.js` | ✅ pass | |
 | `test-console-methods.js` | ✅ pass | |
-| `test-console-no-swallow-stack-overflow.js` | ❌ runtime | thread '<unknown>' (60209) has overflowed its stack |
+| `test-console-no-swallow-stack-overflow.js` | ❌ runtime | thread '<unknown>' (1978895) has overflowed its stack |
 | `test-console-not-call-toString.js` | ✅ pass | |
 | `test-console-self-assign.js` | ✅ pass | |
 | `test-console-stdio-setters.js` | ✅ pass | |

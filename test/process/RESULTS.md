@@ -68,8 +68,8 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-process-external-stdio-close-spawn.js` | ✅ pass | |
 | `test-process-external-stdio-close.js` | ✅ pass | |
 | `test-process-features.js` | ✅ pass | |
-| `test-process-finalization.mjs` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in tmp.Jb2OjEmtbI: |
-| `test-process-get-builtin.mjs` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in tmp.3jqQDGQukG: |
+| `test-process-finalization.mjs` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in tmp.bvTTQbMGkV: |
+| `test-process-get-builtin.mjs` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in tmp.cQO6o6W08S: |
 | `test-process-getactivehandles.js` | ✅ pass | |
 | `test-process-getactiverequests.js` | ✅ pass | |
 | `test-process-getactiveresources-track-active-handles.js` | ✅ pass | |

@@ -6,7 +6,7 @@ Oracle: `nodejs/node@v25.0.0` `test/parallel/test-stream-*|test-stream2-*|test-s
 <!-- node-stream:start -->
 ### Node.js v25 `stream` compatibility
 
-`████████████████████░░░░` **84.8%** — 173 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
+`████████████████████░░░░` **85.2%** — 174 / 204 Node `test-stream-*|test-stream2-*|test-stream3-*|test-streams-*|test-readable-*` tests passing
 <!-- node-stream:end -->
 
 The "Why" column is the first line of the failing run's stderr, truncated.
@@ -118,7 +118,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-stream-readable-needReadable.js` | ✅ pass | |
 | `test-stream-readable-next-no-null.js` | ✅ pass | |
 | `test-stream-readable-no-unneeded-readable.js` | ✅ pass | |
-| `test-stream-readable-object-multi-push-async.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
+| `test-stream-readable-object-multi-push-async.js` | ✅ pass | |
 | `test-stream-readable-pause-and-resume.js` | ✅ pass | |
 | `test-stream-readable-readable-then-resume.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |
 | `test-stream-readable-readable.js` | ✅ pass | |

@@ -99,7 +99,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-net-persistent-ref-unref.js` | ❌ runtime | Error: internalBinding: tcp_wrap is not served by the harness |
 | `test-net-pingpong.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-net-pipe-connect-errors.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'refresh') |
-| `test-net-pipe-with-long-path.js` | ❌ assertion | AssertionError [==]: connect ENOENT /tmp/.tmp.zun-node.291112/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |
+| `test-net-pipe-with-long-path.js` | ❌ assertion | AssertionError [==]: connect ENOENT /tmp/.tmp.zun-node.2217958/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |
 | `test-net-reconnect.js` | ✅ pass | |
 | `test-net-remote-address-port.js` | ✅ pass | |
 | `test-net-remote-address.js` | ✅ pass | |

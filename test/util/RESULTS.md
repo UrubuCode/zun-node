@@ -13,7 +13,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-util.js` | ❌ runtime | TypeError: Class constructor Array cannot be invoked without 'new' |
+| `test-util.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-callbackify.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
 | `test-util-deprecate.js` | ✅ pass | |
 | `test-util-deprecate-invalid-code.js` | ✅ pass | |

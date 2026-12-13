@@ -31,8 +31,8 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-async-hooks-execution-async-resource-await.js` | ❌ assertion | AssertionError [deepStrictEqual]: Expected values to be strictly deep-equal: |
 | `test-async-hooks-execution-async-resource.js` | ✅ pass | |
 | `test-async-hooks-fatal-error.js` | ❌ assertion | AssertionError [strictEqual]: init |
-| `test-async-hooks-http-agent-destroy.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-async-hooks-http-agent-destroy.js: |
-| `test-async-hooks-http-agent.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-async-hooks-http-agent.js: |
+| `test-async-hooks-http-agent-destroy.js` | ❌ assertion | AssertionError [==]: undefined > 0 |
+| `test-async-hooks-http-agent.js` | ❌ assertion | AssertionError [==]: undefined > 0 |
 | `test-async-hooks-http-parser-destroy.js` | ❌ timeout |  |
 | `test-async-hooks-prevent-double-destroy.js` | ❌ parse | TypeError: gc is not a function |
 | `test-async-hooks-promise-enable-disable.js` | ❌ assertion | Mismatched function call: init called 0 times, expected exactly 2 |

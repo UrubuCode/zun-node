@@ -64,6 +64,18 @@ __processInstallNative({
   constrainedMemory(): number {
     return __procNative.procConstrainedMemory();
   },
+  setId(which: string, spec: string): string {
+    return __procNative.procSetId(which, spec);
+  },
+  setGroups(list: string): string {
+    return __procNative.procSetGroups(list);
+  },
+  initGroups(user: string, group: string): string {
+    return __procNative.procInitGroups(user, group);
+  },
+  execve(path: string, args: string, env: string): string {
+    return __procNative.procExecve(path, args, env);
+  },
   kill(pid: number, signal: number): string {
     return __procNative.procKill(pid, signal);
   },

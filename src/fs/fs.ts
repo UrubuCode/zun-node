@@ -2258,11 +2258,8 @@ const fs: any = {
   futimesSync(fd: any, atime: any, mtime: any): void {
     __fsFutimesSync(fd, atime, mtime);
   },
-  lchmodSync(path: any, mode: any): void {
-    // POSIX has no `lchmod` on Linux and libuv reports ENOSYS; Node only
-    // defines `lchmod` where it exists, so the honest answer is the error.
-    throw new ERR_METHOD_NOT_IMPLEMENTED("fs.lchmodSync");
-  },
+  // Only macOS has it, and only there does Node define it.
+  lchmodSync: undefined,
   lchownSync(path: any, uid: any, gid: any): void {
     __fsChownSync(path, uid, gid, false);
   },
@@ -2471,11 +2468,7 @@ const fs: any = {
       return undefined;
     });
   },
-  lchmod(path: any, mode: any, callback?: any): void {
-    __fsRunAsync(callback, function (): any {
-      throw new ERR_METHOD_NOT_IMPLEMENTED("fs.lchmod");
-    });
-  },
+  lchmod: undefined,
   lchown(path: any, uid: any, gid: any, callback?: any): void {
     __fsRunAsync(callback, function (): any {
       __fsChownSync(path, uid, gid, false);
@@ -3117,7 +3110,7 @@ const __fsPromises: any = {
   },
   lchmod(path: any, mode: any): any {
     return __fsPromise(function (): any {
-      throw new ERR_METHOD_NOT_IMPLEMENTED("fsPromises.lchmod");
+      throw new ERR_METHOD_NOT_IMPLEMENTED("lchmod()");
     });
   },
   lchown(path: any, uid: any, gid: any): any {

@@ -13,7 +13,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 
 | Test | Result | Why |
 |---|---|---|
-| `test-buffer-alloc.js` | ❌ unsupported import/require | bundles/test-buffer-alloc.ts:43305:26: error: [SEM0001] cannot add Float(F64) and Int(IntKind { bits: 64, sign |
+| `test-buffer-alloc.js` | ❌ unsupported import/require | bundles/test-buffer-alloc.ts:43331:26: error: [SEM0001] cannot add Float(F64) and Int(IntKind { bits: 64, sign |
 | `test-buffer-arraybuffer.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
 | `test-buffer-ascii.js` | ✅ pass | |
 | `test-buffer-backing-arraybuffer.js` | ❌ runtime | TypeError: undefined is not a function |
@@ -26,14 +26,14 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-buffer-constants.js` | ✅ pass | |
 | `test-buffer-constructor-deprecation-error.js` | ✅ pass | |
 | `test-buffer-constructor-node-modules-paths.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-buffer-constructor-node-modules.js` | ❌ parse | [process 43199]: --- stderr --- |
+| `test-buffer-constructor-node-modules.js` | ❌ parse | [process 2143836]: --- stderr --- |
 | `test-buffer-constructor-outside-node-modules.js` | ❌ parse | Mismatched function call: <anonymous> called 0 times, expected exactly 1 |
 | `test-buffer-copy.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
 | `test-buffer-equals.js` | ✅ pass | |
 | `test-buffer-failed-alloc-typed-arrays.js` | ✅ pass | |
 | `test-buffer-fakes.js` | ❌ assertion | AssertionError [throws]: Missing expected exception (TypeError). |
-| `test-buffer-fill.js` | ❌ engine panic | thread '<unnamed>' (44364) panicked at crates/zun_ilgen/src/expr/mod.rs:216:32: |
-| `test-buffer-from.js` | ❌ type error | bundles/test-buffer-from.ts:30599:5: error: [SEM0001] 'super' is not supported in a class whose base class is  |
+| `test-buffer-fill.js` | ❌ engine panic | thread '<unnamed>' (2145490) panicked at crates/zun_ilgen/src/expr/mod.rs:216:32: |
+| `test-buffer-from.js` | ❌ type error | bundles/test-buffer-from.ts:30625:5: error: [SEM0001] 'super' is not supported in a class whose base class is  |
 | `test-buffer-includes.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
 | `test-buffer-indexof.js` | ❌ assertion | AssertionError [throws]: Expected values to be strictly deep-equal: |
 | `test-buffer-inheritance.js` | ❌ assertion | AssertionError [strictEqual]: Expected "actual" to be reference-equal to "expected": |

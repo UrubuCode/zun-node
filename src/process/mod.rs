@@ -516,6 +516,55 @@ pub(crate) unsafe extern "C" fn proc_credentials(
     unsafe { ret_str(out, &payload) }
 }
 
+/// The entries of a list argument, each followed by U+001E.
+fn entries(list: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = list.split('\u{1e}').collect();
+    out.pop();
+    out
+}
+
+/// `procSetId(which, spec)` → `+1`, or `+0` when the name is unknown. `which` is
+/// the name of the call; `spec` a name, or `#` and a number.
+pub(crate) unsafe extern "C" fn proc_set_id(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    // SAFETY: the host marshalled `n` arguments per this function's descriptor.
+    let (which, spec) = unsafe { (arg_str(args, n, 0).unwrap_or_default(), arg_str(args, n, 1).unwrap_or_default()) };
+    let payload = match sys::set_id(which, spec) {
+        Ok(known) => ok_fields(&[String::from(if known { "1" } else { "0" })]),
+        Err(err) => fail_io(which, &err),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
+/// `procSetGroups(list)` → `+0`, or `+n` when the n-th does not exist.
+pub(crate) unsafe extern "C" fn proc_set_groups(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    // SAFETY: as above.
+    let list = unsafe { arg_str(args, n, 0) }.unwrap_or_default();
+    let payload = match sys::set_groups(&entries(list)) {
+        Ok(missing) => ok_fields(&[missing.to_string()]),
+        Err(err) => fail_io("setgroups", &err),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
+/// `procInitGroups(user, group)` → `+0`, `+1` (no such user) or `+2` (group).
+pub(crate) unsafe extern "C" fn proc_init_groups(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    // SAFETY: as above.
+    let (user, group) = unsafe { (arg_str(args, n, 0).unwrap_or_default(), arg_str(args, n, 1).unwrap_or_default()) };
+    let payload = match sys::init_groups(user, group) {
+        Ok(missing) => ok_fields(&[missing.to_string()]),
+        Err(err) => fail_io("initgroups", &err),
+    };
+    unsafe { ret_str(out, &payload) }
+}
+
+/// `procExecve(path, args, env)` — answers only when it failed.
+pub(crate) unsafe extern "C" fn proc_execve(args: *const ZunValue, n: usize, out: *mut ZunValue) -> i32 {
+    // SAFETY: as above.
+    let text = |at| unsafe { arg_str(args, n, at) }.unwrap_or_default();
+    let error = sys::execve(text(0), &entries(text(1)), &entries(text(2)));
+    unsafe { ret_str(out, &fail_io("execve", &error)) }
+}
+
 /// `procTitle()` — libuv's `uv_get_process_title`.
 pub(crate) unsafe extern "C" fn proc_title(
     _: *const ZunValue,
@@ -669,6 +718,10 @@ pub(crate) const DESCRIPTORS: &[Descriptor] = &[
         invoke: proc_constrained_memory,
     },
     // process control
+    Descriptor { key: b"procSetId\0", params: &[Str, Str], ret: Str, invoke: proc_set_id },
+    Descriptor { key: b"procSetGroups\0", params: &[Str], ret: Str, invoke: proc_set_groups },
+    Descriptor { key: b"procInitGroups\0", params: &[Str, Str], ret: Str, invoke: proc_init_groups },
+    Descriptor { key: b"procExecve\0", params: &[Str, Str, Str], ret: Str, invoke: proc_execve },
     Descriptor { key: b"procKill\0", params: &[I64, I64], ret: Str, invoke: proc_kill },
     Descriptor { key: b"procChdir\0", params: &[Str], ret: Str, invoke: proc_chdir },
     Descriptor { key: b"procUmask\0", params: &[I64, Bool], ret: Str, invoke: proc_umask },

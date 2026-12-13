@@ -313,6 +313,131 @@ pub(in crate::process) fn credentials() -> io::Result<Credentials> {
     Ok(Credentials { uid, gid, euid, egid, groups: groups()? })
 }
 
+/// `name` as a user (or group) id: a name of the database, or digits.
+fn id_named(name: &str, group: bool) -> Option<u32> {
+    let text = std::ffi::CString::new(name).ok()?;
+    let mut buffer = vec![0 as libc::c_char; 16384];
+    if group {
+        // SAFETY: `group` is plain data that `getgrnam_r` fills in.
+        let mut entry: libc::group = unsafe { std::mem::zeroed() };
+        let mut found = std::ptr::null_mut();
+        // SAFETY: every pointer is to a live local, `buffer` of the length given.
+        unsafe { libc::getgrnam_r(text.as_ptr(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found) };
+        if !found.is_null() {
+            return Some(entry.gr_gid);
+        }
+    } else {
+        // SAFETY: as above.
+        let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut found = std::ptr::null_mut();
+        // SAFETY: as above.
+        unsafe { libc::getpwnam_r(text.as_ptr(), &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found) };
+        if !found.is_null() {
+            return Some(entry.pw_uid);
+        }
+    }
+    None
+}
+
+/// What a credential argument names: `#` and the number, or a name.
+fn id_of(spec: &str, group: bool) -> Option<u32> {
+    match spec.strip_prefix('#') {
+        Some(number) => number.parse().ok(),
+        None => id_named(spec, group),
+    }
+}
+
+fn checked(status: libc::c_int) -> io::Result<()> {
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// `process.setuid()` and its three siblings. `Ok(false)`: nobody by that name.
+pub(in crate::process) fn set_id(which: &str, spec: &str) -> io::Result<bool> {
+    let Some(id) = id_of(spec, which.ends_with("gid")) else {
+        return Ok(false);
+    };
+    // SAFETY: each takes one integer.
+    checked(unsafe {
+        match which {
+            "setuid" => libc::setuid(id),
+            "seteuid" => libc::seteuid(id),
+            "setgid" => libc::setgid(id),
+            _ => libc::setegid(id),
+        }
+    })?;
+    Ok(true)
+}
+
+/// `process.setgroups(groups)`. `Ok(n)` with `n > 0`: the n-th does not exist.
+pub(in crate::process) fn set_groups(specs: &[&str]) -> io::Result<usize> {
+    let mut list: Vec<libc::gid_t> = Vec::with_capacity(specs.len());
+    for (at, spec) in specs.iter().enumerate() {
+        match id_of(spec, true) {
+            Some(id) => list.push(id),
+            None => return Ok(at + 1),
+        }
+    }
+    // SAFETY: `list` holds as many ids as the length says.
+    checked(unsafe { libc::setgroups(list.len() as _, list.as_ptr()) })?;
+    Ok(0)
+}
+
+/// `process.initgroups(user, extraGroup)`: 1 when the user is unknown, 2 when
+/// the group is.
+pub(in crate::process) fn init_groups(user: &str, group: &str) -> io::Result<usize> {
+    let name = match user.strip_prefix('#') {
+        Some(number) => {
+            let Ok(uid) = number.parse() else { return Ok(1) };
+            let mut buffer = vec![0 as libc::c_char; 16384];
+            // SAFETY: plain data that `getpwuid_r` fills in.
+            let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut found = std::ptr::null_mut();
+            // SAFETY: every pointer is to a live local, `buffer` of the length given.
+            unsafe { libc::getpwuid_r(uid, &mut entry, buffer.as_mut_ptr(), buffer.len(), &mut found) };
+            if found.is_null() {
+                return Ok(1);
+            }
+            // SAFETY: `pw_name` points into `buffer`, NUL-terminated.
+            unsafe { std::ffi::CStr::from_ptr(entry.pw_name) }.to_owned()
+        }
+        None => std::ffi::CString::new(user)?,
+    };
+    let Some(gid) = id_of(group, true) else { return Ok(2) };
+    // SAFETY: `name` is a NUL-terminated string.
+    checked(unsafe { libc::initgroups(name.as_ptr(), gid as _) })?;
+    Ok(0)
+}
+
+/// `process.execve(path, args, env)`: only comes back when it failed.
+pub(in crate::process) fn execve(path: &str, args: &[&str], env: &[&str]) -> io::Error {
+    let vector = |items: &[&str]| items.iter().map(|item| std::ffi::CString::new(*item)).collect::<Result<Vec<_>, _>>();
+    let (path, args, env) = match (std::ffi::CString::new(path), vector(args), vector(env)) {
+        (Ok(path), Ok(args), Ok(env)) => (path, args, env),
+        _ => return io::Error::from_raw_os_error(libc::EINVAL),
+    };
+    let pointers = |items: &[std::ffi::CString]| {
+        items.iter().map(|item| item.as_ptr()).chain([std::ptr::null()]).collect::<Vec<_>>()
+    };
+    let (argv, envp) = (pointers(&args), pointers(&env));
+    // The new program keeps the standard streams.
+    for fd in 0..3 {
+        // SAFETY: two integers in, flags out; a closed descriptor only fails.
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+            }
+        }
+    }
+    // SAFETY: both vectors end in a null and outlive the call.
+    unsafe { libc::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr()) };
+    io::Error::last_os_error()
+}
+
 /// `process.getgroups()` — the supplementary group list, sized by the
 /// `getgroups(0, NULL)` query libuv also uses.
 fn groups() -> io::Result<Vec<i64>> {

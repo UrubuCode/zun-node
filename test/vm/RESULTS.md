@@ -20,7 +20,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-vm-cached-data.js` | ❌ assertion | AssertionError [==]: false == true |
 | `test-vm-codegen.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'Module') |
 | `test-vm-context-async-script.js` | ❌ assertion | AssertionError [strictEqual]: Expected values to be strictly equal: |
-| `test-vm-context-dont-contextify.js` | ❌ unsupported import/require | bundles/test-vm-context-dont-contextify.ts:30762:36: error: [SEM0001] import() specifier must be a string |
+| `test-vm-context-dont-contextify.js` | ❌ unsupported import/require | bundles/test-vm-context-dont-contextify.ts:30788:36: error: [SEM0001] import() specifier must be a string |
 | `test-vm-context-property-forwarding.js` | ✅ pass | |
 | `test-vm-context.js` | ❌ assertion | AssertionError [match]: The input did not match the regular expression /expected-filename/. Input: |
 | `test-vm-create-and-run-in-context.js` | ❌ runtime | TypeError: gc is not a function |
@@ -32,7 +32,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-vm-data-property-writable.js` | ✅ pass | |
 | `test-vm-deleting-property.js` | ✅ pass | |
 | `test-vm-dynamic-import-callback-missing-flag.js` | ❌ assertion | AssertionError [rejects]: Expected values to be strictly deep-equal: |
-| `test-vm-function-declaration.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'b') |
+| `test-vm-function-declaration.js` | ❌ runtime | TypeError: Cannot read properties of undefined (reading 'error') |
 | `test-vm-function-redefinition.js` | ✅ pass | |
 | `test-vm-getters.js` | ✅ pass | |
 | `test-vm-global-assignment.js` | ✅ pass | |
@@ -49,7 +49,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-vm-indexed-properties.js` | ✅ pass | |
 | `test-vm-inherited_properties.js` | ❌ runtime | TypeError: invalid argument to built-in function |
 | `test-vm-is-context.js` | ✅ pass | |
-| `test-vm-low-stack-space.js` | ❌ runtime | thread '<unknown>' (427362) has overflowed its stack |
+| `test-vm-low-stack-space.js` | ❌ runtime | thread '<unknown>' (2350309) has overflowed its stack |
 | `test-vm-measure-memory-lazy.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-vm-measure-memory-lazy.js: |
 | `test-vm-measure-memory-multi-context.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-vm-measure-memory-multi-context.js: |
 | `test-vm-measure-memory.js` | ❌ bundle failed | bundle_node_test.sh: unresolved require() in test-vm-measure-memory.js: |

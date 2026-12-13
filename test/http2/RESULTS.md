@@ -116,7 +116,7 @@ The "Why" column is the first line of the failing run's stderr, truncated.
 | `test-http2-destroy-after-write.js` | ✅ pass | |
 | `test-http2-dont-lose-data.js` | ✅ pass | |
 | `test-http2-dont-override.js` | ✅ pass | |
-| `test-http2-empty-frame-without-eof.js` | ❌ parse | Error: ENOENT: no such file or directory, open 'test/fixtures/emptyframe.http2' |
+| `test-http2-empty-frame-without-eof.js` | ❌ parse | Mismatched function call: function should not have been called |
 | `test-http2-endafterheaders.js` | ✅ pass | |
 | `test-http2-error-order.js` | ✅ pass | |
 | `test-http2-exceeds-server-trailer-size.js` | ✅ pass | |
