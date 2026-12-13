@@ -23,6 +23,9 @@ crate-type = ["cdylib", "rlib"]
 # the Zun workspace checkout; a release pins a published/git `zun_abi`.
 zun_abi = { path = "../crates/zun_abi" }
 
+# The WHATWG Encoding Standard's decoders (Gecko's), for `TextDecoder`.
+encoding_rs = "0.8"
+
 # ---------------------------------------------------------------------------
 # Primitives for `node:crypto`.
 #

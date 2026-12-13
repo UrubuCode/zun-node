@@ -141,3 +141,7 @@ __ioInstallNative({
     return __ioNative.ioErrorAddress();
   },
 });
+
+__webInstallDecoder(function (id: any, label: any, fatal: any, ignoreBom: any, bytes: any, last: any): any {
+  return __ioNative.webDecode(Number(id), String(label), fatal === true, ignoreBom === true, String(bytes), last === true);
+});

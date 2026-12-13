@@ -13,10 +13,6 @@ __webDefine("zlib", function (module: any): void {
   module.exports = __libModules.zlib;
 });
 
-__webDefine("internal/encoding", function (module: any): void {
-  module.exports = { TextEncoder: TextEncoder, TextDecoder: TextDecoder };
-});
-
 __webDefine("internal/events/abort_listener", function (module: any): void {
   module.exports = { addAbortListener: (signal: any, f: any): any => __eventsAddAbortListener(signal, f) };
 });

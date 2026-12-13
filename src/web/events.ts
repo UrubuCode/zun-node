@@ -2201,6 +2201,1331 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
   };
 });
 
+__webDefine("internal/encoding", function (module: any, exports: any, __req: any, internalBinding: any): void {
+
+  // An implementation of the WHATWG Encoding Standard
+  // https://encoding.spec.whatwg.org
+
+  const {
+    Boolean,
+    ObjectDefineProperties,
+    ObjectGetOwnPropertyDescriptors,
+    ObjectSetPrototypeOf,
+    ObjectValues,
+    SafeMap,
+    StringPrototypeSlice,
+    SymbolToStringTag,
+    Uint8Array,
+  } = __webPrim;
+
+  const {
+    $ERR_ENCODING_NOT_SUPPORTED,
+    $ERR_INVALID_ARG_TYPE,
+    $ERR_INVALID_THIS,
+    $ERR_NO_ICU,
+  } = __req('internal/errors').codes;
+  const kHandle = Symbol('handle');
+  const kFlags = Symbol('flags');
+  const kEncoding = Symbol('encoding');
+  const kDecoder = Symbol('decoder');
+  const kEncoder = Symbol('encoder');
+  const kFatal = Symbol('kFatal');
+  const kUTF8FastPath = Symbol('kUTF8FastPath');
+  const kLatin1FastPath = Symbol('kLatin1FastPath');
+  const kIgnoreBOM = Symbol('kIgnoreBOM');
+
+  const {
+    getConstructorOf,
+    customInspectSymbol: inspect,
+    kEmptyObject,
+    kEnumerableProperty,
+  } = __req('internal/util');
+
+  const {
+    isAnyArrayBuffer,
+    isArrayBufferView,
+    isUint8Array,
+  } = __req('internal/util/types');
+
+  const {
+    validateString,
+    validateObject,
+    kValidateObjectAllowObjectsAndNull,
+  } = __req('internal/validators');
+  const binding = internalBinding('encoding_binding');
+  const {
+    encodeInto,
+    encodeIntoResults,
+    encodeUtf8String,
+    decodeUTF8,
+    decodeLatin1,
+  } = binding;
+
+
+  function validateEncoder(obj) {
+    if (obj == null || obj[kEncoder] !== true)
+      throw new $ERR_INVALID_THIS('TextEncoder');
+  }
+
+  function validateDecoder(obj) {
+    if (obj == null || obj[kDecoder] !== true)
+      throw new $ERR_INVALID_THIS('TextDecoder');
+  }
+
+  const CONVERTER_FLAGS_FLUSH = 0x1;
+  const CONVERTER_FLAGS_FATAL = 0x2;
+  const CONVERTER_FLAGS_IGNORE_BOM = 0x4;
+
+  const empty = new Uint8Array(0);
+
+  const encodings = new SafeMap([
+    ['unicode-1-1-utf-8', 'utf-8'],
+    ['unicode11utf8', 'utf-8'],
+    ['unicode20utf8', 'utf-8'],
+    ['utf8', 'utf-8'],
+    ['utf-8', 'utf-8'],
+    ['x-unicode20utf8', 'utf-8'],
+    ['866', 'ibm866'],
+    ['cp866', 'ibm866'],
+    ['csibm866', 'ibm866'],
+    ['ibm866', 'ibm866'],
+    ['csisolatin2', 'iso-8859-2'],
+    ['iso-8859-2', 'iso-8859-2'],
+    ['iso-ir-101', 'iso-8859-2'],
+    ['iso8859-2', 'iso-8859-2'],
+    ['iso88592', 'iso-8859-2'],
+    ['iso_8859-2', 'iso-8859-2'],
+    ['iso_8859-2:1987', 'iso-8859-2'],
+    ['l2', 'iso-8859-2'],
+    ['latin2', 'iso-8859-2'],
+    ['csisolatin3', 'iso-8859-3'],
+    ['iso-8859-3', 'iso-8859-3'],
+    ['iso-ir-109', 'iso-8859-3'],
+    ['iso8859-3', 'iso-8859-3'],
+    ['iso88593', 'iso-8859-3'],
+    ['iso_8859-3', 'iso-8859-3'],
+    ['iso_8859-3:1988', 'iso-8859-3'],
+    ['l3', 'iso-8859-3'],
+    ['latin3', 'iso-8859-3'],
+    ['csisolatin4', 'iso-8859-4'],
+    ['iso-8859-4', 'iso-8859-4'],
+    ['iso-ir-110', 'iso-8859-4'],
+    ['iso8859-4', 'iso-8859-4'],
+    ['iso88594', 'iso-8859-4'],
+    ['iso_8859-4', 'iso-8859-4'],
+    ['iso_8859-4:1988', 'iso-8859-4'],
+    ['l4', 'iso-8859-4'],
+    ['latin4', 'iso-8859-4'],
+    ['csisolatincyrillic', 'iso-8859-5'],
+    ['cyrillic', 'iso-8859-5'],
+    ['iso-8859-5', 'iso-8859-5'],
+    ['iso-ir-144', 'iso-8859-5'],
+    ['iso8859-5', 'iso-8859-5'],
+    ['iso88595', 'iso-8859-5'],
+    ['iso_8859-5', 'iso-8859-5'],
+    ['iso_8859-5:1988', 'iso-8859-5'],
+    ['arabic', 'iso-8859-6'],
+    ['asmo-708', 'iso-8859-6'],
+    ['csiso88596e', 'iso-8859-6'],
+    ['csiso88596i', 'iso-8859-6'],
+    ['csisolatinarabic', 'iso-8859-6'],
+    ['ecma-114', 'iso-8859-6'],
+    ['iso-8859-6', 'iso-8859-6'],
+    ['iso-8859-6-e', 'iso-8859-6'],
+    ['iso-8859-6-i', 'iso-8859-6'],
+    ['iso-ir-127', 'iso-8859-6'],
+    ['iso8859-6', 'iso-8859-6'],
+    ['iso88596', 'iso-8859-6'],
+    ['iso_8859-6', 'iso-8859-6'],
+    ['iso_8859-6:1987', 'iso-8859-6'],
+    ['csisolatingreek', 'iso-8859-7'],
+    ['ecma-118', 'iso-8859-7'],
+    ['elot_928', 'iso-8859-7'],
+    ['greek', 'iso-8859-7'],
+    ['greek8', 'iso-8859-7'],
+    ['iso-8859-7', 'iso-8859-7'],
+    ['iso-ir-126', 'iso-8859-7'],
+    ['iso8859-7', 'iso-8859-7'],
+    ['iso88597', 'iso-8859-7'],
+    ['iso_8859-7', 'iso-8859-7'],
+    ['iso_8859-7:1987', 'iso-8859-7'],
+    ['sun_eu_greek', 'iso-8859-7'],
+    ['csiso88598e', 'iso-8859-8'],
+    ['csisolatinhebrew', 'iso-8859-8'],
+    ['hebrew', 'iso-8859-8'],
+    ['iso-8859-8', 'iso-8859-8'],
+    ['iso-8859-8-e', 'iso-8859-8'],
+    ['iso-ir-138', 'iso-8859-8'],
+    ['iso8859-8', 'iso-8859-8'],
+    ['iso88598', 'iso-8859-8'],
+    ['iso_8859-8', 'iso-8859-8'],
+    ['iso_8859-8:1988', 'iso-8859-8'],
+    ['visual', 'iso-8859-8'],
+    ['csiso88598i', 'iso-8859-8-i'],
+    ['iso-8859-8-i', 'iso-8859-8-i'],
+    ['logical', 'iso-8859-8-i'],
+    ['csisolatin6', 'iso-8859-10'],
+    ['iso-8859-10', 'iso-8859-10'],
+    ['iso-ir-157', 'iso-8859-10'],
+    ['iso8859-10', 'iso-8859-10'],
+    ['iso885910', 'iso-8859-10'],
+    ['l6', 'iso-8859-10'],
+    ['latin6', 'iso-8859-10'],
+    ['iso-8859-13', 'iso-8859-13'],
+    ['iso8859-13', 'iso-8859-13'],
+    ['iso885913', 'iso-8859-13'],
+    ['iso-8859-14', 'iso-8859-14'],
+    ['iso8859-14', 'iso-8859-14'],
+    ['iso885914', 'iso-8859-14'],
+    ['csisolatin9', 'iso-8859-15'],
+    ['iso-8859-15', 'iso-8859-15'],
+    ['iso8859-15', 'iso-8859-15'],
+    ['iso885915', 'iso-8859-15'],
+    ['iso_8859-15', 'iso-8859-15'],
+    ['l9', 'iso-8859-15'],
+    ['iso-8859-16', 'iso-8859-16'],
+    ['cskoi8r', 'koi8-r'],
+    ['koi', 'koi8-r'],
+    ['koi8', 'koi8-r'],
+    ['koi8-r', 'koi8-r'],
+    ['koi8_r', 'koi8-r'],
+    ['koi8-ru', 'koi8-u'],
+    ['koi8-u', 'koi8-u'],
+    ['csmacintosh', 'macintosh'],
+    ['mac', 'macintosh'],
+    ['macintosh', 'macintosh'],
+    ['x-mac-roman', 'macintosh'],
+    ['dos-874', 'windows-874'],
+    ['iso-8859-11', 'windows-874'],
+    ['iso8859-11', 'windows-874'],
+    ['iso885911', 'windows-874'],
+    ['tis-620', 'windows-874'],
+    ['windows-874', 'windows-874'],
+    ['cp1250', 'windows-1250'],
+    ['windows-1250', 'windows-1250'],
+    ['x-cp1250', 'windows-1250'],
+    ['cp1251', 'windows-1251'],
+    ['windows-1251', 'windows-1251'],
+    ['x-cp1251', 'windows-1251'],
+    ['ansi_x3.4-1968', 'windows-1252'],
+    ['ascii', 'windows-1252'],
+    ['cp1252', 'windows-1252'],
+    ['cp819', 'windows-1252'],
+    ['csisolatin1', 'windows-1252'],
+    ['ibm819', 'windows-1252'],
+    ['iso-8859-1', 'windows-1252'],
+    ['iso-ir-100', 'windows-1252'],
+    ['iso8859-1', 'windows-1252'],
+    ['iso88591', 'windows-1252'],
+    ['iso_8859-1', 'windows-1252'],
+    ['iso_8859-1:1987', 'windows-1252'],
+    ['l1', 'windows-1252'],
+    ['latin1', 'windows-1252'],
+    ['us-ascii', 'windows-1252'],
+    ['windows-1252', 'windows-1252'],
+    ['x-cp1252', 'windows-1252'],
+    ['cp1253', 'windows-1253'],
+    ['windows-1253', 'windows-1253'],
+    ['x-cp1253', 'windows-1253'],
+    ['cp1254', 'windows-1254'],
+    ['csisolatin5', 'windows-1254'],
+    ['iso-8859-9', 'windows-1254'],
+    ['iso-ir-148', 'windows-1254'],
+    ['iso8859-9', 'windows-1254'],
+    ['iso88599', 'windows-1254'],
+    ['iso_8859-9', 'windows-1254'],
+    ['iso_8859-9:1989', 'windows-1254'],
+    ['l5', 'windows-1254'],
+    ['latin5', 'windows-1254'],
+    ['windows-1254', 'windows-1254'],
+    ['x-cp1254', 'windows-1254'],
+    ['cp1255', 'windows-1255'],
+    ['windows-1255', 'windows-1255'],
+    ['x-cp1255', 'windows-1255'],
+    ['cp1256', 'windows-1256'],
+    ['windows-1256', 'windows-1256'],
+    ['x-cp1256', 'windows-1256'],
+    ['cp1257', 'windows-1257'],
+    ['windows-1257', 'windows-1257'],
+    ['x-cp1257', 'windows-1257'],
+    ['cp1258', 'windows-1258'],
+    ['windows-1258', 'windows-1258'],
+    ['x-cp1258', 'windows-1258'],
+    ['x-mac-cyrillic', 'x-mac-cyrillic'],
+    ['x-mac-ukrainian', 'x-mac-cyrillic'],
+    ['chinese', 'gbk'],
+    ['csgb2312', 'gbk'],
+    ['csiso58gb231280', 'gbk'],
+    ['gb2312', 'gbk'],
+    ['gb_2312', 'gbk'],
+    ['gb_2312-80', 'gbk'],
+    ['gbk', 'gbk'],
+    ['iso-ir-58', 'gbk'],
+    ['x-gbk', 'gbk'],
+    ['gb18030', 'gb18030'],
+    ['big5', 'big5'],
+    ['big5-hkscs', 'big5'],
+    ['cn-big5', 'big5'],
+    ['csbig5', 'big5'],
+    ['x-x-big5', 'big5'],
+    ['cseucpkdfmtjapanese', 'euc-jp'],
+    ['euc-jp', 'euc-jp'],
+    ['x-euc-jp', 'euc-jp'],
+    ['csiso2022jp', 'iso-2022-jp'],
+    ['iso-2022-jp', 'iso-2022-jp'],
+    ['csshiftjis', 'shift_jis'],
+    ['ms932', 'shift_jis'],
+    ['ms_kanji', 'shift_jis'],
+    ['shift-jis', 'shift_jis'],
+    ['shift_jis', 'shift_jis'],
+    ['sjis', 'shift_jis'],
+    ['windows-31j', 'shift_jis'],
+    ['x-sjis', 'shift_jis'],
+    ['cseuckr', 'euc-kr'],
+    ['csksc56011987', 'euc-kr'],
+    ['euc-kr', 'euc-kr'],
+    ['iso-ir-149', 'euc-kr'],
+    ['korean', 'euc-kr'],
+    ['ks_c_5601-1987', 'euc-kr'],
+    ['ks_c_5601-1989', 'euc-kr'],
+    ['ksc5601', 'euc-kr'],
+    ['ksc_5601', 'euc-kr'],
+    ['windows-949', 'euc-kr'],
+    ['csiso2022kr', 'replacement'],
+    ['hz-gb-2312', 'replacement'],
+    ['iso-2022-cn', 'replacement'],
+    ['iso-2022-cn-ext', 'replacement'],
+    ['iso-2022-kr', 'replacement'],
+    ['replacement', 'replacement'],
+    ['unicodefffe', 'utf-16be'],
+    ['utf-16be', 'utf-16be'],
+    ['csunicode', 'utf-16le'],
+    ['iso-10646-ucs-2', 'utf-16le'],
+    ['ucs-2', 'utf-16le'],
+    ['unicode', 'utf-16le'],
+    ['unicodefeff', 'utf-16le'],
+    ['utf-16le', 'utf-16le'],
+    ['utf-16', 'utf-16le'],
+    ['x-user-defined', 'x-user-defined'],
+  ]);
+
+  // Unfortunately, String.prototype.trim also removes non-ascii whitespace,
+  // so we have to do this manually
+  function trimAsciiWhitespace(label) {
+    let s = 0;
+    let e = label.length;
+    while (s < e && (
+      label[s] === '\u0009' ||
+      label[s] === '\u000a' ||
+      label[s] === '\u000c' ||
+      label[s] === '\u000d' ||
+      label[s] === '\u0020')) {
+      s++;
+    }
+    while (e > s && (
+      label[e - 1] === '\u0009' ||
+      label[e - 1] === '\u000a' ||
+      label[e - 1] === '\u000c' ||
+      label[e - 1] === '\u000d' ||
+      label[e - 1] === '\u0020')) {
+      e--;
+    }
+    return StringPrototypeSlice(label, s, e);
+  }
+
+  function getEncodingFromLabel(label) {
+    const enc = encodings.get(label);
+    if (enc !== undefined) return enc;
+    return encodings.get(trimAsciiWhitespace(label.toLowerCase()));
+  }
+
+  class $TextEncoder {
+    constructor() {
+      this[kEncoder] = true;
+    }
+
+    get encoding() {
+      validateEncoder(this);
+      return 'utf-8';
+    }
+
+    encode(input = '') {
+      validateEncoder(this);
+      return encodeUtf8String(`${input}`);
+    }
+
+    encodeInto(src, dest) {
+      validateEncoder(this);
+      validateString(src, 'src');
+      if (!dest || !isUint8Array(dest))
+        throw new $ERR_INVALID_ARG_TYPE('dest', 'Uint8Array', dest);
+
+      encodeInto(src, dest);
+      // We need to read from the binding here since the buffer gets refreshed
+      // from the snapshot.
+      const { 0: read, 1: written } = encodeIntoResults;
+      return { read, written };
+    }
+
+    [inspect](depth, opts) {
+      validateEncoder(this);
+      if (typeof depth === 'number' && depth < 0)
+        return this;
+      const ctor = getConstructorOf(this);
+      const obj = { __proto__: {
+        constructor: ctor === null ? TextEncoder : ctor,
+      } };
+      obj.encoding = this.encoding;
+      // Lazy to avoid circular dependency
+      return __req('internal/util/inspect').inspect(obj, opts);
+    }
+  }
+
+  ObjectDefineProperties(
+    $TextEncoder.prototype, {
+      'encode': kEnumerableProperty,
+      'encodeInto': kEnumerableProperty,
+      'encoding': kEnumerableProperty,
+      [SymbolToStringTag]: { __proto__: null, configurable: true, value: 'TextEncoder' },
+    });
+
+  const $TextDecoder: any =
+    internalBinding('config').hasIntl ?
+      makeTextDecoderICU() :
+      makeTextDecoderJS();
+
+  function makeTextDecoderICU() {
+    const {
+      decode: _decode,
+      getConverter,
+    } = internalBinding('icu');
+
+    class $TextDecoder {
+      constructor(encoding = 'utf-8', $options?: any) {
+        let options: any = $options === undefined ? (kEmptyObject) : $options;
+        encoding = `${encoding}`;
+        validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
+
+        const enc = getEncodingFromLabel(encoding);
+        if (enc === undefined)
+          throw new $ERR_ENCODING_NOT_SUPPORTED(encoding);
+
+        let flags = 0;
+        if (options !== null) {
+          flags |= options.fatal ? CONVERTER_FLAGS_FATAL : 0;
+          flags |= options.ignoreBOM ? CONVERTER_FLAGS_IGNORE_BOM : 0;
+        }
+
+        this[kDecoder] = true;
+        this[kFlags] = flags;
+        this[kEncoding] = enc;
+        this[kIgnoreBOM] = Boolean(options?.ignoreBOM);
+        this[kFatal] = Boolean(options?.fatal);
+        // Only support fast path for UTF-8.
+        this[kUTF8FastPath] = enc === 'utf-8';
+        this[kLatin1FastPath] = enc === 'windows-1252';
+        this[kHandle] = undefined;
+
+        if (!this[kUTF8FastPath] && !this[kLatin1FastPath]) {
+          this.#prepareConverter();
+        }
+      }
+
+      #prepareConverter() {
+        if (this[kHandle] !== undefined) return;
+        const handle = getConverter(this[kEncoding], this[kFlags]);
+        if (handle === undefined)
+          throw new $ERR_ENCODING_NOT_SUPPORTED(this[kEncoding]);
+        this[kHandle] = handle;
+      }
+
+      decode($input?: any, $options?: any) {
+        let input: any = $input === undefined ? (empty) : $input;
+        let options: any = $options === undefined ? (kEmptyObject) : $options;
+        validateDecoder(this);
+
+        this[kUTF8FastPath] &&= !(options?.stream);
+        this[kLatin1FastPath] &&= !(options?.stream);
+
+        if (this[kUTF8FastPath]) {
+          return decodeUTF8(input, this[kIgnoreBOM], this[kFatal]);
+        }
+
+        if (this[kLatin1FastPath]) {
+          return decodeLatin1(input, this[kIgnoreBOM], this[kFatal]);
+        }
+
+        this.#prepareConverter();
+
+        validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
+
+        let flags = 0;
+        if (options !== null)
+          flags |= options.stream ? 0 : CONVERTER_FLAGS_FLUSH;
+
+        return _decode(this[kHandle], input, flags, this.encoding);
+      }
+    }
+
+    return $TextDecoder;
+  }
+
+  function makeTextDecoderJS() {
+    let StringDecoder;
+    function lazyStringDecoder() {
+      if (StringDecoder === undefined)
+        ({ StringDecoder } = __req('string_decoder'));
+      return StringDecoder;
+    }
+
+    const kBOMSeen = Symbol('BOM seen');
+
+    function hasConverter(encoding) {
+      return encoding === 'utf-8' || encoding === 'utf-16le';
+    }
+
+    class $TextDecoder {
+      constructor(encoding = 'utf-8', $options?: any) {
+        let options: any = $options === undefined ? (kEmptyObject) : $options;
+        encoding = `${encoding}`;
+        validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
+
+        const enc = getEncodingFromLabel(encoding);
+        if (enc === undefined || !hasConverter(enc))
+          throw new $ERR_ENCODING_NOT_SUPPORTED(encoding);
+
+        let flags = 0;
+        if (options !== null) {
+          if (options.fatal) {
+            throw new $ERR_NO_ICU('"fatal" option');
+          }
+          flags |= options.ignoreBOM ? CONVERTER_FLAGS_IGNORE_BOM : 0;
+        }
+
+        this[kDecoder] = true;
+        // StringDecoder will normalize WHATWG encoding to Node.js encoding.
+        this[kHandle] = new (lazyStringDecoder())(enc);
+        this[kFlags] = flags;
+        this[kEncoding] = enc;
+        this[kBOMSeen] = false;
+      }
+
+      decode($input?: any, $options?: any) {
+        let input: any = $input === undefined ? (empty) : $input;
+        let options: any = $options === undefined ? (kEmptyObject) : $options;
+        validateDecoder(this);
+        if (isAnyArrayBuffer(input)) {
+          try {
+            input = Buffer.from(input);
+          } catch {
+            input = empty;
+          }
+        } else if (isArrayBufferView(input)) {
+          try {
+            input = Buffer.from(input.buffer, input.byteOffset,
+                                input.byteLength);
+          } catch {
+            input = empty;
+          }
+        } else {
+          throw new $ERR_INVALID_ARG_TYPE('input',
+                                         ['ArrayBuffer', 'ArrayBufferView'],
+                                         input);
+        }
+        validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
+
+        if (this[kFlags] & CONVERTER_FLAGS_FLUSH) {
+          this[kBOMSeen] = false;
+        }
+
+        if (options !== null && options.stream) {
+          this[kFlags] &= ~CONVERTER_FLAGS_FLUSH;
+        } else {
+          this[kFlags] |= CONVERTER_FLAGS_FLUSH;
+        }
+
+        let result = this[kFlags] & CONVERTER_FLAGS_FLUSH ?
+          this[kHandle].end(input) :
+          this[kHandle].write(input);
+
+        if (result.length > 0 &&
+            !this[kBOMSeen] &&
+            !(this[kFlags] & CONVERTER_FLAGS_IGNORE_BOM)) {
+          // If the very first result in the stream is a BOM, and we are not
+          // explicitly told to ignore it, then we discard it.
+          if (result[0] === '\ufeff') {
+            result = StringPrototypeSlice(result, 1);
+          }
+          this[kBOMSeen] = true;
+        }
+
+        return result;
+      }
+    }
+
+    return $TextDecoder;
+  }
+
+  // Mix in some shared properties.
+  const sharedProperties = ObjectGetOwnPropertyDescriptors({
+    get encoding() {
+      validateDecoder(this);
+      return this[kEncoding];
+    },
+
+    get fatal() {
+      validateDecoder(this);
+      return (this[kFlags] & CONVERTER_FLAGS_FATAL) === CONVERTER_FLAGS_FATAL;
+    },
+
+    get ignoreBOM() {
+      validateDecoder(this);
+      return (this[kFlags] & CONVERTER_FLAGS_IGNORE_BOM) ===
+                CONVERTER_FLAGS_IGNORE_BOM;
+    },
+
+    [inspect](depth, opts) {
+      validateDecoder(this);
+      if (typeof depth === 'number' && depth < 0)
+        return this;
+      const constructor = getConstructorOf(this) || $TextDecoder;
+      const obj = { __proto__: { constructor } };
+      obj.encoding = this.encoding;
+      obj.fatal = this.fatal;
+      obj.ignoreBOM = this.ignoreBOM;
+      if (opts.showHidden) {
+        obj[kFlags] = this[kFlags];
+        obj[kHandle] = this[kHandle];
+      }
+      // Lazy to avoid circular dependency
+      const { inspect } = __req('internal/util/inspect');
+      return `${constructor.name} ${inspect(obj)}`;
+    },
+  });
+  const propertiesValues = ObjectValues(sharedProperties);
+  for (let i = 0; i < propertiesValues.length; i++) {
+    // We want to use null-prototype objects to not rely on globally mutable
+    // %Object.prototype%.
+    ObjectSetPrototypeOf(propertiesValues[i], null);
+  }
+  sharedProperties[inspect].enumerable = false;
+
+  ObjectDefineProperties($TextDecoder.prototype, {
+    decode: kEnumerableProperty,
+    ...sharedProperties,
+    [SymbolToStringTag]: {
+      __proto__: null,
+      configurable: true,
+      value: 'TextDecoder',
+    },
+  });
+
+  module.exports = {
+    getEncodingFromLabel,
+    TextDecoder: $TextDecoder,
+    TextEncoder: $TextEncoder,
+  };
+});
+
+__webDefine("internal/mime", function (module: any, exports: any, __req: any, internalBinding: any): void {
+
+  const {
+    FunctionPrototypeCall,
+    ObjectDefineProperty,
+    RegExpPrototypeExec,
+    SafeMap,
+    SafeStringPrototypeSearch,
+    StringPrototypeCharAt,
+    StringPrototypeIndexOf,
+    StringPrototypeSlice,
+    StringPrototypeToLowerCase,
+    SymbolIterator,
+  } = __webPrim;
+  const {
+    $ERR_INVALID_MIME_SYNTAX,
+  } = __req('internal/errors').codes;
+
+  const NOT_HTTP_TOKEN_CODE_POINT = /[^!#$%&'*+\-.^_`|~A-Za-z0-9]/g;
+  const NOT_HTTP_QUOTED_STRING_CODE_POINT = /[^\t\u0020-~\u0080-\u00FF]/g;
+
+  const END_BEGINNING_WHITESPACE = /[^\r\n\t ]|$/;
+  const START_ENDING_WHITESPACE = /[\r\n\t ]*$/;
+
+  function toASCIILower(str) {
+    let result = '';
+    for (let i = 0; i < str.length; i++) {
+      const char = str[i];
+
+      result += char >= 'A' && char <= 'Z' ?
+        StringPrototypeToLowerCase(char) :
+        char;
+    }
+    return result;
+  }
+
+  const SOLIDUS = '/';
+  const SEMICOLON = ';';
+
+  function parseTypeAndSubtype(str) {
+    // Skip only HTTP whitespace from start
+    let position = SafeStringPrototypeSearch(str, END_BEGINNING_WHITESPACE);
+    // read until '/'
+    const typeEnd = StringPrototypeIndexOf(str, SOLIDUS, position);
+    const trimmedType = typeEnd === -1 ?
+      StringPrototypeSlice(str, position) :
+      StringPrototypeSlice(str, position, typeEnd);
+    const invalidTypeIndex = SafeStringPrototypeSearch(trimmedType,
+                                                       NOT_HTTP_TOKEN_CODE_POINT);
+    if (trimmedType === '' || invalidTypeIndex !== -1 || typeEnd === -1) {
+      throw new $ERR_INVALID_MIME_SYNTAX('type', str, invalidTypeIndex);
+    }
+    // skip type and '/'
+    position = typeEnd + 1;
+    const type = toASCIILower(trimmedType);
+    // read until ';'
+    const subtypeEnd = StringPrototypeIndexOf(str, SEMICOLON, position);
+    const rawSubtype = subtypeEnd === -1 ?
+      StringPrototypeSlice(str, position) :
+      StringPrototypeSlice(str, position, subtypeEnd);
+    position += rawSubtype.length;
+    if (subtypeEnd !== -1) {
+      // skip ';'
+      position += 1;
+    }
+    const trimmedSubtype = StringPrototypeSlice(
+      rawSubtype,
+      0,
+      SafeStringPrototypeSearch(rawSubtype, START_ENDING_WHITESPACE));
+    const invalidSubtypeIndex = SafeStringPrototypeSearch(trimmedSubtype,
+                                                          NOT_HTTP_TOKEN_CODE_POINT);
+    if (trimmedSubtype === '' || invalidSubtypeIndex !== -1) {
+      throw new $ERR_INVALID_MIME_SYNTAX('subtype', str, invalidSubtypeIndex);
+    }
+    const subtype = toASCIILower(trimmedSubtype);
+    return [
+      type,
+      subtype,
+      position,
+    ];
+  }
+
+  const EQUALS_SEMICOLON_OR_END = /[;=]|$/;
+  const QUOTED_VALUE_PATTERN = /^(?:([\\]$)|[\\][\s\S]|[^"])*(?:(")|$)/u;
+
+  function removeBackslashes(str) {
+    let ret = '';
+    // We stop at str.length - 1 because we want to look ahead one character.
+    let i;
+    for (i = 0; i < str.length - 1; i++) {
+      const c = str[i];
+      if (c === '\\') {
+        i++;
+        ret += str[i];
+      } else {
+        ret += c;
+      }
+    }
+    // We add the last character if we didn't skip to it.
+    if (i === str.length - 1) {
+      ret += str[i];
+    }
+    return ret;
+  }
+
+
+  function escapeQuoteOrSolidus(str) {
+    let result = '';
+    for (let i = 0; i < str.length; i++) {
+      const char = str[i];
+      result += (char === '"' || char === '\\') ? `\\${char}` : char;
+    }
+    return result;
+  }
+
+  const encode = (value) => {
+    if (value.length === 0) return '""';
+    const encode = SafeStringPrototypeSearch(value, NOT_HTTP_TOKEN_CODE_POINT) !== -1;
+    if (!encode) return value;
+    const escaped = escapeQuoteOrSolidus(value);
+    return `"${escaped}"`;
+  };
+
+  class MIMEParams {
+    #data = new SafeMap();
+    // We set the flag the MIMEParams instance as processed on initialization
+    // to defer the parsing of a potentially large string.
+    #processed = true;
+    #string = null;
+
+    static instantiateMimeParams(str) {
+      const instance = new MIMEParams();
+      instance.#string = str;
+      instance.#processed = false;
+      return instance;
+    }
+
+    delete(name) {
+      this.#parse();
+      this.#data.delete(name);
+    }
+
+    get(name) {
+      this.#parse();
+      const data = this.#data;
+      if (data.has(name)) {
+        return data.get(name);
+      }
+      return null;
+    }
+
+    has(name) {
+      this.#parse();
+      return this.#data.has(name);
+    }
+
+    set(name, value) {
+      this.#parse();
+      const data = this.#data;
+      name = `${name}`;
+      value = `${value}`;
+      const invalidNameIndex = SafeStringPrototypeSearch(name, NOT_HTTP_TOKEN_CODE_POINT);
+      if (name.length === 0 || invalidNameIndex !== -1) {
+        throw new $ERR_INVALID_MIME_SYNTAX(
+          'parameter name',
+          name,
+          invalidNameIndex,
+        );
+      }
+      const invalidValueIndex = SafeStringPrototypeSearch(
+        value,
+        NOT_HTTP_QUOTED_STRING_CODE_POINT);
+      if (invalidValueIndex !== -1) {
+        throw new $ERR_INVALID_MIME_SYNTAX(
+          'parameter value',
+          value,
+          invalidValueIndex,
+        );
+      }
+      data.set(name, value);
+    }
+
+    *entries() {
+      this.#parse();
+      yield* this.#data.entries();
+    }
+
+    *keys() {
+      this.#parse();
+      yield* this.#data.keys();
+    }
+
+    *values() {
+      this.#parse();
+      yield* this.#data.values();
+    }
+
+    toString() {
+      this.#parse();
+      let ret = '';
+      for (const { 0: key, 1: value } of this.#data) {
+        const encoded = encode(value);
+        // Ensure they are separated
+        if (ret.length) ret += ';';
+        ret += `${key}=${encoded}`;
+      }
+      return ret;
+    }
+
+    // Used to act as a friendly class to stringifying stuff
+    // not meant to be exposed to users, could inject invalid values
+    #parse() {
+      if (this.#processed) return;  // already parsed
+      const paramsMap = this.#data;
+      let position = 0;
+      const str = this.#string;
+      const endOfSource = SafeStringPrototypeSearch(
+        StringPrototypeSlice(str, position),
+        START_ENDING_WHITESPACE,
+      ) + position;
+      while (position < endOfSource) {
+        // Skip any whitespace before parameter
+        position += SafeStringPrototypeSearch(
+          StringPrototypeSlice(str, position),
+          END_BEGINNING_WHITESPACE,
+        );
+        // Read until ';' or '='
+        const afterParameterName = SafeStringPrototypeSearch(
+          StringPrototypeSlice(str, position),
+          EQUALS_SEMICOLON_OR_END,
+        ) + position;
+        const parameterString = toASCIILower(
+          StringPrototypeSlice(str, position, afterParameterName),
+        );
+        position = afterParameterName;
+        // If we found a terminating character
+        if (position < endOfSource) {
+          // Safe to use because we never do special actions for surrogate pairs
+          const char = StringPrototypeCharAt(str, position);
+          // Skip the terminating character
+          position += 1;
+          // Ignore parameters without values
+          if (char === ';') {
+            continue;
+          }
+        }
+        // If we are at end of the string, it cannot have a value
+        if (position >= endOfSource) break;
+        // Safe to use because we never do special actions for surrogate pairs
+        const char = StringPrototypeCharAt(str, position);
+        let parameterValue = null;
+        if (char === '"') {
+          // Handle quoted-string form of values
+          // skip '"'
+          position += 1;
+          // Find matching closing '"' or end of string
+          //   use $1 to see if we terminated on unmatched '\'
+          //   use $2 to see if we terminated on a matching '"'
+          //   so we can skip the last char in either case
+          const insideMatch = RegExpPrototypeExec(
+            QUOTED_VALUE_PATTERN,
+            StringPrototypeSlice(str, position));
+          position += insideMatch[0].length;
+          // Skip including last character if an unmatched '\' or '"' during
+          // unescape
+          const inside = insideMatch[1] || insideMatch[2] ?
+            StringPrototypeSlice(insideMatch[0], 0, -1) :
+            insideMatch[0];
+          // Unescape '\' quoted characters
+          parameterValue = removeBackslashes(inside);
+          // If we did have an unmatched '\' add it back to the end
+          if (insideMatch[1]) parameterValue += '\\';
+        } else {
+          // Handle the normal parameter value form
+          const valueEnd = StringPrototypeIndexOf(str, SEMICOLON, position);
+          const rawValue = valueEnd === -1 ?
+            StringPrototypeSlice(str, position) :
+            StringPrototypeSlice(str, position, valueEnd);
+          position += rawValue.length;
+          const trimmedValue = StringPrototypeSlice(
+            rawValue,
+            0,
+            SafeStringPrototypeSearch(rawValue, START_ENDING_WHITESPACE),
+          );
+          // Ignore parameters without values
+          if (trimmedValue === '') continue;
+          parameterValue = trimmedValue;
+        }
+        if (
+          parameterString !== '' &&
+          SafeStringPrototypeSearch(parameterString,
+                                    NOT_HTTP_TOKEN_CODE_POINT) === -1 &&
+          SafeStringPrototypeSearch(parameterValue,
+                                    NOT_HTTP_QUOTED_STRING_CODE_POINT) === -1 &&
+          paramsMap.has(parameterString) === false
+        ) {
+          paramsMap.set(parameterString, parameterValue);
+        }
+        position++;
+      }
+      this.#data = paramsMap;
+      this.#processed = true;
+    }
+  }
+  const MIMEParamsStringify = MIMEParams.prototype.toString;
+  ObjectDefineProperty(MIMEParams.prototype, SymbolIterator, {
+    __proto__: null,
+    configurable: true,
+    value: MIMEParams.prototype.entries,
+    writable: true,
+  });
+  ObjectDefineProperty(MIMEParams.prototype, 'toJSON', {
+    __proto__: null,
+    configurable: true,
+    value: MIMEParamsStringify,
+    writable: true,
+  });
+
+  const { instantiateMimeParams } = MIMEParams;
+  delete MIMEParams.instantiateMimeParams;
+
+  class MIMEType {
+    #type;
+    #subtype;
+    #parameters;
+    constructor(string) {
+      string = `${string}`;
+      const data = parseTypeAndSubtype(string);
+      this.#type = data[0];
+      this.#subtype = data[1];
+      this.#parameters = instantiateMimeParams(StringPrototypeSlice(string, data[2]));
+    }
+
+    get type() {
+      return this.#type;
+    }
+
+    set type(v) {
+      v = `${v}`;
+      const invalidTypeIndex = SafeStringPrototypeSearch(v, NOT_HTTP_TOKEN_CODE_POINT);
+      if (v.length === 0 || invalidTypeIndex !== -1) {
+        throw new $ERR_INVALID_MIME_SYNTAX('type', v, invalidTypeIndex);
+      }
+      this.#type = toASCIILower(v);
+    }
+
+    get subtype() {
+      return this.#subtype;
+    }
+
+    set subtype(v) {
+      v = `${v}`;
+      const invalidSubtypeIndex = SafeStringPrototypeSearch(v, NOT_HTTP_TOKEN_CODE_POINT);
+      if (v.length === 0 || invalidSubtypeIndex !== -1) {
+        throw new $ERR_INVALID_MIME_SYNTAX('subtype', v, invalidSubtypeIndex);
+      }
+      this.#subtype = toASCIILower(v);
+    }
+
+    get essence() {
+      return `${this.#type}/${this.#subtype}`;
+    }
+
+    get params() {
+      return this.#parameters;
+    }
+
+    toString() {
+      let ret = `${this.#type}/${this.#subtype}`;
+      const paramStr = FunctionPrototypeCall(MIMEParamsStringify, this.#parameters);
+      if (paramStr.length) ret += `;${paramStr}`;
+      return ret;
+    }
+  }
+  ObjectDefineProperty(MIMEType.prototype, 'toJSON', {
+    __proto__: null,
+    configurable: true,
+    value: MIMEType.prototype.toString,
+    writable: true,
+  });
+
+  module.exports = {
+    MIMEParams,
+    MIMEType,
+  };
+});
+
+__webDefine("internal/data_url", function (module: any, exports: any, __req: any, internalBinding: any): void {
+
+  const {
+    RegExpPrototypeExec,
+    RegExpPrototypeSymbolReplace,
+    StringFromCharCodeApply,
+    StringPrototypeCharCodeAt,
+    StringPrototypeIndexOf,
+    StringPrototypeSlice,
+    TypedArrayPrototypeSubarray,
+    Uint8Array,
+  } = __webPrim;
+
+  const assert = __req('internal/assert');
+  const { MIMEType } = __req('internal/mime');
+
+  let encoder;
+  function lazyEncoder() {
+    if (encoder === undefined) {
+      const { TextEncoder: $TextEncoder } = __req('internal/encoding');
+      encoder = new $TextEncoder();
+    }
+
+    return encoder;
+  }
+
+  const ASCII_WHITESPACE_REPLACE_REGEX = /[\u0009\u000A\u000C\u000D\u0020]/g // eslint-disable-line
+
+  // https://fetch.spec.whatwg.org/#data-url-processor
+  function dataURLProcessor(dataURL) {
+    // 1. Assert: dataURL's scheme is "data".
+    assert(dataURL.protocol === 'data:');
+
+    // 2. Let input be the result of running the URL
+    // serializer on dataURL with exclude fragment
+    // set to true.
+    let input = URLSerializer(dataURL, true);
+
+    // 3. Remove the leading "data:" string from input.
+    input = StringPrototypeSlice(input, 5);
+
+    // 4. Let position point at the start of input.
+    const position = { position: 0 };
+
+    // 5. Let mimeType be the result of collecting a
+    // sequence of code points that are not equal
+    // to U+002C (,), given position.
+    let mimeType = collectASequenceOfCodePointsFast(
+      ',',
+      input,
+      position,
+    );
+
+    // 6. Strip leading and trailing ASCII whitespace
+    // from mimeType.
+    // Undici implementation note: we need to store the
+    // length because if the mimetype has spaces removed,
+    // the wrong amount will be sliced from the input in
+    // step #9
+    const mimeTypeLength = mimeType.length;
+    mimeType = removeASCIIWhitespace(mimeType, true, true);
+
+    // 7. If position is past the end of input, then
+    // return failure
+    if (position.position >= input.length) {
+      return 'failure';
+    }
+
+    // 8. Advance position by 1.
+    position.position++;
+
+    // 9. Let encodedBody be the remainder of input.
+    const encodedBody = StringPrototypeSlice(input, mimeTypeLength + 1);
+
+    // 10. Let body be the percent-decoding of encodedBody.
+    let body = stringPercentDecode(encodedBody);
+
+    // 11. If mimeType ends with U+003B (;), followed by
+    // zero or more U+0020 SPACE, followed by an ASCII
+    // case-insensitive match for "base64", then:
+    if (RegExpPrototypeExec(/;(\u0020){0,}base64$/i, mimeType) !== null) {
+      // 1. Let stringBody be the isomorphic decode of body.
+      const stringBody = isomorphicDecode(body);
+
+      // 2. Set body to the forgiving-base64 decode of
+      // stringBody.
+      body = forgivingBase64(stringBody);
+
+      // 3. If body is failure, then return failure.
+      if (body === 'failure') {
+        return 'failure';
+      }
+
+      // 4. Remove the last 6 code points from mimeType.
+      mimeType = StringPrototypeSlice(mimeType, 0, -6);
+
+      // 5. Remove trailing U+0020 SPACE code points from mimeType,
+      // if any.
+      mimeType = RegExpPrototypeSymbolReplace(/(\u0020)+$/, mimeType, '');
+
+      // 6. Remove the last U+003B (;) code point from mimeType.
+      mimeType = StringPrototypeSlice(mimeType, 0, -1);
+    }
+
+    // 12. If mimeType starts with U+003B (;), then prepend
+    // "text/plain" to mimeType.
+    if (mimeType[0] === ';') {
+      mimeType = 'text/plain' + mimeType;
+    }
+
+    // 13. Let mimeTypeRecord be the result of parsing
+    // mimeType.
+    // 14. If mimeTypeRecord is failure, then set
+    // mimeTypeRecord to text/plain;charset=US-ASCII.
+    let mimeTypeRecord;
+
+    try {
+      mimeTypeRecord = new MIMEType(mimeType);
+    } catch {
+      mimeTypeRecord = new MIMEType('text/plain;charset=US-ASCII');
+    }
+
+    // 15. Return a new data: URL struct whose MIME
+    // type is mimeTypeRecord and body is body.
+    // https://fetch.spec.whatwg.org/#data-url-struct
+    return { mimeType: mimeTypeRecord, body };
+  }
+
+  // https://url.spec.whatwg.org/#concept-url-serializer
+  function URLSerializer(url, excludeFragment = false) {
+    const { href } = url;
+
+    if (!excludeFragment) {
+      return href;
+    }
+
+    const hashLength = url.hash.length;
+    const serialized = hashLength === 0 ? href : StringPrototypeSlice(href, 0, href.length - hashLength);
+
+    if (!hashLength && href[href.length - 1] === '#') {
+      return StringPrototypeSlice(serialized, 0, -1);
+    }
+
+    return serialized;
+  }
+
+  function collectASequenceOfCodePointsFast(char, input, position) {
+    const idx = StringPrototypeIndexOf(input, char, position.position);
+    const start = position.position;
+
+    if (idx === -1) {
+      position.position = input.length;
+      return StringPrototypeSlice(input, start);
+    }
+
+    position.position = idx;
+    return StringPrototypeSlice(input, start, position.position);
+  }
+
+  // https://url.spec.whatwg.org/#string-percent-decode
+  function stringPercentDecode(input) {
+    // 1. Let bytes be the UTF-8 encoding of input.
+    const bytes = lazyEncoder().encode(input);
+
+    // 2. Return the percent-decoding of bytes.
+    return percentDecode(bytes);
+  }
+
+  function isHexCharByte(byte) {
+    // 0-9 A-F a-f
+    return (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x46) || (byte >= 0x61 && byte <= 0x66);
+  }
+
+  function hexByteToNumber(byte) {
+    return (
+      // 0-9
+      byte >= 0x30 && byte <= 0x39 ?
+        (byte - 48) :
+      // Convert to uppercase
+      // ((byte & 0xDF) - 65) + 10
+        ((byte & 0xDF) - 55)
+    );
+  }
+
+  // https://url.spec.whatwg.org/#percent-decode
+  function percentDecode(input) {
+    const length = input.length;
+    // 1. Let output be an empty byte sequence.
+    const output = new Uint8Array(length);
+    let j = 0;
+    // 2. For each byte byte in input:
+    for (let i = 0; i < length; ++i) {
+      const byte = input[i];
+
+      // 1. If byte is not 0x25 (%), then append byte to output.
+      if (byte !== 0x25) {
+        output[j++] = byte;
+
+      // 2. Otherwise, if byte is 0x25 (%) and the next two bytes
+      // after byte in input are not in the ranges
+      // 0x30 (0) to 0x39 (9), 0x41 (A) to 0x46 (F),
+      // and 0x61 (a) to 0x66 (f), all inclusive, append byte
+      // to output.
+      } else if (
+        byte === 0x25 &&
+        !(isHexCharByte(input[i + 1]) && isHexCharByte(input[i + 2]))
+      ) {
+        output[j++] = 0x25;
+
+      // 3. Otherwise:
+      } else {
+        // 1. Let bytePoint be the two bytes after byte in input,
+        // decoded, and then interpreted as hexadecimal number.
+        // 2. Append a byte whose value is bytePoint to output.
+        output[j++] = (hexByteToNumber(input[i + 1]) << 4) | hexByteToNumber(input[i + 2]);
+
+        // 3. Skip the next two bytes in input.
+        i += 2;
+      }
+    }
+
+    // 3. Return output.
+    return length === j ? output : TypedArrayPrototypeSubarray(output, 0, j);
+  }
+
+  // https://infra.spec.whatwg.org/#forgiving-base64-decode
+  function forgivingBase64(data) {
+    // 1. Remove all ASCII whitespace from data.
+    data = RegExpPrototypeSymbolReplace(ASCII_WHITESPACE_REPLACE_REGEX, data, '');
+
+    let dataLength = data.length;
+    // 2. If data's code point length divides by 4 leaving
+    // no remainder, then:
+    if (dataLength % 4 === 0) {
+      // 1. If data ends with one or two U+003D (=) code points,
+      // then remove them from data.
+      if (data[dataLength - 1] === '=') {
+        --dataLength;
+        if (data[dataLength - 1] === '=') {
+          --dataLength;
+        }
+      }
+    }
+
+    // 3. If data's code point length divides by 4 leaving
+    // a remainder of 1, then return failure.
+    if (dataLength % 4 === 1) {
+      return 'failure';
+    }
+
+    // 4. If data contains a code point that is not one of
+    //  U+002B (+)
+    //  U+002F (/)
+    //  ASCII alphanumeric
+    // then return failure.
+    if (RegExpPrototypeExec(/[^+/0-9A-Za-z]/, data.length === dataLength ? data : StringPrototypeSlice(data, 0, dataLength)) !== null) {
+      return 'failure';
+    }
+
+    const buffer = Buffer.from(data, 'base64');
+    return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  }
+
+  function isASCIIWhitespace(char) {
+    // "\r\n\t\f "
+    return char === 0x00d || char === 0x00a || char === 0x009 || char === 0x00c || char === 0x020;
+  }
+
+  function removeASCIIWhitespace(str, leading = true, trailing = true) {
+    return removeChars(str, leading, trailing, isASCIIWhitespace);
+  }
+
+  function removeChars(str, leading, trailing, predicate) {
+    let lead = 0;
+    let trail = str.length - 1;
+
+    if (leading) {
+      while (lead < str.length && predicate(StringPrototypeCharCodeAt(str, lead))) lead++;
+    }
+
+    if (trailing) {
+      while (trail > 0 && predicate(StringPrototypeCharCodeAt(str, trail))) trail--;
+    }
+
+    return lead === 0 && trail === str.length - 1 ? str : StringPrototypeSlice(str, lead, trail + 1);
+  }
+
+  function isomorphicDecode(input) {
+    // 1. To isomorphic decode a byte sequence input, return a string whose code point
+    //    length is equal to input's length and whose code points have the same values
+    //    as the values of input's bytes, in the same order.
+    const length = input.length;
+    if ((2 << 15) - 1 > length) {
+      return StringFromCharCodeApply(input);
+    }
+    let result = ''; let i = 0;
+    let addition = (2 << 15) - 1;
+    while (i < length) {
+      if (i + addition > length) {
+        addition = length - i;
+      }
+      result += StringFromCharCodeApply(TypedArrayPrototypeSubarray(input, i, i += addition));
+    }
+    return result;
+  }
+
+  module.exports = {
+    dataURLProcessor,
+    percentDecode,
+  };
+});
+
 // What `new`, `instanceof` and `extends` name in the rest of the library and in
 // a bundled script: there the engine resolves the bare name to its prelude.
 const __web: any = {};
@@ -2220,6 +3545,14 @@ __web.CustomEvent = __webEventTarget.CustomEvent;
 __web.EventTarget = __webEventTarget.EventTarget;
 __web.AbortController = __webAbort.AbortController;
 __web.AbortSignal = __webAbort.AbortSignal;
+__web.TextEncoder = __webRequire("internal/encoding").TextEncoder;
+__web.TextDecoder = __webRequire("internal/encoding").TextDecoder;
+const __node_internal_data_url: any = {
+  get dataURLProcessor(): any {
+    return __webRequire("internal/data_url").dataURLProcessor;
+  },
+};
+const __node_internal_encoding: any = __webRequire("internal/encoding");
 const __node_internal_abort_controller: any = __webAbort;
 const __node_internal_webidl: any = __webRequire("internal/webidl");
 const __node_internal_js_transferable: any = __webRequire("internal/worker/js_transferable");

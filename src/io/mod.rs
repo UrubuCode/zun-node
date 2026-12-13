@@ -96,7 +96,7 @@ use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 
-use zun_abi::ZunTy::{I64, Str};
+use zun_abi::ZunTy::{Bool, I64, Str};
 use zun_abi::ZunValue;
 
 use crate::abi::{arg_i64, arg_str, ret_str};
@@ -1195,6 +1195,12 @@ fn connect_pipe_to(id: i64, path: &str) -> String {
 
 /// The `node:io` function table.
 pub(crate) const DESCRIPTORS: &[Descriptor] = &[
+    Descriptor {
+        key: b"webDecode\0",
+        params: &[I64, Str, Bool, Bool, Str, Bool],
+        ret: Str,
+        invoke: crate::web::decode,
+    },
     Descriptor { key: b"ioLookup\0", params: &[Str, I64], ret: Str, invoke: lookup },
     Descriptor {
         key: b"ioListen\0",

@@ -210,6 +210,8 @@ __webCode("ERR_INVALID_ARG_VALUE",
 __webCode("ERR_INVALID_STATE", (what: any): any => "Invalid state: " + String(what),
   NodeError, ["TypeError", NodeTypeError], ["RangeError", NodeRangeError]);
 __webCode("ERR_ARG_NOT_ITERABLE", (what: any): any => String(what) + " must be iterable", NodeTypeError);
+__webCode("ERR_INVALID_MIME_SYNTAX", (production: any, text: any, at: any): any =>
+  "The MIME syntax for a " + production + ' in "' + text + '" is invalid' + (at !== -1 ? " at " + String(at) : ""), NodeTypeError);
 __webCode("ERR_ENCODING_NOT_SUPPORTED", (what: any): any => 'The "' + String(what) + '" encoding is not supported', NodeRangeError);
 __webCode("ERR_EVENT_RECURSION", (what: any): any => 'The event "' + String(what) + '" is already being dispatched', NodeError);
 __webCode("ERR_ILLEGAL_CONSTRUCTOR", (): any => "Illegal constructor", NodeTypeError);
@@ -574,3 +576,95 @@ function __webOnMessage(port: any, type: string, listener: any): void {
   port.__wtHandlers[type] = listener === undefined ? null : listener;
   if (listener !== undefined) port.ref();
 }
+
+// ---------------------------------------------------------------------------
+// The bindings under `TextEncoder` and `TextDecoder`
+// ---------------------------------------------------------------------------
+
+let __webNativeDecode: any = null;
+
+// src/io/native.ts, in a bundle that runs with the extension.
+function __webInstallDecoder(decode: any): void {
+  __webNativeDecode = decode;
+}
+
+// What the engine's own decoder reads; the rest goes to the extension.
+function __webEngineReads(encoding: string): boolean {
+  return encoding === "utf-8" || encoding === "utf-16le" || encoding === "utf-16be";
+}
+
+function __webBytesOf(input: any): any {
+  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer as any, input.byteOffset, input.byteLength);
+  const tag: string = Object.prototype.toString.call(input);
+  if (tag === "[object ArrayBuffer]" || tag === "[object SharedArrayBuffer]") return new Uint8Array(input);
+  throw new NodeTypeError(
+    "ERR_INVALID_ARG_TYPE",
+    'The "list" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.',
+  );
+}
+
+function __webInvalidData(encoding: string): any {
+  return new NodeTypeError("ERR_ENCODING_INVALID_ENCODED_DATA", "The encoded data was not valid for encoding " + encoding);
+}
+
+function __webDecodeStep(handle: any, input: any, last: boolean): string {
+  const bytes: any = __webBytesOf(input);
+  if (handle.engine !== null) {
+    try {
+      return handle.engine.decode(bytes, { stream: !last });
+    } catch (err: any) {
+      throw __webInvalidData(handle.encoding);
+    }
+  }
+  const answer: string = __webNativeDecode(handle.id, handle.encoding, handle.fatal, handle.ignoreBOM, btoa(__webLatin1(bytes)), last);
+  if (answer === "E") {
+    handle.id = 0;
+    throw __webInvalidData(handle.encoding);
+  }
+  const at: number = answer.indexOf(":");
+  handle.id = Number(answer.slice(0, at));
+  const text: string = answer.slice(at + 1);
+  return text.includes("\\") ? text.replace(/\\(.)/g, (_: any, c: any): any => (c === "0" ? "\0" : c)) : text;
+}
+
+function __webLatin1(bytes: any): string {
+  const parts: string[] = [];
+  for (let i: number = 0; i < bytes.length; i += 4096) parts.push(String.fromCharCode(...bytes.subarray(i, i + 4096)));
+  return parts.join("");
+}
+
+function __webOpenDecoder(encoding: string, fatal: boolean, ignoreBOM: boolean): any {
+  // The engine's fatal decoder lets a sequence cut short at the end through.
+  const own: boolean = __webEngineReads(encoding) && (!fatal || __webNativeDecode === null);
+  if (!own && __webNativeDecode === null) return undefined;
+  return {
+    encoding: encoding,
+    fatal: fatal,
+    ignoreBOM: ignoreBOM,
+    id: 0,
+    engine: own ? new TextDecoder(encoding, { fatal: fatal, ignoreBOM: ignoreBOM }) : null,
+  };
+}
+
+const __webEngineEncoder: any = new TextEncoder();
+
+__webBindings.config = { hasIntl: true };
+__webBindings.icu = {
+  getConverter: (encoding: any, flags: any): any => __webOpenDecoder(encoding, (flags & 2) !== 0, (flags & 4) !== 0),
+  decode: (handle: any, input: any, flags: any): any => __webDecodeStep(handle, input, (flags & 1) !== 0),
+};
+__webBindings.encoding_binding = {
+  encodeIntoResults: [0, 0],
+  encodeInto(source: any, target: any): void {
+    const done: any = __webEngineEncoder.encodeInto(source, target);
+    __webBindings.encoding_binding.encodeIntoResults[0] = done.read;
+    __webBindings.encoding_binding.encodeIntoResults[1] = done.written;
+  },
+  encodeUtf8String: (text: any): any => __webEngineEncoder.encode(text),
+  decodeUTF8: (input: any, ignoreBOM: any, fatal: any): any =>
+    __webDecodeStep(__webOpenDecoder("utf-8", fatal === true, ignoreBOM === true), input, true),
+  decodeLatin1(input: any, ignoreBOM: any, fatal: any): any {
+    const handle: any = __webOpenDecoder("windows-1252", fatal === true, ignoreBOM === true);
+    return __webDecodeStep(handle === undefined ? { encoding: "windows-1252", engine: new TextDecoder("windows-1252") } : handle, input, true);
+  },
+};

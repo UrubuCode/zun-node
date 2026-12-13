@@ -21,6 +21,9 @@ EVENTS = [
     "internal/webidl",
     "internal/event_target",
     "internal/abort_controller",
+    "internal/encoding",
+    "internal/mime",
+    "internal/data_url",
 ]
 EVENTS_TAIL = """
 // What `new`, `instanceof` and `extends` name in the rest of the library and in
@@ -42,6 +45,14 @@ __web.CustomEvent = __webEventTarget.CustomEvent;
 __web.EventTarget = __webEventTarget.EventTarget;
 __web.AbortController = __webAbort.AbortController;
 __web.AbortSignal = __webAbort.AbortSignal;
+__web.TextEncoder = __webRequire("internal/encoding").TextEncoder;
+__web.TextDecoder = __webRequire("internal/encoding").TextDecoder;
+const __node_internal_data_url: any = {
+  get dataURLProcessor(): any {
+    return __webRequire("internal/data_url").dataURLProcessor;
+  },
+};
+const __node_internal_encoding: any = __webRequire("internal/encoding");
 const __node_internal_abort_controller: any = __webAbort;
 const __node_internal_webidl: any = __webRequire("internal/webidl");
 const __node_internal_js_transferable: any = __webRequire("internal/worker/js_transferable");
@@ -133,6 +144,9 @@ TAKEN = ("Event|CustomEvent|EventTarget|AbortController|AbortSignal|DOMException
 
 # (file, old, new): each must be found.
 EDITS = [
+    ("internal/data_url", "const { Buffer } = require('buffer');\n", ""),
+    ("internal/encoding", "const { Buffer } = require('buffer');\n", ""),
+    ("internal/encoding", "const TextDecoder =\n", "const $TextDecoder: any =\n"),
     # A static method under a symbol is not found.
     ("internal/abort_controller", "  return AbortController[kMakeTransferable]();", "  const controller: any = new AbortController();\n  markTransferMode(controller.signal, false, true);\n  return controller;"),
     # `for await` only finds a method declared as one.

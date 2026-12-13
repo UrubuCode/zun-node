@@ -369,6 +369,8 @@ internal/linkedlist __node_internal_linkedlist -
 internal/event_target __node_internal_event_target -
 internal/abort_controller __node_internal_abort_controller -
 internal/webidl __node_internal_webidl -
+internal/data_url __node_internal_data_url -
+internal/encoding __node_internal_encoding -
 internal/blob __node_internal_blob -
 internal/worker/js_transferable __node_internal_js_transferable -
 internal/webstreams/util __node_internal_webstreams_util -
@@ -1643,7 +1645,7 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # The classes src/web declares under names the engine's prelude has too:
   # `new X`, `instanceof X` and `extends X` resolve to the prelude's class
   # whatever the name is bound to, so there they are read off `__web`.
-  printf '%s\n' "s#\(\(^\|[^A-Za-z0-9_\$.]\)\(new\|instanceof\|extends\)[[:space:]]\{1,\}\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\)\([^A-Za-z0-9_\$]\|\$\)#\1__web.\4\5#g"
+  printf '%s\n' "s#\(\(^\|[^A-Za-z0-9_\$.]\)\(new\|instanceof\|extends\)[[:space:]]\{1,\}\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\|TextEncoder\|TextDecoder\)\([^A-Za-z0-9_\$]\|\$\)#\1__web.\4\5#g"
   if [ "$WANTS_WEB_STREAMS" = yes ]; then
     printf '%s\n' "s#\(\(^\|[^A-Za-z0-9_\$.]\)\(new\|instanceof\|extends\)[[:space:]]\{1,\}\)\(ReadableStream\|ReadableStreamDefaultReader\|ReadableStreamBYOBReader\|ReadableStreamBYOBRequest\|ReadableByteStreamController\|ReadableStreamDefaultController\|WritableStream\|WritableStreamDefaultWriter\|WritableStreamDefaultController\|TransformStream\|TransformStreamDefaultController\|ByteLengthQueuingStrategy\|CountQueuingStrategy\|TextEncoderStream\|TextDecoderStream\|CompressionStream\|DecompressionStream\|Blob\|File\)\([^A-Za-z0-9_\$]\|\$\)#\1__web.\4\5#g"
     printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)\(ReadableStream\|ReadableStreamDefaultReader\|ReadableStreamBYOBReader\|ReadableStreamBYOBRequest\|ReadableByteStreamController\|ReadableStreamDefaultController\|WritableStream\|WritableStreamDefaultWriter\|WritableStreamDefaultController\|TransformStream\|TransformStreamDefaultController\|ByteLengthQueuingStrategy\|CountQueuingStrategy\|TextEncoderStream\|TextDecoderStream\|CompressionStream\|DecompressionStream\|Blob\|File\)\.\([A-Za-z]\)#\1__web.\2.\3#g"
@@ -1653,7 +1655,7 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
     printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)structuredClone(#\1__webStructuredClone(#g"
   fi
   # So does a static member (`AbortSignal.abort()`).
-  printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\)\.\([A-Za-z]\)#\1__web.\2.\3#g"
+  printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\|TextEncoder\|TextDecoder\)\.\([A-Za-z]\)#\1__web.\2.\3#g"
   # The bare global `crypto`, in a test that binds no `crypto` of its own: the
   # name belongs to the engine's prelude, the property to this library.
   case "$SRC_TEXT" in *subtle*)

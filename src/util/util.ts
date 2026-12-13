@@ -328,16 +328,6 @@ class ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL extends NodeTypeError {
   }
 }
 
-class ERR_INVALID_MIME_SYNTAX extends NodeTypeError {
-  constructor(production: string, str: string, invalidIndex: number) {
-    super(
-      "ERR_INVALID_MIME_SYNTAX",
-      "The MIME syntax for a " + production + " in " + JSON.stringify(str) +
-        " is invalid" + (invalidIndex !== -1 ? " at index " + String(invalidIndex) : "") + ".",
-    );
-  }
-}
-
 function __utilTypeName(value: any): string {
   if (value === null) return "null";
   if (value === undefined) return "undefined";
@@ -1196,10 +1186,11 @@ function __utilIsInspectOptionKey(key: string): boolean {
 }
 
 // The options object handed to a `[util.inspect.custom]` implementation.
-function __utilUserOptions(ctx: any, depth: any): any {
+function __utilUserOptions(ctx: any): any {
   const ret: any = {
+    stylize: (text: any, style: any): any => __utilStylize(ctx, String(text), style),
     showHidden: ctx.showHidden,
-    depth: depth,
+    depth: ctx.depth,
     colors: ctx.colors,
     customInspect: ctx.customInspect,
     showProxy: ctx.showProxy,
@@ -1270,7 +1261,8 @@ function __utilFormatValue(ctx: any, value: any, recurseTimes: number): string {
 
   if (ctx.customInspect === true) {
     const maybeCustom: any = value[__inspectCustomSymbol];
-    if (__utilIsFn(maybeCustom)) {
+    // A prototype object is shown as what it is, not through its own hook.
+    if (__utilIsFn(maybeCustom) && Object.getOwnPropertyDescriptor(value, "constructor")?.value?.prototype !== value) {
       const depth = ctx.depth === null ? null : Number(ctx.depth) - recurseTimes;
       // Node invokes the inspector with `this` bound to the inspected value
       // (`maybeCustom.call(context, depth, options, inspect)`).
@@ -1278,7 +1270,7 @@ function __utilFormatValue(ctx: any, value: any, recurseTimes: number): string {
       const produced: any = customFn.call(
         value,
         depth,
-        __utilUserOptions(ctx, depth),
+        __utilUserOptions(ctx),
         __utilBox(inspect),
       );
       if (produced !== value) {
@@ -3197,204 +3189,6 @@ function __utilCheckErrno(err: any): void {
 }
 
 // ===========================================================================
-// MIMEType / MIMEParams (lib/internal/mime.js)
-// ===========================================================================
-
-// RFC 9110 token characters.
-function __mimeIsTokenChar(code: number): boolean {
-  if (code >= 48 && code <= 57) return true;
-  if (code >= 65 && code <= 90) return true;
-  if (code >= 97 && code <= 122) return true;
-  return (
-    code === 33 || code === 35 || code === 36 || code === 37 || code === 38 ||
-    code === 39 || code === 42 || code === 43 || code === 45 || code === 46 ||
-    code === 94 || code === 95 || code === 96 || code === 124 || code === 126
-  );
-}
-
-function __mimeIsToken(text: string): boolean {
-  const n = Number(text.length);
-  if (n === 0) return false;
-  for (let i = 0; i < n; i++) {
-    if (!__mimeIsTokenChar(__cc(text, i))) return false;
-  }
-  return true;
-}
-
-// A quoted-string is needed when the value is not a bare token.
-function __mimeQuoteValue(value: string): string {
-  if (__mimeIsToken(value)) return value;
-  const n = Number(value.length);
-  let out = '"';
-  for (let i = 0; i < n; i++) {
-    const ch = value.charAt(i);
-    if (ch === '"' || ch === "\\") out = out + "\\";
-    out = out + ch;
-  }
-  return out + '"';
-}
-
-function __mimeIsWhitespace(code: number): boolean {
-  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
-}
-
-class MIMEParams {
-  // The engine has no private-field model for a `Map` held by a class instance
-  // that must also iterate, so the backing store is a declared field.
-  data: any = new Map();
-
-  delete(name: any): void {
-    this.data.delete(String(name));
-  }
-
-  get(name: any): any {
-    const value: any = this.data.get(String(name));
-    return value === undefined ? null : value;
-  }
-
-  has(name: any): boolean {
-    return this.data.has(String(name)) === true;
-  }
-
-  set(name: any, value: any): void {
-    const key = String(name);
-    const text = String(value);
-    if (key === "" || !__mimeIsToken(key)) {
-      throw new ERR_INVALID_MIME_SYNTAX("parameter name", key, -1);
-    }
-    const n = Number(text.length);
-    for (let i = 0; i < n; i++) {
-      const code = __cc(text, i);
-      if (code === 34 || code < 32 || code === 127) {
-        throw new ERR_INVALID_MIME_SYNTAX("parameter value", text, i);
-      }
-    }
-    this.data.set(key, text);
-  }
-
-  entries(): any {
-    const out: any[] = [];
-    for (const entry of this.data) out.push([entry[0], entry[1]]);
-    return out;
-  }
-
-  keys(): any {
-    const out: any[] = [];
-    for (const entry of this.data) out.push(entry[0]);
-    return out;
-  }
-
-  values(): any {
-    const out: any[] = [];
-    for (const entry of this.data) out.push(entry[1]);
-    return out;
-  }
-
-  toString(): string {
-    let out = "";
-    for (const entry of this.data) {
-      out = out + ";" + String(entry[0]) + "=" + __mimeQuoteValue(String(entry[1]));
-    }
-    return out;
-  }
-}
-
-class MIMEType {
-  type: string = "";
-  subtype: string = "";
-  params: any = undefined;
-
-  constructor(source: any) {
-    const text = String(source).trim();
-    const n = Number(text.length);
-    const slash = Number(text.indexOf("/"));
-    if (slash === -1) {
-      throw new ERR_INVALID_MIME_SYNTAX("type", text, -1);
-    }
-    const type = text.slice(0, slash);
-    if (!__mimeIsToken(type)) {
-      throw new ERR_INVALID_MIME_SYNTAX("type", text, 0);
-    }
-    let end = slash + 1;
-    while (end < n && text.charAt(end) !== ";") end = end + 1;
-    const subtype = text.slice(slash + 1, end).trim();
-    if (!__mimeIsToken(subtype)) {
-      throw new ERR_INVALID_MIME_SYNTAX("subtype", text, slash + 1);
-    }
-    this.type = type.toLowerCase();
-    this.subtype = subtype.toLowerCase();
-    this.params = new MIMEParams();
-    __mimeParseParameters(this.params, text, end);
-  }
-
-  get essence(): string {
-    return this.type + "/" + this.subtype;
-  }
-
-  toString(): string {
-    return this.type + "/" + this.subtype + String(this.params.toString());
-  }
-}
-
-// `;name=value` / `;name="quoted \" value"`, repeated. An unparsable parameter
-// is skipped, as in Node.
-function __mimeParseParameters(params: any, text: string, start: number): void {
-  const n = Number(text.length);
-  let i = start;
-  while (i < n) {
-    if (text.charAt(i) !== ";") {
-      i = i + 1;
-      continue;
-    }
-    i = i + 1;
-    while (i < n && __mimeIsWhitespace(__cc(text, i))) i = i + 1;
-    const nameStart = i;
-    while (i < n && text.charAt(i) !== "=" && text.charAt(i) !== ";") i = i + 1;
-    const name = text.slice(nameStart, i).trim().toLowerCase();
-    if (i >= n || text.charAt(i) === ";") continue;
-    i = i + 1;
-    let value = "";
-    if (text.charAt(i) === '"') {
-      i = i + 1;
-      while (i < n) {
-        const ch = text.charAt(i);
-        if (ch === "\\") {
-          i = i + 1;
-          if (i < n) {
-            value = value + text.charAt(i);
-            i = i + 1;
-          }
-          continue;
-        }
-        if (ch === '"') {
-          i = i + 1;
-          break;
-        }
-        value = value + ch;
-        i = i + 1;
-      }
-      while (i < n && text.charAt(i) !== ";") i = i + 1;
-    } else {
-      const valueStart = i;
-      while (i < n && text.charAt(i) !== ";") i = i + 1;
-      value = text.slice(valueStart, i).trim();
-    }
-    if (name === "" || !__mimeIsToken(name)) continue;
-    if (params.has(name)) continue;
-    let valid = true;
-    const len = Number(value.length);
-    for (let k = 0; k < len; k++) {
-      const code = __cc(value, k);
-      if (code === 34 || code < 32 || code === 127) {
-        valid = false;
-        break;
-      }
-    }
-    if (valid) params.set(name, value);
-  }
-}
-
-// ===========================================================================
 // util.parseEnv (node_dotenv.cc's grammar)
 // ===========================================================================
 
@@ -3406,7 +3200,7 @@ function parseEnv(content: any): any {
   let i = 0;
   while (i < n) {
     // Skip whitespace and comments.
-    while (i < n && __mimeIsWhitespace(__cc(text, i))) i = i + 1;
+    while (i < n && " \t\n\r\f".includes(text.charAt(i))) i = i + 1;
     if (i >= n) break;
     if (text.charAt(i) === "#") {
       while (i < n && __cc(text, i) !== 10) i = i + 1;
@@ -4006,9 +3800,13 @@ const util: any = {
   TextEncoder,
   TextDecoder,
 
-  // MIME
-  MIMEType,
-  MIMEParams,
+  // MIME, from Node's own lib/internal/mime.js (src/web/events.ts).
+  get MIMEType(): any {
+    return __webRequire("internal/mime").MIMEType;
+  },
+  get MIMEParams(): any {
+    return __webRequire("internal/mime").MIMEParams;
+  },
 
   // Deprecated, still exported in v25.
   isArray: __utilIsArray,
@@ -4068,6 +3866,7 @@ function __utilSleep(msec: any): void {
 }
 
 const __node_internal_util: any = {
+  customInspectSymbol: __inspectCustomSymbol,
   sleep(msec: any): void {
     __utilSleep(msec);
   },

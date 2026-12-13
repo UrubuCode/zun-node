@@ -71,6 +71,7 @@ pub mod io;
 pub mod os;
 pub mod process;
 pub mod tls;
+pub mod web;
 pub mod zlib;
 
 thread_local! {
