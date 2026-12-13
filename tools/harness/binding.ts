@@ -87,6 +87,7 @@ const __node_internal_test_binding: any = {
       const perfBinding: any = (globalThis as any).__zunPerfBinding;
       if (perfBinding !== undefined && perfBinding !== null) return perfBinding;
     }
+    if (__webBindings[name] !== undefined) return __webBindings[name];
     throw new Error("internalBinding: " + String(name) + " is not served by the harness");
   },
   primordials: {},

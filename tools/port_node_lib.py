@@ -137,6 +137,24 @@ __libModules.blob = __node_internal_blob;
 (__node_buffer as any).File = __web.File;
 """
 
+ADDRESSES = ["internal/socketaddress", "internal/blocklist"]
+ADDRESSES_TAIL = """
+const BlockList: any = __webRequire("internal/blocklist").BlockList;
+const SocketAddress: any = __webRequire("internal/socketaddress").SocketAddress;
+const __netAddresses: any = { BlockList: BlockList, SocketAddress: SocketAddress };
+const __node_internal_socketaddress: any = __webRequire("internal/socketaddress");
+const __node_internal_blocklist: any = __webRequire("internal/blocklist");
+"""
+NAVIGATOR = ["internal/locks", "internal/navigator"]
+NAVIGATOR_TAIL = """
+const __node_internal_locks: any = __webRequire("internal/locks");
+const __node_internal_navigator: any = __webRequire("internal/navigator");
+const navigator: any = __node_internal_navigator.navigator;
+const Navigator: any = __node_internal_navigator.Navigator;
+Object.defineProperty(globalThis, "navigator", { configurable: true, enumerable: true, get: (): any => navigator });
+Object.defineProperty(globalThis, "Navigator", { value: Navigator, writable: true, configurable: true, enumerable: false });
+"""
+
 # The classes declared here under a name the engine's prelude has too.
 TAKEN = ("Event|CustomEvent|EventTarget|AbortController|AbortSignal|DOMException|TextEncoder|TextDecoder|"
          "MessageChannel|ReadableStream|ReadableStreamDefaultReader|ReadableStreamDefaultController|"
@@ -326,3 +344,5 @@ if __name__ == "__main__":
     write(os.path.join(here, "events.ts"), sys.argv[1], EVENTS, EVENTS_TAIL)
     write(os.path.join(here, "streams.ts"), sys.argv[1], STREAMS, STREAMS_TAIL)
     write(os.path.join(here, "blob.ts"), sys.argv[1], BLOB, BLOB_TAIL)
+    write(os.path.join(here, "navigator.ts"), sys.argv[1], NAVIGATOR, NAVIGATOR_TAIL)
+    write(os.path.join(here, "..", "net", "addresses.ts"), sys.argv[1], ADDRESSES, ADDRESSES_TAIL)

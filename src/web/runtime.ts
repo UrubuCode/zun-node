@@ -117,6 +117,9 @@ const __webPrim: any = {
   FunctionPrototypeApply: (f: any, self: any, args: any): any => f.apply(self, args),
   FunctionPrototypeBind: (f: any, self: any, ...args: any[]): any => f.bind(self, ...args),
   FunctionPrototypeCall: (f: any, self: any, ...args: any[]): any => f.call(self, ...args),
+  JSONParse: (text: any): any => JSON.parse(text),
+  NumberParseInt: (text: any, radix: any): any => parseInt(text, radix === undefined ? 10 : radix),
+  ObjectFreeze: (o: any): any => Object.freeze(o),
   MathAbs: (n: any): any => Math.abs(n),
   MathMax: (a: any, b: any): any => Math.max(a, b),
   MathMin: (a: any, b: any): any => Math.min(a, b),
@@ -228,6 +231,8 @@ __webDefine("internal/errors", function (module: any): void {
   module.exports = {
     $AbortError: AbortError,
     codes: __webCodes,
+    $ERR_ILLEGAL_CONSTRUCTOR: __webCodes.ERR_ILLEGAL_CONSTRUCTOR,
+    $ERR_INVALID_THIS: __webCodes.ERR_INVALID_THIS,
     hideStackFrames: (f: any): any => f,
   };
 });
@@ -283,6 +288,10 @@ __webDefine("internal/perf/utils", function (module: any): void {
   module.exports = { now: (): any => performance.now() - origin };
 });
 
+__webDefine("internal/url", function (module: any): void {
+  module.exports = { URL: URL };
+});
+
 __webDefine("internal/process/task_queues", function (module: any): void {
   module.exports = { queueMicrotask: (f: any): any => queueMicrotask(f) };
 });
@@ -335,6 +344,20 @@ __webDefine("internal/validators", function (module: any): void {
         throw new __webCodes.ERR_INVALID_THIS(className);
       }
     },
+    validateInt32(value: any, name: any, min: any, max: any): void {
+      const low: number = min === undefined ? -2147483648 : min;
+      const high: number = max === undefined ? 2147483647 : max;
+      if (typeof value !== "number") throw new ERR_INVALID_ARG_TYPE(name, "number", value);
+      if (!Number.isInteger(value)) throw new ERR_OUT_OF_RANGE(name, "an integer", value);
+      if (value < low || value > high) throw new ERR_OUT_OF_RANGE(name, ">= " + low + " && <= " + high, value);
+    },
+    validatePort(port: any, name: any, allowZero: any): any {
+      if ((typeof port !== "number" && typeof port !== "string") || (typeof port === "string" && port.trim().length === 0) ||
+          +port !== (+port >>> 0) || (port as any) > 0xffff || (port === 0 && allowZero === false)) {
+        throw new NodeRangeError("ERR_SOCKET_BAD_PORT", (name === undefined ? "Port" : name) + " should be >= 0 and < 65536. Received " + __evReceived(port).replace(/^ Received /, "") + ".");
+      }
+      return (port as any) | 0;
+    },
     validateUint32(value: any, name: any, positive: any): void {
       if (typeof value !== "number") throw new ERR_INVALID_ARG_TYPE(name, "number", value);
       if (!Number.isInteger(value)) throw new ERR_OUT_OF_RANGE(name, "an integer", value);
@@ -383,6 +406,7 @@ __webBindings.util = {
   privateSymbols: { transfer_mode_private_symbol: __kWebTransferMode },
 };
 __webBindings.symbols = {
+  owner_symbol: Symbol("owner_symbol"),
   messaging_clone_symbol: Symbol("messaging_clone_symbol"),
   messaging_deserialize_symbol: Symbol("messaging_deserialize_symbol"),
   messaging_transfer_symbol: Symbol("messaging_transfer_symbol"),
@@ -616,7 +640,7 @@ function __webDecodeStep(handle: any, input: any, last: boolean): string {
       throw __webInvalidData(handle.encoding);
     }
   }
-  const answer: string = __webNativeDecode(handle.id, handle.encoding, handle.fatal, handle.ignoreBOM, btoa(__webLatin1(bytes)), last);
+  const answer: string = __webNativeDecode(handle.id, handle.encoding, handle.fatal, handle.ignoreBOM, __webEngineBtoa(__webLatin1(bytes)), last);
   if (answer === "E") {
     handle.id = 0;
     throw __webInvalidData(handle.encoding);
@@ -646,6 +670,7 @@ function __webOpenDecoder(encoding: string, fatal: boolean, ignoreBOM: boolean):
   };
 }
 
+const __webEngineBtoa: any = (globalThis as any).btoa;
 const __webEngineEncoder: any = new TextEncoder();
 
 __webBindings.config = { hasIntl: true };

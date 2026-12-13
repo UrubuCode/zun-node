@@ -112,16 +112,7 @@ const __BUF_MAX_STRING_LENGTH: number = 536870888;
 // with a **declared** `code` field live; writing `code` onto a plain
 // `TypeError` through an `any` alias poisons the instance (zun#37).
 //
-// `atob`/`btoa` are the exception: they throw a `DOMException`, not a Node
-// error. `DOMException` is not an engine global, so the one shape the corpus
-// observes — `name === 'InvalidCharacterError'` with a message — is declared
-// here. `name` is a virtual getter on `Error` in this engine, so a subclass
-// overriding it is the supported spelling (NUCLEUS #22).
-class __BufDOMException extends Error {
-  get name(): string {
-    return "InvalidCharacterError";
-  }
-}
+// `atob`/`btoa` are the exception: they throw a `DOMException`.
 
 // `ERR_UNKNOWN_ENCODING` is not in `src/events/events.ts`' error set, because
 // nothing before `buffer` raised it. It is declared here rather than there so
@@ -200,7 +191,7 @@ const __BUF_B64_ALPHABET: string =
 // `btoa(input)`: every code point must fit in one byte; the bytes are then
 // standard-alphabet base64 with `=` padding.
 function __bufBtoa(input: any): string {
-  const s: string = String(input);
+  const s: string = `${input}`;
   const len = Number(s.length);
   let out = "";
   let i = 0;
@@ -209,7 +200,7 @@ function __bufBtoa(input: any): string {
     const c1 = i + 1 < len ? __bufCc(s, i + 1) : -1;
     const c2 = i + 2 < len ? __bufCc(s, i + 2) : -1;
     if (c0 > 255 || c1 > 255 || c2 > 255) {
-      throw new __BufDOMException("Invalid character");
+      throw new __web.DOMException("Invalid character", "InvalidCharacterError");
     }
     const b0 = c0;
     const b1 = c1 === -1 ? 0 : c1;
@@ -251,7 +242,7 @@ function __bufB64Value(code: number): number {
 //     '===='      pad 4 > 2                     Invalid character
 //     'a'         no pad, length % 4 == 1       not correctly encoded
 function __bufAtob(input: any): string {
-  const raw: string = String(input);
+  const raw: string = `${input}`;
   let s = "";
   const rawLen = Number(raw.length);
   for (let i = 0; i < rawLen; i++) {
@@ -268,13 +259,13 @@ function __bufAtob(input: any): string {
     pad = pad + 1;
   }
   if (pad > 2) {
-    throw new __BufDOMException("Invalid character");
+    throw new __web.DOMException("Invalid character", "InvalidCharacterError");
   }
   if (pad > 0 && (len % 4) + pad !== 4) {
-    throw new __BufDOMException("Invalid character");
+    throw new __web.DOMException("Invalid character", "InvalidCharacterError");
   }
   if (pad === 0 && total % 4 === 1) {
-    throw new __BufDOMException("The string to be decoded is not correctly encoded.");
+    throw new __web.DOMException("The string to be decoded is not correctly encoded.", "InvalidCharacterError");
   }
   let out = "";
   let acc = 0;
@@ -282,7 +273,7 @@ function __bufAtob(input: any): string {
   for (let i = 0; i < len; i++) {
     const v = __bufB64Value(__bufCc(s, i));
     if (v < 0) {
-      throw new __BufDOMException("Invalid character");
+      throw new __web.DOMException("Invalid character", "InvalidCharacterError");
     }
     acc = (acc << 6) | v;
     bits = bits + 6;
@@ -695,6 +686,17 @@ function __bufValidateInspectMaxBytes(value: any): void {
 // global instead of to this property.
 const __bufGlobalBuffer: any = Buffer;
 
+const atob: any = function atob(...args: any[]): string {
+  if (args.length === 0) throw new __webCodes.ERR_MISSING_ARGS("input");
+  return __bufAtob(args[0]);
+};
+const btoa: any = function btoa(...args: any[]): string {
+  if (args.length === 0) throw new __webCodes.ERR_MISSING_ARGS("input");
+  return __bufBtoa(args[0]);
+};
+Object.defineProperty(globalThis, "atob", { value: atob, writable: true, configurable: true, enumerable: true });
+Object.defineProperty(globalThis, "btoa", { value: btoa, writable: true, configurable: true, enumerable: true });
+
 const __node_buffer: any = {
   Buffer: __bufGlobalBuffer,
 
@@ -726,12 +728,8 @@ const __node_buffer: any = {
     __utilSetInspectMaxBytes(Number(value));
   },
 
-  atob(input: any): string {
-    return __bufAtob(input);
-  },
-  btoa(input: any): string {
-    return __bufBtoa(input);
-  },
+  atob: atob,
+  btoa: btoa,
   isUtf8(input: any): boolean {
     return __bufIsUtf8(input);
   },

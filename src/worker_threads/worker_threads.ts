@@ -3279,3 +3279,4 @@ const __node_worker_threads: any = {
 __wtBootWorker(__node_worker_threads);
 Object.defineProperty(__WtMessageEvent, "name", { value: "MessageEvent", configurable: true });
 __libModules.MessageChannel = __zunMessageChannel;
+__libModules.threadId = (): any => __node_worker_threads.threadId;

@@ -1012,3 +1012,4 @@ __osInstallToPrimitive(os.version, function (): string {
 
 // `node:os` module object for the bundler's `require` rewriting.
 const __node_os: any = os;
+__libModules.os = __node_os;

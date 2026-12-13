@@ -369,6 +369,10 @@ internal/linkedlist __node_internal_linkedlist -
 internal/event_target __node_internal_event_target -
 internal/abort_controller __node_internal_abort_controller -
 internal/webidl __node_internal_webidl -
+internal/socketaddress __node_internal_socketaddress -
+internal/blocklist __node_internal_blocklist -
+internal/locks __node_internal_locks -
+internal/navigator __node_internal_navigator -
 internal/data_url __node_internal_data_url -
 internal/encoding __node_internal_encoding -
 internal/blob __node_internal_blob -
@@ -686,54 +690,76 @@ dns/promises src/dns/dns.ts
 net src/buffer/buffer.ts
 net src/string_decoder/string_decoder.ts
 net src/stream/stream.ts
+net src/net/addresses_host.ts
+net src/net/addresses.ts
 net src/net/net.ts
 internal/net src/buffer/buffer.ts
 internal/net src/string_decoder/string_decoder.ts
 internal/net src/stream/stream.ts
+internal/net src/net/addresses_host.ts
+internal/net src/net/addresses.ts
 internal/net src/net/net.ts
 http src/buffer/buffer.ts
 http src/string_decoder/string_decoder.ts
 http src/stream/stream.ts
+http src/net/addresses_host.ts
+http src/net/addresses.ts
 http src/net/net.ts
 http src/http/http.ts
 _http_agent src/buffer/buffer.ts
 _http_agent src/string_decoder/string_decoder.ts
 _http_agent src/stream/stream.ts
+_http_agent src/net/addresses_host.ts
+_http_agent src/net/addresses.ts
 _http_agent src/net/net.ts
 _http_agent src/http/http.ts
 _http_client src/buffer/buffer.ts
 _http_client src/string_decoder/string_decoder.ts
 _http_client src/stream/stream.ts
+_http_client src/net/addresses_host.ts
+_http_client src/net/addresses.ts
 _http_client src/net/net.ts
 _http_client src/http/http.ts
 _http_common src/buffer/buffer.ts
 _http_common src/string_decoder/string_decoder.ts
 _http_common src/stream/stream.ts
+_http_common src/net/addresses_host.ts
+_http_common src/net/addresses.ts
 _http_common src/net/net.ts
 _http_common src/http/http.ts
 _http_incoming src/buffer/buffer.ts
 _http_incoming src/string_decoder/string_decoder.ts
 _http_incoming src/stream/stream.ts
+_http_incoming src/net/addresses_host.ts
+_http_incoming src/net/addresses.ts
 _http_incoming src/net/net.ts
 _http_incoming src/http/http.ts
 _http_outgoing src/buffer/buffer.ts
 _http_outgoing src/string_decoder/string_decoder.ts
 _http_outgoing src/stream/stream.ts
+_http_outgoing src/net/addresses_host.ts
+_http_outgoing src/net/addresses.ts
 _http_outgoing src/net/net.ts
 _http_outgoing src/http/http.ts
 _http_server src/buffer/buffer.ts
 _http_server src/string_decoder/string_decoder.ts
 _http_server src/stream/stream.ts
+_http_server src/net/addresses_host.ts
+_http_server src/net/addresses.ts
 _http_server src/net/net.ts
 _http_server src/http/http.ts
 internal/http src/buffer/buffer.ts
 internal/http src/string_decoder/string_decoder.ts
 internal/http src/stream/stream.ts
+internal/http src/net/addresses_host.ts
+internal/http src/net/addresses.ts
 internal/http src/net/net.ts
 internal/http src/http/http.ts
 tls src/buffer/buffer.ts
 tls src/string_decoder/string_decoder.ts
 tls src/stream/stream.ts
+tls src/net/addresses_host.ts
+tls src/net/addresses.ts
 tls src/net/net.ts
 tls src/crypto/webcrypto.ts
 tls src/crypto/crypto.ts
@@ -741,6 +767,8 @@ tls src/tls/tls.ts
 _tls_common src/buffer/buffer.ts
 _tls_common src/string_decoder/string_decoder.ts
 _tls_common src/stream/stream.ts
+_tls_common src/net/addresses_host.ts
+_tls_common src/net/addresses.ts
 _tls_common src/net/net.ts
 _tls_common src/crypto/webcrypto.ts
 _tls_common src/crypto/crypto.ts
@@ -748,6 +776,8 @@ _tls_common src/tls/tls.ts
 _tls_wrap src/buffer/buffer.ts
 _tls_wrap src/string_decoder/string_decoder.ts
 _tls_wrap src/stream/stream.ts
+_tls_wrap src/net/addresses_host.ts
+_tls_wrap src/net/addresses.ts
 _tls_wrap src/net/net.ts
 _tls_wrap src/crypto/webcrypto.ts
 _tls_wrap src/crypto/crypto.ts
@@ -755,6 +785,8 @@ _tls_wrap src/tls/tls.ts
 https src/buffer/buffer.ts
 https src/string_decoder/string_decoder.ts
 https src/stream/stream.ts
+https src/net/addresses_host.ts
+https src/net/addresses.ts
 https src/net/net.ts
 https src/http/http.ts
 https src/crypto/webcrypto.ts
@@ -767,6 +799,8 @@ http2 src/stream/stream.ts
 http2 src/fs/fs.ts
 http2 src/fs/streams.ts
 http2 src/fs/watchers.ts
+http2 src/net/addresses_host.ts
+http2 src/net/addresses.ts
 http2 src/net/net.ts
 http2 src/http/http.ts
 http2 src/crypto/webcrypto.ts
@@ -784,6 +818,8 @@ internal/http2/util src/stream/stream.ts
 internal/http2/util src/fs/fs.ts
 internal/http2/util src/fs/streams.ts
 internal/http2/util src/fs/watchers.ts
+internal/http2/util src/net/addresses_host.ts
+internal/http2/util src/net/addresses.ts
 internal/http2/util src/net/net.ts
 internal/http2/util src/http/http.ts
 internal/http2/util src/crypto/webcrypto.ts
@@ -801,6 +837,8 @@ internal/http2/core src/stream/stream.ts
 internal/http2/core src/fs/fs.ts
 internal/http2/core src/fs/streams.ts
 internal/http2/core src/fs/watchers.ts
+internal/http2/core src/net/addresses_host.ts
+internal/http2/core src/net/addresses.ts
 internal/http2/core src/net/net.ts
 internal/http2/core src/http/http.ts
 internal/http2/core src/crypto/webcrypto.ts
@@ -815,16 +853,22 @@ internal/http2/core src/http2/compat.ts
 dgram src/buffer/buffer.ts
 dgram src/string_decoder/string_decoder.ts
 dgram src/stream/stream.ts
+dgram src/net/addresses_host.ts
+dgram src/net/addresses.ts
 dgram src/net/net.ts
 dgram src/dgram/dgram.ts
 internal/dgram src/buffer/buffer.ts
 internal/dgram src/string_decoder/string_decoder.ts
 internal/dgram src/stream/stream.ts
+internal/dgram src/net/addresses_host.ts
+internal/dgram src/net/addresses.ts
 internal/dgram src/net/net.ts
 internal/dgram src/dgram/dgram.ts
 [.][.]/common/udp src/buffer/buffer.ts
 [.][.]/common/udp src/string_decoder/string_decoder.ts
 [.][.]/common/udp src/stream/stream.ts
+[.][.]/common/udp src/net/addresses_host.ts
+[.][.]/common/udp src/net/addresses.ts
 [.][.]/common/udp src/net/net.ts
 [.][.]/common/udp src/dgram/dgram.ts
 [.][.]/common/udp tools/harness/udp.ts
@@ -1365,6 +1409,22 @@ $required
     FILES="$FILES$required
 "
   done
+fi
+
+# `navigator`, with its locks; and the two base64 functions, which the engine's
+# own take for lenient.
+if printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_])([nN]avigator|LockManager)([^A-Za-z0-9_]|$)|internal/(navigator|locks)'; then
+  FILES="$FILES
+src/web/navigator_host.ts
+src/web/navigator.ts
+"
+fi
+if printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_.])(atob|btoa)[(]'; then
+  case "
+$FILES" in *"
+src/buffer/buffer.ts
+"*) ;; *) FILES="${FILES}src/buffer/buffer.ts
+";; esac
 fi
 
 # `globalThis.crypto.subtle` is this library's (src/crypto/webcrypto.ts), also in

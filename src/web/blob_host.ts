@@ -99,7 +99,3 @@ __webBindings.blob = {
   },
 };
 __webBindings.buffer.kMaxLength = 9007199254740991;
-
-__webDefine("internal/url", function (module: any): void {
-  module.exports = { URL: URL };
-});

@@ -3074,7 +3074,7 @@ function __netServerAddress(self: any): any {
 }
 
 // ---------------------------------------------------------------------------
-// BlockList (`lib/internal/blocklist.js`)
+// Addresses as numbers, for BlockList and SocketAddress (src/net/addresses.ts)
 // ---------------------------------------------------------------------------
 //
 // Pure computation: a list of rules and a membership test. The addresses are
@@ -3138,7 +3138,7 @@ class __NetIpBlocked extends NodeError {
 
 // `options.blockList` must be a `net.BlockList` (`ERR_INVALID_ARG_TYPE`).
 function __netCheckBlockListOption(value: any): any {
-  if (!(value instanceof BlockList)) {
+  if (!__netAddresses.BlockList.isBlockList(value)) {
     throw new ERR_INVALID_ARG_TYPE("options.blockList", "net.BlockList", value);
   }
   return value;
@@ -3150,234 +3150,6 @@ function __netIsBlocked(list: any, address: any, family: any): boolean {
   if (list === null || list === undefined) return false;
   const name: string = String(family).toLowerCase() === "ipv6" || String(family) === "6" ? "ipv6" : "ipv4";
   return list.check(String(address), name) === true;
-}
-
-class BlockList {
-  rules: any = null;
-  // `check` is an own function-valued field rather than a method so that a
-  // caller can replace it on an instance (`test-dgram-blocklist.js` wraps it):
-  // assigning over a class method is a compile error in this engine.
-  check: any = null;
-
-  constructor() {
-    this.rules = [];
-    const self: BlockList = this;
-    this.check = function (address: any, family?: any): boolean {
-      return __netBlockCheck(self, address, family);
-    };
-  }
-
-  addAddress(address: any, family?: any): void {
-    const parsed: any = __netBlockAddress(address, family, "address");
-    this.rules.push({ kind: "address", family: parsed.family, bytes: parsed.bytes });
-  }
-
-  addRange(start: any, end: any, family?: any): void {
-    const first: any = __netBlockAddress(start, family, "start");
-    const last: any = __netBlockAddress(end, family, "end");
-    if (__netCompareBytes(last.bytes, first.bytes) < 0) {
-      throw new ERR_INVALID_ARG_VALUE("start", start, "must come before end");
-    }
-    this.rules.push({
-      kind: "range",
-      family: first.family,
-      bytes: first.bytes,
-      end: last.bytes,
-    });
-  }
-
-  addSubnet(network: any, prefix: any, family?: any): void {
-    const parsed: any = __netBlockAddress(network, family, "network");
-    const bits: number = Number(prefix);
-    const limit: number = parsed.family === "ipv4" ? 32 : 128;
-    if (Number.isNaN(bits) || bits !== Math.floor(bits) || bits < 0 || bits > limit) {
-      throw new ERR_OUT_OF_RANGE("prefix", ">= 0 && <= " + String(limit), prefix);
-    }
-    this.rules.push({
-      kind: "subnet",
-      family: parsed.family,
-      bytes: parsed.bytes,
-      prefix: bits,
-    });
-  }
-
-
-  // Node's inspection surface: one line per rule, in the wording
-  // `test-net-blocklist.js` compares against.
-  get rulesList(): any {
-    const list: any[] = [];
-    for (const rule of this.rules) {
-      const family: string = String(rule.family);
-      if (rule.kind === "address") {
-        list.push("Address: " + family.toUpperCase() + " " + __netFormatBytes(rule.bytes, family));
-      } else if (rule.kind === "range") {
-        list.push(
-          "Range: " +
-            family.toUpperCase() +
-            " " +
-            __netFormatBytes(rule.bytes, family) +
-            "-" +
-            __netFormatBytes(rule.end, family),
-        );
-      } else {
-        list.push(
-          "Subnet: " +
-            family.toUpperCase() +
-            " " +
-            __netFormatBytes(rule.bytes, family) +
-            "/" +
-            String(rule.prefix),
-        );
-      }
-    }
-    return list;
-  }
-}
-
-function __netBlockCheck(list: BlockList, address: any, family?: any): boolean {
-  let probe: any = null;
-  if (__netIsObj(address) && address.address !== undefined) {
-    // A `SocketAddress` is accepted wherever an address string is.
-    probe = __netAddressBytes(address.address, address.family);
-  } else {
-    probe = __netAddressBytes(address, family);
-  }
-  if (probe === null) return false;
-  for (const rule of list.rules) {
-    if (String(rule.family) !== String(probe.family)) continue;
-    if (rule.kind === "address") {
-      if (__netCompareBytes(rule.bytes, probe.bytes) === 0) return true;
-    } else if (rule.kind === "range") {
-      if (
-        __netCompareBytes(probe.bytes, rule.bytes) >= 0 &&
-        __netCompareBytes(probe.bytes, rule.end) <= 0
-      ) {
-        return true;
-      }
-    } else if (__netSamePrefix(rule.bytes, probe.bytes, Number(rule.prefix))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// One address argument of a `BlockList` method, validated the way Node
-// validates it.
-function __netBlockAddress(address: any, family: any, name: string): any {
-  if (__netIsObj(address) && address.address !== undefined) {
-    const parsed: any = __netAddressBytes(address.address, address.family);
-    if (parsed === null) throw new ERR_INVALID_ARG_VALUE(name, address, "must be a valid address");
-    return parsed;
-  }
-  if (typeof address !== "string") {
-    throw new ERR_INVALID_ARG_TYPE(name, ["string", "SocketAddress"], address);
-  }
-  if (family !== undefined && family !== null) {
-    const name2: string = String(family).toLowerCase();
-    if (name2 !== "ipv4" && name2 !== "ipv6") {
-      throw new ERR_INVALID_ARG_VALUE("family", family, "must be one of: ipv4, ipv6");
-    }
-  }
-  const parsed: any = __netAddressBytes(address, family);
-  if (parsed === null) throw new __NetInvalidIpAddress(address);
-  return parsed;
-}
-
-// The canonical text of an address held as bytes.
-function __netFormatBytes(bytes: any, family: string): string {
-  if (family === "ipv4") {
-    return (
-      String(Number(bytes[0])) +
-      "." +
-      String(Number(bytes[1])) +
-      "." +
-      String(Number(bytes[2])) +
-      "." +
-      String(Number(bytes[3]))
-    );
-  }
-  const groups: string[] = [];
-  for (let i = 0; i < 16; i = i + 2) {
-    groups.push((Number(bytes[i]) * 256 + Number(bytes[i + 1])).toString(16));
-  }
-  return groups.join(":");
-}
-
-// ---------------------------------------------------------------------------
-// SocketAddress (`lib/internal/socketaddress.js`)
-// ---------------------------------------------------------------------------
-
-class SocketAddress {
-  address: any = "";
-  family: any = "ipv4";
-  port: any = 0;
-  flowlabel: any = 0;
-
-  constructor(options?: any) {
-    const settings: any = options === undefined || options === null ? {} : options;
-    if (!__netIsObj(settings)) {
-      throw new ERR_INVALID_ARG_TYPE("options", "Object", options);
-    }
-    let family: string =
-      settings.family === undefined || settings.family === null
-        ? "ipv4"
-        : String(settings.family).toLowerCase();
-    if (family !== "ipv4" && family !== "ipv6") {
-      throw new ERR_INVALID_ARG_VALUE("options.family", settings.family, "must be one of: ipv4, ipv6");
-    }
-    const fallback: string = family === "ipv4" ? "127.0.0.1" : "::";
-    const address: string =
-      settings.address === undefined || settings.address === null
-        ? fallback
-        : String(settings.address);
-    if (family === "ipv4" ? !__netIsIPv4(address) : !__netIsIPv6(address)) {
-      throw new ERR_INVALID_ARG_VALUE("options.address", settings.address, "must be a valid address");
-    }
-    const port: number =
-      settings.port === undefined || settings.port === null ? 0 : Number(settings.port);
-    if (Number.isNaN(port) || port !== Math.floor(port) || port < 0 || port > 65535) {
-      throw new ERR_OUT_OF_RANGE("options.port", ">= 0 && <= 65535", settings.port);
-    }
-    const flowlabel: number =
-      settings.flowlabel === undefined || settings.flowlabel === null
-        ? 0
-        : Number(settings.flowlabel);
-    if (Number.isNaN(flowlabel) || flowlabel < 0) {
-      throw new ERR_OUT_OF_RANGE("options.flowlabel", ">= 0", settings.flowlabel);
-    }
-    this.address = address;
-    this.family = family;
-    this.port = port;
-    this.flowlabel = flowlabel;
-  }
-
-  toJSON(): any {
-    return {
-      address: this.address,
-      family: this.family,
-      port: this.port,
-      flowlabel: this.flowlabel,
-    };
-  }
-
-  // `SocketAddress.parse('1.2.3.4:1234')`, Node 22's addition.
-  static parse(input: any): any {
-    const text: string = String(input);
-    if (text.charAt(0) === "[") {
-      const end: number = Number(text.indexOf("]"));
-      if (end === -1) return undefined;
-      const address: string = text.slice(1, end);
-      const rest: string = text.slice(end + 1);
-      const port: number = rest.charAt(0) === ":" ? Number(rest.slice(1)) : 0;
-      if (!__netIsIPv6(address) || Number.isNaN(port)) return undefined;
-      return new SocketAddress({ address: address, family: "ipv6", port: port });
-    }
-    const colon: number = Number(text.lastIndexOf(":"));
-    const address: string = colon === -1 ? text : text.slice(0, colon);
-    const port: number = colon === -1 ? 0 : Number(text.slice(colon + 1));
-    if (!__netIsIPv4(address) || Number.isNaN(port)) return undefined;
-    return new SocketAddress({ address: address, family: "ipv4", port: port });
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3416,8 +3188,8 @@ const __node_net: any = {
   // `net.Stream` is Node's historical alias for `Socket`, still exported and
   // still used by four files in the corpus.
   Stream: Socket,
-  BlockList: BlockList,
-  SocketAddress: SocketAddress,
+  BlockList: __netAddresses.BlockList,
+  SocketAddress: __netAddresses.SocketAddress,
 
   createServer(options?: any, connectionListener?: any): any {
     return __netCreateServer(options, connectionListener);
