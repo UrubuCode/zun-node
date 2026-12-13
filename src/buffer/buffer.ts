@@ -746,3 +746,5 @@ const __node_buffer: any = {
   Blob: Blob,
   File: File,
 };
+
+__libModules.bufferFrom = (bytes: any): any => Buffer.from(bytes);

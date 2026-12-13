@@ -90,8 +90,6 @@
 //     is `""`. `url.parse`'s own IDNA step stays on `punycode.toASCII`,
 //     because that is what `lib/url.js` calls there and the guards around it
 //     are written against exactly that.
-//   * **`fileURLToPathBuffer` is absent**, because `node:buffer` is not
-//     implemented yet (its own module in PLAN.md's roadmap).
 //   * `__urlUnits()` — `charCodeAt(index)` and `slice(from, to)` are O(n) in the
 //     string's length (https://github.com/UrubuCode/zun/issues/12), so every
 //     scan here runs over the code-unit array `split("")` produces, as in
@@ -1858,6 +1856,40 @@ function __urlDomainToUnicode(domain: any): string {
 // (`const { urlToHttpOptions } = require('url')`).
 // ---------------------------------------------------------------------------
 
+// `fileURLToPathBuffer`: the path as bytes, for a name that is not UTF-8. What
+// is percent-encoded is taken as it comes, separators included.
+function __urlToPathBuffer(given: any, options?: any): any {
+  let path: any = given;
+  if (typeof path === "string") path = new URL(path);
+  else if (!__urlIsURL(path)) throw new ERR_INVALID_ARG_TYPE("path", ["string", "URL"], path);
+  if (path.protocol !== "file:") throw new ERR_INVALID_URL_SCHEME("file");
+  const asked: any = options === undefined || options === null ? undefined : options.windows;
+  const windows: boolean = asked === undefined || asked === null ? process.platform === "win32" : asked === true;
+  if (!windows && path.hostname !== "") throw new ERR_INVALID_FILE_URL_HOST(process.platform);
+  let pathname: string = path.pathname;
+  if (windows) {
+    pathname = pathname.replace(/\//g, "\\");
+    if (path.hostname !== "") {
+      pathname = "\\\\" + __urlDomainToUnicode(path.hostname) + pathname;
+    } else {
+      if (!/^\\[A-Za-z]:/.test(pathname)) throw new ERR_INVALID_FILE_URL_PATH("must be absolute", path);
+      pathname = pathname.slice(1);
+    }
+  }
+  const raw: any = new TextEncoder().encode(pathname);
+  const bytes: number[] = [];
+  for (let i: number = 0; i < raw.length; i++) {
+    const code: number = raw[i] === 37 ? parseInt(String.fromCharCode(raw[i + 1], raw[i + 2]), 16) : NaN;
+    if (Number.isNaN(code)) {
+      bytes.push(raw[i]);
+    } else {
+      bytes.push(code);
+      i += 2;
+    }
+  }
+  return __libModules.bufferFrom === undefined ? new Uint8Array(bytes) : __libModules.bufferFrom(bytes);
+}
+
 const url: any = {
   // The original API.
   Url: Url,
@@ -1894,6 +1926,9 @@ const url: any = {
   // Utilities.
   pathToFileURL: function (...rest: any[]): any {
     return __urlPathToFileURL(rest[0], rest[1]);
+  },
+  fileURLToPathBuffer: function (...rest: any[]): any {
+    return __urlToPathBuffer(rest[0], rest[1]);
   },
   fileURLToPath: function (...rest: any[]): string {
     return __urlFileURLToPath(rest[0], rest[1]);

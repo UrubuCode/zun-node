@@ -693,3 +693,13 @@ __webBindings.encoding_binding = {
     return __webDecodeStep(handle === undefined ? { encoding: "windows-1252", engine: new TextDecoder("windows-1252") } : handle, input, true);
   },
 };
+
+// The engine has no `Error.isError` yet.
+if (typeof (Error as any).isError !== "function") {
+  Object.defineProperty(Error, "isError", {
+    value: (value: any): boolean => value instanceof Error || Object.prototype.toString.call(value) === "[object Error]",
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+}
