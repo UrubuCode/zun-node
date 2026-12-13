@@ -45,3 +45,9 @@ test/fixtures/node_modules/no_index/lib/index.js
 test/fixtures/node_modules/no_index/package.json
 test/fixtures/resolve-paths/defined/node_modules/dep/index.js
 test/fixtures/node_modules/node_modules/bar.js
+test/fixtures/module-require-symlink/foo.js
+test/fixtures/module-require-symlink/node_modules/bar/index.js
+test/fixtures/module-require-symlink/node_modules/dep1/index.js
+test/fixtures/module-require-symlink/node_modules/dep1/node_modules/bar/index.js
+test/fixtures/module-require-symlink/node_modules/dep2/index.js
+test/fixtures/module-require-symlink/symlinked.js

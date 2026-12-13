@@ -413,6 +413,12 @@ cluster __node_cluster -
 [.][.]/common/net __node_harness_net -
 internal/test/binding __node_internal_test_binding -
 internal/errors __node_internal_errors -
+internal/fixed_queue __node_internal_fixed_queue -
+internal/priority_queue __node_internal_priority_queue -
+internal/validators __node_internal_validators -
+internal/freelist __node_internal_freelist -
+internal/options __node_internal_options -
+internal/async_hooks __node_internal_async_hooks -
 [.][.]/common/internet __node_harness_internet -
 [.][.]/common/wpt __node_harness_wpt -
 perf_hooks __node_perf_hooks PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming,Performance,createHistogram,monitorEventLoopDelay
@@ -779,6 +785,36 @@ internal/http src/http/parser.ts
 internal/http src/http/agent.ts
 internal/http src/http/host.ts
 internal/http src/http/node.ts
+internal/freelist src/buffer/buffer.ts
+internal/freelist src/string_decoder/string_decoder.ts
+internal/freelist src/stream/stream.ts
+internal/freelist src/net/addresses_host.ts
+internal/freelist src/net/addresses.ts
+internal/freelist src/net/net.ts
+internal/freelist src/http/parser.ts
+internal/freelist src/http/agent.ts
+internal/freelist src/http/host.ts
+internal/freelist src/http/node.ts
+internal/options src/buffer/buffer.ts
+internal/options src/string_decoder/string_decoder.ts
+internal/options src/stream/stream.ts
+internal/options src/net/addresses_host.ts
+internal/options src/net/addresses.ts
+internal/options src/net/net.ts
+internal/options src/http/parser.ts
+internal/options src/http/agent.ts
+internal/options src/http/host.ts
+internal/options src/http/node.ts
+internal/async_hooks src/buffer/buffer.ts
+internal/async_hooks src/string_decoder/string_decoder.ts
+internal/async_hooks src/stream/stream.ts
+internal/async_hooks src/net/addresses_host.ts
+internal/async_hooks src/net/addresses.ts
+internal/async_hooks src/net/net.ts
+internal/async_hooks src/http/parser.ts
+internal/async_hooks src/http/agent.ts
+internal/async_hooks src/http/host.ts
+internal/async_hooks src/http/node.ts
 tls src/buffer/buffer.ts
 tls src/string_decoder/string_decoder.ts
 tls src/stream/stream.ts
@@ -915,7 +951,14 @@ cluster tools/harness/cluster.ts
 internal/test/binding src/dns/dns.ts
 internal/test/binding tools/harness/binding.ts
 internal/errors src/dns/dns.ts
-internal/errors tools/harness/binding.ts
+internal/errors src/internal/host.ts
+internal/errors tools/harness/internal_errors.ts
+internal/fixed_queue src/internal/host.ts
+internal/fixed_queue src/internal/node.ts
+internal/priority_queue src/internal/host.ts
+internal/priority_queue src/internal/node.ts
+internal/validators src/internal/host.ts
+internal/validators src/internal/node.ts
 module src/fs/fs.ts
 module src/module/module.ts
 [.][.]/common/internet tools/harness/internet.ts
@@ -1309,7 +1352,7 @@ function indent(s) { match(s, /^[ ]*/); return RLENGTH }
     n--
   }
   while (n > 0 && ind < ind_of[n]) n--
-  if (line ~ /^[ ]*return([ ;(]|$)/) {
+  if (line ~ /^[ ]*(case [^:]*:[ ]*)?return([ ;(]|$)/) {
     inside = 0
     for (k = 1; k <= n; k++) if (fn_of[k]) inside = 1
     if (!inside) { print 1; exit }
@@ -2686,6 +2729,14 @@ $obj
   perl -ne 'print unless /^\/\/\@\@zun-prelude-begin/ .. /^\/\/\@\@zun-prelude-end/' "$BODY_OUT"
   rm -f "$BODY_OUT"
   if [ "$WRAP_BODY" = 1 ]; then echo "}"; echo "__zunTestBody();"; fi
+  # Loading one of these warns; the warning comes on a later tick.
+  for old in _stream_duplex _stream_passthrough _stream_readable _stream_transform _stream_wrap _stream_writable _tls_common _tls_wrap; do
+    if grep -q "require('$old')" "$SRC"; then
+      case $old in _stream_wrap) code=DEP0125;; _stream_*) code=DEP0193;; *) code=DEP0192;; esac
+      family=${old#_}
+      printf 'process.emitWarning("The %s module is deprecated. Use `node:%s` instead.", "DeprecationWarning", "%s");\n' "$old" "${family%%_*}" "$code"
+    fi
+  done
   echo "// ==== harness epilogue: settle the loop, emit 'exit', check call counts ===="
   echo "__zunHarnessFinish();"
 } > "$OUT"

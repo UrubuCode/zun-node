@@ -146,7 +146,7 @@ fn ip_text(bytes: &[u8]) -> String {
                 .collect::<Vec<_>>()
                 .join(":")
         }
-        _ => hex(bytes),
+        n => format!("<invalid length={n}>"),
     }
 }
 
@@ -340,6 +340,8 @@ fn san_escape(name: &str) -> String {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
+            // So that splitting the list at `, ` never cuts a name.
+            ',' => out.push_str("\\u002c"),
             c if (c as u32) < 0x20 || (c as u32) > 0x7e => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
         }
@@ -509,7 +511,8 @@ fn general_names(der: &[u8], start: usize, end: usize) -> Option<Vec<String>> {
     let mut out = Vec::new();
     for (tag, _, s, e) in children(der, start, end)? {
         let body = &der[s..e];
-        let text = || san_escape(&String::from_utf8_lossy(body));
+        // An IA5String should be ASCII; whatever else is in it shows byte by byte.
+        let text = || san_escape(&body.iter().map(|&b| char::from(b)).collect::<String>());
         match tag {
             0x81 => out.push(format!("email:{}", text())),
             0x82 => out.push(format!("DNS:{}", text())),

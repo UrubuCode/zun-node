@@ -3732,7 +3732,28 @@ function __utilIsArray(value: any): boolean {
   return Array.isArray(value);
 }
 
+function __utilErrnoException(err: any, syscall: any, details: string): any {
+  const code: string = util.getSystemErrorName(err);
+  const error: any = new Error(String(syscall) + " " + code + details);
+  error.errno = err;
+  error.code = code;
+  error.syscall = syscall;
+  return error;
+}
+
 const util: any = {
+  // Deprecated, and still public.
+  _errnoException(err: any, syscall?: any, original?: any): any {
+    return __utilErrnoException(err, syscall, original ? " " + String(original) : "");
+  },
+  _exceptionWithHostPort(err: any, syscall: any, address: any, port?: any, additional?: any): any {
+    let details: string = port && port > 0 ? " " + address + ":" + port : address ? " " + address : "";
+    if (additional) details += " - Local (" + additional + ")";
+    const error: any = __utilErrnoException(err, syscall, details);
+    error.address = address;
+    if (port) error.port = port;
+    return error;
+  },
   // Formatting. `format` and `formatWithOptions` are reached through a
   // forwarding object-literal method rather than a shorthand property: a
   // rest-parameter function read as a property value off an `any` receiver

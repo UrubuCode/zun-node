@@ -62,8 +62,6 @@ class __WebRegistry {
     this.held = new FinalizationRegistry((value: any) => cleanup(value));
   }
   register(target: any, value: any, token?: any): void {
-    // This engine does not watch functions; what hangs on one is never cleaned up.
-    if (typeof target === "function") return;
     if (token === undefined) this.held.register(target, value);
     else this.held.register(target, value, token);
   }
@@ -82,6 +80,10 @@ const __webPrim: any = {
   MathFloor: (n: any): any => Math.floor(n),
   NumberIsFinite: (n: any): any => Number.isFinite(n),
   ObjectHasOwn: (o: any, k: any): any => Object.prototype.hasOwnProperty.call(o, k),
+  ObjectPrototypeHasOwnProperty: (o: any, k: any): any => Object.prototype.hasOwnProperty.call(o, k),
+  ArrayPrototypeFill: (a: any, v: any): any => a.fill(v),
+  ArrayPrototypeIncludes: (a: any, v: any): any => a.includes(v),
+  StringPrototypeTrim: (s: any): any => s.trim(),
   ObjectKeys: (o: any): any => Object.keys(o),
   decodeURIComponent: (text: any): any => decodeURIComponent(text),
   Array: Array,
@@ -254,7 +256,10 @@ __webDefine("internal/errors", function (module: any): void {
     codes: __webCodes,
     $ERR_ILLEGAL_CONSTRUCTOR: __webCodes.ERR_ILLEGAL_CONSTRUCTOR,
     $ERR_INVALID_THIS: __webCodes.ERR_INVALID_THIS,
-    hideStackFrames: (f: any): any => f,
+    hideStackFrames: (f: any): any => {
+      f.withoutStackTrace = f;
+      return f;
+    },
   };
 });
 

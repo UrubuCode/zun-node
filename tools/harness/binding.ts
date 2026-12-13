@@ -34,6 +34,14 @@ const __harnessUvConstants: any = {};
 for (const __harnessUvEntry of util.getSystemErrorMap()) {
   __harnessUvConstants["UV_" + String(__harnessUvEntry[1][0])] = __harnessUvEntry[0];
 }
+__harnessUvConstants.errname = (err: any): string => {
+  const entry: any = util.getSystemErrorMap().get(err);
+  return entry === undefined ? "Unknown system error " + String(err) : entry[0];
+};
+__harnessUvConstants.getErrorMessage = (err: any): string => {
+  const entry: any = util.getSystemErrorMap().get(err);
+  return entry === undefined ? "Unknown system error " + String(err) : entry[1];
+};
 
 // `internalBinding('buffer')` — opened (and only opened) by
 // `test-process-binding.js`. Each member is the realm `Buffer`'s own
@@ -91,16 +99,6 @@ const __node_internal_test_binding: any = {
     throw new Error("internalBinding: " + String(name) + " is not served by the harness");
   },
   primordials: {},
-};
-
-const __node_internal_errors: any = {
-  DNSException: DNSException,
-  codes: {
-    ERR_INVALID_ARG_TYPE: ERR_INVALID_ARG_TYPE,
-    ERR_INVALID_ARG_VALUE: ERR_INVALID_ARG_VALUE,
-    ERR_MISSING_ARGS: ERR_MISSING_ARGS,
-    ERR_OUT_OF_RANGE: ERR_OUT_OF_RANGE,
-  },
 };
 
 process.emitWarning(

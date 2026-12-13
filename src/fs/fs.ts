@@ -2288,6 +2288,10 @@ const fs: any = {
     return __fsOpendirSync(path, options);
   },
   readSync(fd: any, buffer: any, offset?: any, length?: any, position?: any): number {
+    // With three arguments the third is the options.
+    if (arguments.length <= 3 && offset !== undefined && offset !== null && (typeof offset !== "object" || Array.isArray(offset))) {
+      throw new ERR_INVALID_ARG_TYPE("options", "Object", offset);
+    }
     return __fsReadSync(fd, buffer, offset, length, position);
   },
   readdirSync(path: any, options?: any): any[] {

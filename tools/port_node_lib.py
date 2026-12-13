@@ -155,6 +155,13 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, enumerable:
 Object.defineProperty(globalThis, "Navigator", { value: Navigator, writable: true, configurable: true, enumerable: false });
 """
 
+INTERNAL = ["internal/fixed_queue", "internal/priority_queue", "internal/validators"]
+INTERNAL_TAIL = """
+const __node_internal_fixed_queue: any = __webRequire("internal/fixed_queue");
+const __node_internal_priority_queue: any = __webRequire("internal/priority_queue");
+const __node_internal_validators: any = __webRequire("node:internal/validators");
+"""
+
 HTTP = ["internal/freelist", "internal/http", "_http_incoming", "_http_common", "_http_outgoing", "_http_client", "_http_server"]
 HTTP_TAIL = """
 const IncomingMessage: any = __webRequire("_http_incoming").IncomingMessage;
@@ -162,6 +169,9 @@ const OutgoingMessage: any = __webRequire("_http_outgoing").OutgoingMessage;
 const ClientRequest: any = __webRequire("_http_client").ClientRequest;
 const ServerResponse: any = __webRequire("_http_server").ServerResponse;
 const __HttpServer: any = __webRequire("_http_server").Server;
+const __node_internal_freelist: any = __webRequire("internal/freelist");
+const __node_internal_options: any = __webRequire("internal/options");
+const __node_internal_async_hooks: any = __webRequire("internal/async_hooks");
 const __httpWebCommon: any = __webRequire("_http_common");
 const __httpWebServer: any = __webRequire("_http_server");
 const __httpWebOutgoing: any = __webRequire("_http_outgoing");
@@ -474,5 +484,11 @@ if __name__ == "__main__":
     write(os.path.join(here, "streams.ts"), sys.argv[1], STREAMS, STREAMS_TAIL)
     write(os.path.join(here, "blob.ts"), sys.argv[1], BLOB, BLOB_TAIL)
     write(os.path.join(here, "..", "http", "node.ts"), sys.argv[1], HTTP, HTTP_TAIL)
+    path = os.path.join(here, "..", "internal", "node.ts")
+    write(path, sys.argv[1], INTERNAL, INTERNAL_TAIL)
+    # The registry has validators of its own by then.
+    text = open(path, encoding="utf-8").read()
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.replace('__webDefine("internal/validators"', '__webDefine("node:internal/validators"'))
     write(os.path.join(here, "navigator.ts"), sys.argv[1], NAVIGATOR, NAVIGATOR_TAIL)
     write(os.path.join(here, "..", "net", "addresses.ts"), sys.argv[1], ADDRESSES, ADDRESSES_TAIL)
