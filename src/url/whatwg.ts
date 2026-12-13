@@ -2272,17 +2272,20 @@ class NodeURL {
     return new NodeURL(__WU_WRAP, parsed, null);
   }
 
-  // Node installs these two onto `URL` at bootstrap, over `node:buffer`'s
-  // `Blob`. `Blob` is not implemented here, so the argument check — which is
-  // the whole of what Node's own `test-url-revokeobjecturl.js` asserts — is
-  // reproduced and the operation itself is the declared gap.
+  // `node:buffer`'s `Blob` is src/web/blob.ts', which a bundle carries when its
+  // script names one; without it there is no object to make a URL for.
   static createObjectURL(blob?: any): string {
     if (blob === undefined) throw new ERR_MISSING_ARGS("blob");
-    throw new ERR_INVALID_ARG_TYPE("blob", "Blob", blob);
+    const lib: any = __libModules.blob;
+    if (lib === undefined || !lib.isBlob(blob)) throw new ERR_INVALID_ARG_TYPE("obj", "Blob", blob);
+    const id: string = crypto.randomUUID();
+    __webBindings.blob.storeDataObject(id, blob[lib.kHandle], blob.size, blob.type);
+    return "blob:nodedata:" + id;
   }
 
   static revokeObjectURL(id?: any): void {
     if (id === undefined) throw new ERR_MISSING_ARGS("url");
+    if (__webBindings.blob !== undefined) __webBindings.blob.revokeObjectURL(String(id));
   }
 }
 

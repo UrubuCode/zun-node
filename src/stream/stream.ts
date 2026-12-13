@@ -1122,6 +1122,7 @@ function __sIsReadableFinished(stream: any, strict?: any): any {
 
 function __sIsReadable(stream: any): any {
   if (!__sIsObj(stream)) return null;
+  if (stream[Symbol.for("nodejs.stream.readable")] !== undefined) return stream[Symbol.for("nodejs.stream.readable")];
   if (typeof stream.readable !== "boolean") return null;
   if (__sIsDestroyed(stream) === true) return false;
   return (
@@ -1215,12 +1216,14 @@ function __sWillEmitClose(stream: any): any {
 
 function __sIsDisturbed(stream: any): boolean {
   if (!__sIsObj(stream)) return false;
+  if (__sIsWebStream(stream)) return stream[Symbol.for("nodejs.stream.disturbed")] === true;
   if (stream.__sForcedDisturbed === true) return true;
   return stream.readableDidRead === true || stream.readableAborted === true;
 }
 
 function __sIsErrored(stream: any): boolean {
   if (!__sIsObj(stream)) return false;
+  if (__sIsWebStream(stream)) return stream[Symbol.for("nodejs.stream.errored")] === true;
   const r: any = stream._readableState;
   const w: any = stream._writableState;
   if (stream.readableErrored !== undefined && stream.readableErrored !== null) return true;
@@ -4089,7 +4092,8 @@ function __sEos(stream: any, options: any, callback: any): any {
 // A WHATWG stream has a closed promise; without the prelude globals this is
 // only reachable for an object a test built itself.
 function __sEosWeb(stream: any, options: any, callback: any): any {
-  const closed: any = stream.closed;
+  const held: any = stream[Symbol.for("nodejs.webstream.isClosedPromise")];
+  const closed: any = held !== undefined ? held.promise : stream.closed;
   if (closed !== undefined && closed !== null && __sDuck(closed, "then")) {
     closed.then(
       function (): void {
@@ -5432,39 +5436,41 @@ async function __sOpReduce(stream: any, reducer: any, initialValue: any, options
 // The web-stream adapters
 //
 // `Readable.toWeb`/`fromWeb`, `Writable.toWeb`/`fromWeb` and
-// `Duplex.toWeb`/`fromWeb` need `ReadableStream`/`WritableStream`/
-// `TransformStream`, and this engine has no such prelude global (checked
-// against crates/zun_prelude/builtin). They throw rather than half-working, so
-// a test that needs them reports a missing capability instead of a wrong
-// answer — the same choice `tools/harness/common.ts` makes for `vm`.
+// `Duplex.toWeb`/`fromWeb` are src/web/streams.ts', which a bundle carries when
+// its script names a web stream.
 // ---------------------------------------------------------------------------
 
 function __sNoWebStreams(name: string): any {
-  throw new ERR_METHOD_NOT_IMPLEMENTED(name + " (no WHATWG stream globals in this runtime)");
+  throw new ERR_METHOD_NOT_IMPLEMENTED(name);
+}
+
+function __sWebAdapters(): any {
+  const adapters: any = __libModules.webAdapters;
+  return adapters === undefined ? __sNoWebStreams("web streams") : adapters;
 }
 
 function __sReadableFromWeb(readableStream: any, options?: any): any {
-  return __sNoWebStreams("Readable.fromWeb()");
+  return __sWebAdapters().newStreamReadableFromReadableStream(readableStream, options);
 }
 
 function __sReadableToWeb(streamReadable: any, options?: any): any {
-  return __sNoWebStreams("Readable.toWeb()");
+  return __sWebAdapters().newReadableStreamFromStreamReadable(streamReadable, options);
 }
 
 function __sWritableFromWeb(writableStream: any, options?: any): any {
-  return __sNoWebStreams("Writable.fromWeb()");
+  return __sWebAdapters().newStreamWritableFromWritableStream(writableStream, options);
 }
 
 function __sWritableToWeb(streamWritable: any): any {
-  return __sNoWebStreams("Writable.toWeb()");
+  return __sWebAdapters().newWritableStreamFromStreamWritable(streamWritable);
 }
 
 function __sDuplexFromWeb(pair: any, options?: any): any {
-  return __sNoWebStreams("Duplex.fromWeb()");
+  return __sWebAdapters().newStreamDuplexFromReadableWritablePair(pair, options);
 }
 
 function __sDuplexToWeb(duplex: any): any {
-  return __sNoWebStreams("Duplex.toWeb()");
+  return __sWebAdapters().newReadableWritablePairFromDuplex(duplex);
 }
 
 // ---------------------------------------------------------------------------
@@ -5510,29 +5516,46 @@ const __node_stream_web: any = {
   DecompressionStream: undefined,
 };
 
-// `stream/consumers`: the little promise helpers over a readable.
+// `stream/consumers`, after Node's lib/stream/consumers.js: over a Node stream,
+// a web stream or any async iterable.
+async function __sConsumeChunks(stream: any): Promise<any> {
+  const chunks: any[] = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return chunks;
+}
+
+async function __sConsumeText(stream: any): Promise<any> {
+  const decoder: any = new TextDecoder();
+  let out: string = "";
+  for await (const chunk of stream) {
+    if (typeof chunk === "string") out += chunk;
+    else out += decoder.decode(chunk, { stream: true });
+  }
+  return out + decoder.decode();
+}
+
+async function __sConsumeBlob(stream: any): Promise<any> {
+  const chunks: any[] = await __sConsumeChunks(stream);
+  return new (__libModules.blob.Blob)(chunks);
+}
+
 const __node_stream_consumers: any = {
   async arrayBuffer(stream: any): Promise<any> {
-    return __sNoWebStreams("stream/consumers.arrayBuffer()");
+    const whole: any = await __sConsumeBlob(stream);
+    return whole.arrayBuffer();
   },
   async blob(stream: any): Promise<any> {
-    return __sNoWebStreams("stream/consumers.blob()");
+    return __sConsumeBlob(stream);
   },
   async buffer(stream: any): Promise<any> {
-    const chunks: any[] = await __sOpToArray(stream, undefined);
-    return __sJoinChunks(chunks);
+    const whole: any = await __node_stream_consumers.arrayBuffer(stream);
+    return Buffer.from(whole);
   },
   async text(stream: any): Promise<any> {
-    const chunks: any[] = await __sOpToArray(stream, undefined);
-    let out = "";
-    for (const chunk of chunks) out = out + __sChunkToString(chunk, "utf8");
-    return out;
+    return __sConsumeText(stream);
   },
   async json(stream: any): Promise<any> {
-    const chunks: any[] = await __sOpToArray(stream, undefined);
-    let out = "";
-    for (const chunk of chunks) out = out + __sChunkToString(chunk, "utf8");
-    return JSON.parse(out);
+    return JSON.parse(await __sConsumeText(stream));
   },
 };
 

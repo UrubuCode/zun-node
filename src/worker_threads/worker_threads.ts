@@ -697,6 +697,21 @@ function __wtCloneValue(value: any, moved: any[], replacements: any[], seen: any
   const already: any = __wtCloneLookup(seen, clones, value);
   if (already !== undefined) return already;
 
+  // `markTransferMode`: an object that says how it is cloned, or that it cannot.
+  const mode: any = value[__kWebTransferMode];
+  if (mode !== undefined) {
+    if ((Number(mode) & 2) === 0) {
+      throw __wtDataCloneError((Number(mode) & 1) !== 0
+        ? "Object that needs transfer was found in message but not listed in transferList"
+        : __wtObjectLabel(value) + " could not be cloned.");
+    }
+    const { data, deserializeInfo } = value[__webBindings.symbols.messaging_clone_symbol]();
+    const copy: any = __webDeserialize(deserializeInfo, data);
+    seen.push(value);
+    clones.push(copy);
+    return copy;
+  }
+
   // A host object that knows how to copy itself (Node's `kClone` protocol:
   // `X509Certificate`, `KeyObject`) supplies its own clone.
   if (typeof value === "object" && typeof value.__zunClone === "function") {
@@ -1244,6 +1259,7 @@ function __wtTransferPort(port: any): any {
 function __wtPrepareTransfer(port: any, list: any[]): any[] {
   const ports: any[] = [];
   const buffers: any[] = [];
+  const objects: any[] = [];
   for (const item of list) {
     if (item instanceof __WtMessagePort) {
       if (item === port) throw __wtDataCloneError("Transfer list contains source port");
@@ -1272,13 +1288,15 @@ function __wtPrepareTransfer(port: any, list: any[]): any[] {
       buffers.push(item);
       continue;
     }
-    // Anything else is not transferable. Node's list is longer -- a `Blob`, an
-    // `X509Certificate`, a `FileHandle`, any `JSTransferable` -- and every one
-    // of those is either absent from this runtime or reached through the
-    // `internal/worker/js_transferable` protocol, which is an internal surface.
+    // A web stream, an AbortSignal: what `markTransferMode` let through.
+    const mode: any = __wtIsObjectLike(item) ? item[__kWebTransferMode] : undefined;
+    if (mode !== undefined && (Number(mode) & 1) !== 0) {
+      objects.push(item);
+      continue;
+    }
     throw __wtDataCloneError(__wtObjectLabel(item) + " could not be cloned.");
   }
-  return [ports, buffers];
+  return [ports, buffers, objects];
 }
 
 // The two argument forms `MessagePort.prototype.postMessage` accepts, resolved
@@ -1319,6 +1337,15 @@ function ERR_INVALID_ARG_TYPE_MESSAGE(message: string): any {
   return error;
 }
 
+class __WtPacked {
+  info: string;
+  data: any;
+  constructor(info: string, data: any) {
+    this.info = info;
+    this.data = data;
+  }
+}
+
 function __wtPortPostMessage(port: any, value: any, options: any): void {
   const list: any[] = __wtResolveTransferList(options);
   const prepared: any[] = __wtPrepareTransfer(port, list);
@@ -1340,6 +1367,16 @@ function __wtPortPostMessage(port: any, value: any, options: any): void {
     __wtDetachedBuffers.set(item, true);
     moved.push(item);
     replacements.push(__wtCopyBuffer(item));
+  }
+  const remote: boolean = (port.__wtLink !== null && port.__wtLink !== undefined) ||
+    (target !== null && target !== undefined && target.__wtForward !== null && target.__wtForward !== undefined);
+  for (const item of prepared[2]) {
+    const s: any = __webBindings.symbols;
+    if (typeof item[s.messaging_transfer_list_symbol] === "function") item[s.messaging_transfer_list_symbol]();
+    const { data, deserializeInfo } = item[s.messaging_transfer_symbol]();
+    moved.push(item);
+    // In another process it is rebuilt from the two, where it arrives.
+    replacements.push(remote ? new __WtPacked(deserializeInfo, data) : __webDeserialize(deserializeInfo, data));
   }
 
   let data: any = undefined;
@@ -2364,6 +2401,9 @@ function __wtEncodeValue(value: any, seen: any[], link: any): any {
   const id = Number(seen.length);
   seen.push(value);
 
+  if (value instanceof __WtPacked) {
+    return { $: "js", i: id, t: value.info, v: __wtEncodeValue(value.data, seen, link) };
+  }
   // A `KeyObject` or a `CryptoKey`, when `node:crypto` is in the program.
   if (__libModules.packKey !== undefined) {
     const record: any = __libModules.packKey(value);
@@ -2472,6 +2512,11 @@ function __wtDecodeValue(tree: any, refs: any[], link: any): any {
     return -0;
   }
   if (tag === "n") return BigInt(String(tree.v));
+  if (tag === "js") {
+    const copy: any = __webDeserialize(String(tree.t), __wtDecodeValue(tree.v, refs, link));
+    refs[Number(tree.i)] = copy;
+    return copy;
+  }
   if (tag === "key") {
     const record: any = __wtDecodeValue(tree.v, refs, link);
     const key: any = __libModules.unpackKey === undefined ? record : __libModules.unpackKey(record);
@@ -3233,3 +3278,4 @@ const __node_worker_threads: any = {
 // A worker process turns this module into the worker's view of it.
 __wtBootWorker(__node_worker_threads);
 Object.defineProperty(__WtMessageEvent, "name", { value: "MessageEvent", configurable: true });
+__libModules.MessageChannel = __zunMessageChannel;

@@ -70,6 +70,9 @@ class __WebRegistry {
   }
 }
 
+// The promises of `PromiseWithResolvers` that nobody has settled.
+const __webPending: WeakSet<any> = new WeakSet();
+
 const __webPrim: any = {
   Array: Array,
   ArrayBuffer: ArrayBuffer,
@@ -140,11 +143,30 @@ const __webPrim: any = {
   PromiseWithResolvers: (): any => {
     const out: any = {};
     out.promise = new Promise(function (resolve: any, reject: any): void {
-      out.resolve = resolve;
-      out.reject = reject;
+      out.resolve = (value: any): void => {
+        __webPending.delete(out.promise);
+        resolve(value);
+      };
+      out.reject = (reason: any): void => {
+        __webPending.delete(out.promise);
+        reject(reason);
+      };
     });
+    __webPending.add(out.promise);
     return out;
   },
+  RegExpPrototypeExec: (re: any, text: any): any => re.exec(text),
+  RegExpPrototypeSymbolReplace: (re: any, text: any, by: any): any => String(text).replace(re, by),
+  StringFromCharCodeApply: (codes: any): any => String.fromCharCode(...codes),
+  StringPrototypeCharAt: (s: any, i: any): any => s.charAt(i),
+  StringPrototypeCharCodeAt: (s: any, i: any): any => s.charCodeAt(i),
+  StringPrototypeIndexOf: (s: any, what: any, from: any): any => s.indexOf(what, from),
+  StringPrototypeSlice: (s: any, from: any, to: any): any => s.slice(from, to),
+  StringPrototypeSplit: (s: any, by: any, most: any): any => s.split(by, most),
+  StringPrototypeToLowerCase: (s: any): any => s.toLowerCase(),
+  StringPrototypeToUpperCase: (s: any): any => s.toUpperCase(),
+  StringPrototypeToWellFormed: (s: any): any => s.toWellFormed(),
+  SafeStringPrototypeSearch: (s: any, re: any): any => String(s).search(re),
   ReflectApply: (f: any, self: any, args: any): any => f.apply(self, args),
   ReflectConstruct: (c: any, args: any, t: any): any =>
     t === undefined ? Reflect.construct(c, args) : Reflect.construct(c, args, t),
@@ -225,6 +247,7 @@ __webDefine("internal/util", function (module: any): void {
     customInspectSymbol: Symbol.for("nodejs.util.inspect.custom"),
     kEmptyObject: __WEB_EMPTY,
     kEnumerableProperty: { __proto__: null, enumerable: true },
+    SideEffectFreeRegExpPrototypeSymbolReplace: (re: any, text: any, by: any): any => String(text).replace(re, by),
     getConstructorOf: (o: any): any => {
       while (o) {
         const d: any = Object.getOwnPropertyDescriptor(o, "constructor");
@@ -334,6 +357,10 @@ __webDefine("timers", function (module: any): void {
   };
 });
 
+__webDefine("internal/constants", function (module: any): void {
+  module.exports = { EOL: process.platform === "win32" ? "\r\n" : "\n" };
+});
+
 // ---------------------------------------------------------------------------
 // Bindings
 // ---------------------------------------------------------------------------
@@ -364,6 +391,11 @@ __webBindings.messaging = {
     return __webRequire("internal/per_context/domexception").DOMException;
   },
 };
+
+__webDefine("internal/worker/io", function (module: any): void {
+  const Channel: any = __libModules.MessageChannel;
+  module.exports = { MessageChannel: Channel !== undefined ? Channel : MessageChannel };
+});
 
 __webDefine("internal/worker/js_transferable", function (module: any): void {
   const s: any = __webBindings.symbols;
@@ -398,29 +430,147 @@ function __webAdoptHandler(target: any, name: string): void {
   }
 }
 
-// The engine's `structuredClone` knows nothing of the classes of this library:
-// one that says how it is cloned (`kClone`, as DOMException does) is rebuilt
-// from what it answers.
+// The engine's `structuredClone` knows nothing of the classes of this library.
+// A value that holds one, or that comes with a transfer list, is walked here:
+// `kClone`, `kTransfer` and `kDeserialize` say what becomes of such an object.
 const __webEngineClone: any = (globalThis as any).structuredClone;
 
-function __webStructuredClone(value: any, options?: any): any {
-  const s: any = __webBindings.symbols;
-  const transfer: any = options === undefined || options === null ? undefined : options.transfer;
-  if (value !== null && typeof value === "object") {
-    const mode: any = value[__kWebTransferMode];
-    if (mode !== undefined && transfer !== undefined && Array.from(transfer).includes(value) && (mode & 1) === 0) {
-      throw new __web.DOMException("Value not transferable", "DataCloneError");
-    }
-    if (mode !== undefined && (mode & 2) !== 0 && typeof value[s.messaging_clone_symbol] === "function") {
-      const { data, deserializeInfo } = value[s.messaging_clone_symbol]();
-      const copy: any = new (__webCloneTargets[deserializeInfo]())();
-      copy[s.messaging_deserialize_symbol](data);
-      return copy;
-    }
-  }
-  return options === undefined ? __webEngineClone(value) : __webEngineClone(value, options);
+function __webCloneError(message: string): any {
+  return new __web.DOMException(message, "DataCloneError");
 }
 
-const __webCloneTargets: any = {
-  "internal/worker/clone_dom_exception:DOMException": (): any => __web.DOMException,
-};
+function __webHasMarked(value: any, seen: any): boolean {
+  if (value === null || typeof value !== "object" || seen.has(value)) return false;
+  seen.add(value);
+  if (value[__kWebTransferMode] !== undefined) return true;
+  if (value instanceof Map) {
+    for (const [k, v] of value as any) if (__webHasMarked(k, seen) || __webHasMarked(v, seen)) return true;
+    return false;
+  }
+  if (value instanceof Set) {
+    for (const v of value as any) if (__webHasMarked(v, seen)) return true;
+    return false;
+  }
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return false;
+  for (const k of Object.keys(value)) if (__webHasMarked(value[k], seen)) return true;
+  return false;
+}
+
+// `module:Constructor`, as a `deserializeInfo` names what rebuilds an object.
+function __webDeserialize(info: string, data: any): any {
+  const at: number = info.indexOf(":");
+  const id: string = info.slice(0, at);
+  const lib: any = id === "internal/worker/clone_dom_exception" ? __web : __webRequire(id);
+  const Target: any = lib[info.slice(at + 1)];
+  const copy: any = new Target();
+  copy[__webBindings.symbols.messaging_deserialize_symbol](data);
+  return copy;
+}
+
+function __webCloneInto(value: any, done: any): any {
+  if (value === null || (typeof value !== "object" && typeof value !== "function" && typeof value !== "symbol")) return value;
+  if (typeof value === "symbol" || typeof value === "function") throw __webCloneError(String(value) + " could not be cloned.");
+  if (done.has(value)) return done.get(value);
+  const s: any = __webBindings.symbols;
+  const mode: any = value[__kWebTransferMode];
+  if (mode !== undefined) {
+    if ((mode & 2) === 0) {
+      throw __webCloneError(mode === 0 ? "Cannot clone object of unsupported type." : "Object that needs transfer was found in message but not listed in transferList");
+    }
+    const { data, deserializeInfo } = value[s.messaging_clone_symbol]();
+    const copy: any = __webDeserialize(deserializeInfo, data);
+    done.set(value, copy);
+    return copy;
+  }
+  let out: any = undefined;
+  if (Array.isArray(value)) {
+    out = new Array(value.length);
+  } else if (value instanceof Map) {
+    out = new Map();
+    done.set(value, out);
+    for (const [k, v] of value as any) out.set(__webCloneInto(k, done), __webCloneInto(v, done));
+    return out;
+  } else if (value instanceof Set) {
+    out = new Set();
+    done.set(value, out);
+    for (const v of value as any) out.add(__webCloneInto(v, done));
+    return out;
+  } else if (ArrayBuffer.isView(value)) {
+    const buffer: any = __webCloneInto(value.buffer, done);
+    const Kind: any = (globalThis as any)[Object.prototype.toString.call(value).slice(8, -1)];
+    out = new Kind(buffer, value.byteOffset, value instanceof DataView ? value.byteLength : (value as any).length);
+    done.set(value, out);
+    return out;
+  } else if (Object.prototype.toString.call(value) !== "[object Object]" && !(value instanceof Error && __webHasMarked(value, new Set()))) {
+    out = __webEngineClone(value);
+    done.set(value, out);
+    return out;
+  } else {
+    out = {};
+  }
+  done.set(value, out);
+  for (const k of Object.keys(value)) out[k] = __webCloneInto(value[k], done);
+  return out;
+}
+
+function __webStructuredClone(...args: any[]): any {
+  if (args.length === 0) throw new __webCodes.ERR_MISSING_ARGS("The value argument must be specified");
+  const value: any = args[0];
+  const webidl: any = __webRequire("internal/webidl");
+  if (webidl.converters.StructuredSerializeOptions === undefined) {
+    webidl.converters.StructuredSerializeOptions = webidl.createDictionaryConverter([
+      { key: "transfer", converter: webidl.converters["sequence<object>"], defaultValue: (): any => [] },
+    ]);
+  }
+  const { transfer } = webidl.converters.StructuredSerializeOptions(args[1], {
+    __proto__: null,
+    prefix: "Failed to execute 'structuredClone'",
+    context: "Options",
+  });
+  if (transfer.length === 0 && !__webHasMarked(value, new Set())) return __webEngineClone(value);
+  const s: any = __webBindings.symbols;
+  const done: any = new Map();
+  const given: any = new Set();
+  for (const one of transfer) {
+    if (given.has(one)) throw __webCloneError("ArrayBuffer occurs in the transfer list more than once");
+    given.add(one);
+    const mode: any = one[__kWebTransferMode];
+    if (mode !== undefined) {
+      if ((mode & 1) === 0) throw __webCloneError("Value not transferable");
+    } else if (one instanceof ArrayBuffer) {
+      if ((one as any).detached === true) throw __webCloneError("An ArrayBuffer is detached and could not be cloned.");
+    } else if (!__webIsPort(one)) {
+      throw __webCloneError("Found invalid object in transferList");
+    }
+  }
+  for (const one of transfer) {
+    if (one[__kWebTransferMode] !== undefined) {
+      if (typeof one[s.messaging_transfer_list_symbol] === "function") one[s.messaging_transfer_list_symbol]();
+      const { data, deserializeInfo } = one[s.messaging_transfer_symbol]();
+      done.set(one, __webDeserialize(deserializeInfo, data));
+    } else if (!(one instanceof ArrayBuffer)) {
+      done.set(one, one);
+    }
+  }
+  // The buffers last: what is walked before may still look into one.
+  const buffers: any[] = transfer.filter((one: any): any => one instanceof ArrayBuffer);
+  for (const one of buffers) done.set(one, one.slice(0));
+  const out: any = __webCloneInto(value, done);
+  for (const one of buffers) one.transfer();
+  return out;
+}
+
+function __webIsPort(value: any): boolean {
+  return Object.prototype.toString.call(value) === "[object MessagePort]" || value instanceof MessagePort ||
+    (value !== null && typeof value === "object" && value.constructor !== undefined && String(value.constructor.name).endsWith("MessagePort"));
+}
+
+// `port.onmessage = f`, which the engine writes past the accessor of a port.
+function __webOnMessage(port: any, type: string, listener: any): void {
+  if (port.__wtHandlers === undefined) {
+    port["on" + type] = listener;
+    return;
+  }
+  port.__wtHandlers[type] = listener === undefined ? null : listener;
+  if (listener !== undefined) port.ref();
+}

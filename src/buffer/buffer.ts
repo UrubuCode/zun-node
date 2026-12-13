@@ -663,16 +663,10 @@ function __bufTranscodeEncode(units: number[], to: string): number[] {
 // `Blob` and `File` are the engine prelude's globals (Node's
 // `buffer.Blob` is `globalThis.Blob` too), so nothing is declared here.
 
-// `buffer.resolveObjectURL(id)`. There is no `URL.createObjectURL` registry in
-// this engine, so every id is an unregistered one — for which Node also
-// answers `undefined`. Node validates nothing here: `lib/internal/blob.js`
-// stringifies the argument and answers `undefined` for anything it cannot
-// resolve, so `resolveObjectURL(1)` is `undefined` rather than a throw.
+// `buffer.resolveObjectURL(id)`: what `URL.createObjectURL` registered.
 function __bufResolveObjectURL(id: any): any {
-  // Node's coercion, kept because it is observable for an argument with a
-  // throwing `toString`; the string itself has nothing to resolve against.
-  String(id);
-  return undefined;
+  const text: string = String(id);
+  return __libModules.blob === undefined ? undefined : __libModules.blob.resolveObjectURL(text);
 }
 
 // `validateNumber(value, 'INSPECT_MAX_BYTES', 0)` from

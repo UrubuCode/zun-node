@@ -1662,3 +1662,4 @@ function __zInstallLegacyConstants(target: any, constants: any): void {
 }
 
 __zInstallLegacyConstants(__node_zlib, __zConstants);
+__libModules.zlib = __node_zlib;

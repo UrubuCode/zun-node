@@ -1464,6 +1464,9 @@ function __utilFormatRaw(ctx: any, value: any, recurseTimes: number): string {
     braces = [prefixBase + " {", "}"];
   }
 
+  // Node answers for an empty body before it looks at the depth.
+  if (Number(ctx.depth) < 0 && kind === "object" && Reflect.ownKeys(value).length === 0) return braces[0] + braces[1];
+
   // Past the depth limit a value collapses to `[<its kind>]`: `[Array]`,
   // `[Object]`, `[Map]`, `[Set]`, `[Promise]`, `[Foo]` for a class instance. A
   // `RegExp`, a `Date` and an `Error` keep their own one-line form, as in Node.
@@ -3789,53 +3792,17 @@ function __paTokenize(args: any, options: any, strict: boolean, allowPositionals
 // AbortSignal helpers
 // ===========================================================================
 
-// `util.aborted(signal, resource)` — a promise that settles when the signal
-// aborts. Node keeps a weak reference to `resource`; there is no observable
-// difference here beyond the lifetime, which this engine does not expose.
+// All three are `internal/abort_controller`'s (src/web/events.ts).
 function aborted(signal: any, resource: any): any {
-  // `validateAbortSignal(signal, 'signal')`: anything without an `aborted` flag
-  // is rejected.
-  if (
-    signal === undefined || signal === null ||
-    typeof signal !== "object" || typeof signal.aborted !== "boolean"
-  ) {
-    throw new ERR_INVALID_ARG_TYPE("signal", "AbortSignal", signal);
-  }
-  __utilValidateObject(resource, "resource");
-  return new Promise(function (resolve: any, reject: any): any {
-    if (signal.aborted === true) {
-      resolve(undefined);
-      return undefined;
-    }
-    // Registered exactly as `events.addAbortListener` registers one: a bare
-    // function expression, three operands. A `functionBox` record is rejected
-    // here with "call did not resolve to a method", so this is the one place in
-    // the file that hands a raw callable across an `any` boundary.
-    const onAbort: any = function (event: any): void {
-      resolve(undefined);
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    return undefined;
-  });
+  return __webAbort.aborted(signal, resource);
 }
 
-// `transferableAbortSignal` / `transferableAbortController` mark a signal as
-// transferable across a `MessagePort`. There are no worker threads and no
-// structured-clone transfer list in this runtime, so the mark is recorded on the
-// signal (which is what `kTransfer` is in Node) and the value handed back
-// unchanged — the observable behaviour inside one thread.
 function transferableAbortSignal(signal: any): any {
-  if (signal === undefined || signal === null || typeof signal.aborted !== "boolean") {
-    throw new ERR_INVALID_ARG_TYPE("signal", "AbortSignal", signal);
-  }
-  signal["__zunTransferable"] = true;
-  return signal;
+  return __webAbort.transferableAbortSignal(signal);
 }
 
 function transferableAbortController(): any {
-  const controller: any = new __web.AbortController();
-  transferableAbortSignal(controller.signal);
-  return controller;
+  return __webAbort.transferableAbortController();
 }
 
 // ===========================================================================

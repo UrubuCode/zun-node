@@ -369,6 +369,13 @@ internal/linkedlist __node_internal_linkedlist -
 internal/event_target __node_internal_event_target -
 internal/abort_controller __node_internal_abort_controller -
 internal/webidl __node_internal_webidl -
+internal/blob __node_internal_blob -
+internal/worker/js_transferable __node_internal_js_transferable -
+internal/webstreams/util __node_internal_webstreams_util -
+internal/webstreams/adapters __node_internal_webstreams_adapters -
+internal/webstreams/readablestream __node_internal_webstreams_readablestream -
+internal/webstreams/writablestream __node_internal_webstreams_writablestream -
+internal/webstreams/transformstream __node_internal_webstreams_transformstream -
 v8 __node_v8 Serializer,Deserializer,DefaultSerializer,DefaultDeserializer,GCProfiler
 tty __node_tty ReadStream,WriteStream
 internal/tty __node_internal_tty -
@@ -967,6 +974,26 @@ DECLARE_DERIVED_FIELDS='
     push @edits, [$open + 1, " " . join(" ", map { "$_;" } @names)] if @names;
     pos($src) = $open + 1;
   }
+  # A class without a base declares the fields it assigns.
+  while ($src =~ /\bclass(?:\s+(?!extends\b)[A-Za-z_\$][\w\$]*)?\s*\{/g) {
+    my $open = pos($src) - 1;
+    my ($depth, $i, $len) = (0, $open, length($src));
+    for (; $i < $len; $i++) {
+      my $c = substr($src, $i, 1);
+      if ($c eq "{") { $depth++; }
+      elsif ($c eq "}") { $depth--; last if $depth == 0; }
+    }
+    my $body = substr($src, $open + 1, $i - $open - 1);
+    my (%seen, @names);
+    while ($body =~ /\bthis\.([A-Za-z_\$][\w\$]*)\s*(?:=(?!=)|\+\+|--|[-+]=)/g) {
+      my $n = $1;
+      next if $seen{$n}++;
+      next if $body =~ /^\s*(?:static\s+|async\s+|get\s+|set\s+|\*\s*)*\Q$n\E\s*[(=;:]/m;
+      push @names, $n;
+    }
+    push @edits, [$open + 1, " " . join(" ", map { "$_: any;" } @names)] if @names;
+    pos($src) = $open + 1;
+  }
   for my $e (sort { $b->[0] <=> $a->[0] } @edits) { substr($src, $e->[0], 0) = $e->[1]; }
   print $src;
 '
@@ -1315,6 +1342,29 @@ $required
   esac
 fi
 
+# The web streams (src/web/streams.ts), in a script that names one. With them,
+# `zlib` for the two compressing ones and the ports a transferred stream uses.
+WANTS_WEB_STREAMS=no
+if printf '%s' "$SRC_TEXT" | grep -Eq '(Readable|Writable|Transform|Compression|Encoder|Decoder)Stream([^A-Za-z]|$)|QueuingStrategy|internal/(webstreams|blob)|stream/web|stream/consumers|(^|[^A-Za-z0-9_.])(Blob|File)([^A-Za-z0-9_]|\$)|openAsBlob|ObjectURL|[.](toWeb|fromWeb)[^A-Za-z]'; then
+  WANTS_WEB_STREAMS=yes
+  WEB_FILES="src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts"
+  if [ -n "${ZUN_NODE_EXT:-}" ]; then
+    case "$SRC_TEXT" in *ompressionStream*) WEB_FILES="$WEB_FILES src/zlib/zlib.ts";; esac
+  fi
+  # A stream that is transferred goes on over a pair of ports.
+  if [ -n "${ZUN_NODE_EXT:-}" ]; then
+    case "$SRC_TEXT" in *structuredClone*|*postMessage*|*MessageChannel*|*kTransfer*) WEB_FILES="$WEB_FILES src/worker_threads/worker_threads.ts";; esac
+  fi
+  for required in $WEB_FILES src/web/streams_host.ts src/web/streams.ts src/web/blob_host.ts src/web/blob.ts; do
+    case "
+$FILES" in *"
+$required
+"*) continue;; esac
+    FILES="$FILES$required
+"
+  done
+fi
+
 # `globalThis.crypto.subtle` is this library's (src/crypto/webcrypto.ts), also in
 # a script that never requires `crypto`.
 if [ -n "${ZUN_NODE_EXT:-}" ]; then
@@ -1594,6 +1644,10 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # `new X`, `instanceof X` and `extends X` resolve to the prelude's class
   # whatever the name is bound to, so there they are read off `__web`.
   printf '%s\n' "s#\(\(^\|[^A-Za-z0-9_\$.]\)\(new\|instanceof\|extends\)[[:space:]]\{1,\}\)\(Event\|CustomEvent\|EventTarget\|AbortController\|AbortSignal\|DOMException\)\([^A-Za-z0-9_\$]\|\$\)#\1__web.\4\5#g"
+  if [ "$WANTS_WEB_STREAMS" = yes ]; then
+    printf '%s\n' "s#\(\(^\|[^A-Za-z0-9_\$.]\)\(new\|instanceof\|extends\)[[:space:]]\{1,\}\)\(ReadableStream\|ReadableStreamDefaultReader\|ReadableStreamBYOBReader\|ReadableStreamBYOBRequest\|ReadableByteStreamController\|ReadableStreamDefaultController\|WritableStream\|WritableStreamDefaultWriter\|WritableStreamDefaultController\|TransformStream\|TransformStreamDefaultController\|ByteLengthQueuingStrategy\|CountQueuingStrategy\|TextEncoderStream\|TextDecoderStream\|CompressionStream\|DecompressionStream\|Blob\|File\)\([^A-Za-z0-9_\$]\|\$\)#\1__web.\4\5#g"
+    printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)\(ReadableStream\|ReadableStreamDefaultReader\|ReadableStreamBYOBReader\|ReadableStreamBYOBRequest\|ReadableByteStreamController\|ReadableStreamDefaultController\|WritableStream\|WritableStreamDefaultWriter\|WritableStreamDefaultController\|TransformStream\|TransformStreamDefaultController\|ByteLengthQueuingStrategy\|CountQueuingStrategy\|TextEncoderStream\|TextDecoderStream\|CompressionStream\|DecompressionStream\|Blob\|File\)\.\([A-Za-z]\)#\1__web.\2.\3#g"
+  fi
   # The bare name is the engine's, the property this library's.
   if ! grep -Eq "(const|let|var|function)[[:space:]]+structuredClone|[{,][[:space:]]*structuredClone[[:space:]]*[},]" "$SRC"; then
     printf '%s\n' "s#\(^\|[^'\"\`A-Za-z0-9_\$.]\)structuredClone(#\1__webStructuredClone(#g"

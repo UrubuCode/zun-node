@@ -42,6 +42,9 @@ __web.CustomEvent = __webEventTarget.CustomEvent;
 __web.EventTarget = __webEventTarget.EventTarget;
 __web.AbortController = __webAbort.AbortController;
 __web.AbortSignal = __webAbort.AbortSignal;
+const __node_internal_abort_controller: any = __webAbort;
+const __node_internal_webidl: any = __webRequire("internal/webidl");
+const __node_internal_js_transferable: any = __webRequire("internal/worker/js_transferable");
 (globalThis as any).structuredClone = __webStructuredClone;
 for (const name of Object.keys(__web)) {
   Object.defineProperty(__web[name], "name", { value: name, configurable: true });
@@ -49,11 +52,104 @@ for (const name of Object.keys(__web)) {
 }
 """
 
+STREAMS = [
+    "internal/webstreams/util",
+    "internal/webstreams/queuingstrategies",
+    "internal/webstreams/readablestream",
+    "internal/webstreams/writablestream",
+    "internal/webstreams/transformstream",
+    "internal/webstreams/encoding",
+    "internal/webstreams/adapters",
+    "internal/webstreams/compression",
+    "internal/webstreams/transfer",
+]
+STREAMS_TAIL = """
+__web.ReadableStream = __webRequire("internal/webstreams/readablestream").ReadableStream;
+__web.ReadableStreamDefaultReader = __webRequire("internal/webstreams/readablestream").ReadableStreamDefaultReader;
+__web.ReadableStreamBYOBReader = __webRequire("internal/webstreams/readablestream").ReadableStreamBYOBReader;
+__web.ReadableStreamBYOBRequest = __webRequire("internal/webstreams/readablestream").ReadableStreamBYOBRequest;
+__web.ReadableByteStreamController = __webRequire("internal/webstreams/readablestream").ReadableByteStreamController;
+__web.ReadableStreamDefaultController = __webRequire("internal/webstreams/readablestream").ReadableStreamDefaultController;
+__web.WritableStream = __webRequire("internal/webstreams/writablestream").WritableStream;
+__web.WritableStreamDefaultWriter = __webRequire("internal/webstreams/writablestream").WritableStreamDefaultWriter;
+__web.WritableStreamDefaultController = __webRequire("internal/webstreams/writablestream").WritableStreamDefaultController;
+__web.TransformStream = __webRequire("internal/webstreams/transformstream").TransformStream;
+__web.TransformStreamDefaultController = __webRequire("internal/webstreams/transformstream").TransformStreamDefaultController;
+__web.ByteLengthQueuingStrategy = __webRequire("internal/webstreams/queuingstrategies").ByteLengthQueuingStrategy;
+__web.CountQueuingStrategy = __webRequire("internal/webstreams/queuingstrategies").CountQueuingStrategy;
+__web.TextEncoderStream = __webRequire("internal/webstreams/encoding").TextEncoderStream;
+__web.TextDecoderStream = __webRequire("internal/webstreams/encoding").TextDecoderStream;
+__web.CompressionStream = __webRequire("internal/webstreams/compression").CompressionStream;
+__web.DecompressionStream = __webRequire("internal/webstreams/compression").DecompressionStream;
+for (const name of Object.keys(__web)) {
+  if (__node_stream_web[name] === undefined && !(name in __node_stream_web)) continue;
+  __node_stream_web[name] = __web[name];
+  Object.defineProperty(__web[name], "name", { value: name, configurable: true });
+  Object.defineProperty(globalThis, name, { value: __web[name], writable: true, configurable: true, enumerable: false });
+}
+const ReadableStream: any = __web.ReadableStream;
+const ReadableStreamDefaultReader: any = __web.ReadableStreamDefaultReader;
+const ReadableStreamBYOBReader: any = __web.ReadableStreamBYOBReader;
+const ReadableStreamBYOBRequest: any = __web.ReadableStreamBYOBRequest;
+const ReadableByteStreamController: any = __web.ReadableByteStreamController;
+const ReadableStreamDefaultController: any = __web.ReadableStreamDefaultController;
+const WritableStream: any = __web.WritableStream;
+const WritableStreamDefaultWriter: any = __web.WritableStreamDefaultWriter;
+const WritableStreamDefaultController: any = __web.WritableStreamDefaultController;
+const TransformStream: any = __web.TransformStream;
+const TransformStreamDefaultController: any = __web.TransformStreamDefaultController;
+const ByteLengthQueuingStrategy: any = __web.ByteLengthQueuingStrategy;
+const CountQueuingStrategy: any = __web.CountQueuingStrategy;
+const TextEncoderStream: any = __web.TextEncoderStream;
+const TextDecoderStream: any = __web.TextDecoderStream;
+const CompressionStream: any = __web.CompressionStream;
+const DecompressionStream: any = __web.DecompressionStream;
+const __node_internal_webstreams_util: any = __webRequire("internal/webstreams/util");
+const __node_internal_webstreams_adapters: any = __webRequire("internal/webstreams/adapters");
+const __node_internal_webstreams_readablestream: any = __webRequire("internal/webstreams/readablestream");
+const __node_internal_webstreams_writablestream: any = __webRequire("internal/webstreams/writablestream");
+const __node_internal_webstreams_transformstream: any = __webRequire("internal/webstreams/transformstream");
+__libModules.webAdapters = __webRequire("internal/webstreams/adapters");
+"""
+
+BLOB = ["internal/blob", "internal/file"]
+BLOB_TAIL = """
+__web.Blob = __webRequire("internal/blob").Blob;
+__web.File = __webRequire("internal/file").File;
+for (const name of ["Blob", "File"]) {
+  Object.defineProperty(__web[name], "name", { value: name, configurable: true });
+  Object.defineProperty(globalThis, name, { value: __web[name], writable: true, configurable: true, enumerable: false });
+}
+const __node_internal_blob: any = __webRequire("internal/blob");
+__libModules.blob = __node_internal_blob;
+(__node_buffer as any).Blob = __web.Blob;
+(__node_buffer as any).File = __web.File;
+"""
+
 # The classes declared here under a name the engine's prelude has too.
-TAKEN = "Event|CustomEvent|EventTarget|AbortController|AbortSignal|DOMException"
+TAKEN = ("Event|CustomEvent|EventTarget|AbortController|AbortSignal|DOMException|TextEncoder|TextDecoder|"
+         "MessageChannel|ReadableStream|ReadableStreamDefaultReader|ReadableStreamDefaultController|"
+         "WritableStream|WritableStreamDefaultWriter|TransformStream|Blob|File")
 
 # (file, old, new): each must be found.
 EDITS = [
+    # A static method under a symbol is not found.
+    ("internal/abort_controller", "  return AbortController[kMakeTransferable]();", "  const controller: any = new AbortController();\n  markTransferMode(controller.signal, false, true);\n  return controller;"),
+    # `for await` only finds a method declared as one.
+    ("internal/webstreams/readablestream", "  [SymbolAsyncIterator]: {\n    __proto__: null,\n    configurable: true,\n    enumerable: false,\n    writable: true,\n    value: ReadableStream.prototype.values,\n  },\n", ""),
+    ("internal/webstreams/readablestream", "  [kInspect](depth, options) {\n    return customInspect(depth, options, this[kType], {\n      locked: this.locked,",
+     "  [SymbolAsyncIterator](options) {\n    return this.values(options);\n  }\n\n  [kInspect](depth, options) {\n    return customInspect(depth, options, this[kType], {\n      locked: this.locked,"),
+    ("internal/webstreams/readablestream", "view.constructor.BYTES_PER_ELEMENT", "view.BYTES_PER_ELEMENT"),
+    ("internal/webstreams/util", "ReflectGet(view.constructor.prototype, 'buffer', view)", "view.buffer"),
+    ("internal/webstreams/util", "ReflectGet(view.constructor.prototype, 'byteLength', view)", "view.byteLength"),
+    ("internal/webstreams/util", "ReflectGet(view.constructor.prototype, 'byteOffset', view)", "view.byteOffset"),
+    ("internal/blob", "let ReadableStream;\n", ""),
+    ("internal/blob", "  ReadableStream ??=\n    require('internal/webstreams/readablestream').ReadableStream;\n  return new ReadableStream(options);",
+     "  const streams: any = require('internal/webstreams/readablestream');\n  return new streams.ReadableStream(options);"),
+    # A rest parameter of an async function arrives wrapped once more.
+    ("internal/webstreams/util", "async function invokePromiseCallback(fn, thisArg, ...args) {\n  return FunctionPrototypeCall(fn, thisArg, ...args);\n}",
+     "function invokePromiseCallback(fn, thisArg, ...args) {\n  return new Promise((resolve) => resolve(FunctionPrototypeApply(fn, thisArg, args)));\n}"),
+    ("internal/webstreams/util", "  FunctionPrototypeCall,\n", "  FunctionPrototypeApply,\n  FunctionPrototypeCall,\n"),
     ("internal/event_target", "  kWeakHandler,\n", "  kWeakHandler,\n  kTarget,\n"),
     ("internal/event_target", "  [kHybridDispatch](nodeValue, type, event) {\n", "  [kHybridDispatch](nodeValue, type, event) {\n    __webAdoptHandler(this, 'on' + String(type));\n"),
     # An async arrow's rest parameter arrives without its elements.
@@ -66,6 +162,9 @@ EDITS = [
     ("internal/event_target", "EventEmitter.setMaxListeners(n, this);", "__eventsSetMaxListeners(n, [this]);"),
     ("internal/per_context/domexception", "} = privateSymbols;", "} = __webBindings.util.privateSymbols;"),
     ("internal/per_context/domexception", "} = perIsolateSymbols;", "} = __webBindings.symbols;"),
+    ("internal/webstreams/adapters", "const error = new TypeError(", "const error: any = new TypeError("),
+    ("internal/webstreams/adapters", "const req = new WriteWrap", "const req: any = new WriteWrap"),
+    ("internal/webstreams/adapters", "const req = new ShutdownWrap", "const req: any = new ShutdownWrap"),
     ("internal/event_target", "const w = new Error(", "const w: any = new Error("),
     ("internal/per_context/domexception", "self[transfer_mode_private_symbol] = kCloneable;",
      "__webPrivate(self, transfer_mode_private_symbol, kCloneable);"),
@@ -117,8 +216,10 @@ def rewrite_parameters(text):
         close = text.find("\n%s}" % m.group(1), end)
         body = text[end + 3:close + 1]
         counts = "arguments.length" in body and all(re.match(r"[\w$]+( = |$)", p) for p in params)
-        late = [p for p in params if re.match(r"[\w$]+ = ", p) and not PLAIN.search(p.split(" = ", 1)[1])]
-        if not counts and not late:
+        late = [p for p in params if re.match(r"[\w$]+ = ", p) and not PLAIN.match(p.split(" = ", 1)[1])]
+        # A parameter after one with a default has to be optional itself.
+        loose = any(" = " in p and i + 1 < len(params) and re.match(r"[\w$]+$", params[i + 1]) for i, p in enumerate(params))
+        if not counts and not late and not loose:
             continue
         pad, lines = m.group(1) + "  ", []
         if counts:
@@ -126,19 +227,32 @@ def rewrite_parameters(text):
                 name, _, default = p.partition(" = ")
                 value = "$args[%d]" % i
                 if default and default != "undefined":
-                    value += " === undefined ? %s : %s" % (default, value)
+                    value += " === undefined ? (%s) : %s" % (default, value)
                 lines.append("%slet %s: any = %s;\n" % (pad, name, value))
             params = ["...$args: any[]"]
             body = body.replace("arguments.length", "$args.length")
         else:
             for p in late:
                 name, _, default = p.partition(" = ")
-                lines.append("%slet %s: any = $%s === undefined ? %s : $%s;\n" % (pad, name, name, default, name))
+                lines.append("%slet %s: any = $%s === undefined ? (%s) : $%s;\n" % (pad, name, name, default, name))
             # Not assigned in place: a closure would go on seeing `undefined`.
             params = ["$" + p.partition(" = ")[0] + "?: any" if p in late else p for p in params]
+            params = [p + "?: any" if re.match(r"[\w$]+$", p) and any(" = " in q or "?" in q for q in params[:i]) else p
+                      for i, p in enumerate(params)]
         out.append(text[at:m.start()] + m.group(1) + m.group(2) + "(" + ", ".join(params) + ") {\n" + "".join(lines) + body)
         at = close + 1
     return "".join(out) + text[at:]
+
+
+def constructors(text):
+    """`new f()` does not find a function declared inside another one; it does
+    find a function expression, so `f` becomes a variable holding one.
+    """
+    names = [n for n in re.findall(r"(?m)^function (\w+)\(", text) if re.search(r"\bnew %s\(" % n, text)]
+    for n in names:
+        text = re.sub(r"(?ms)^function %s\((.*?)^\}$" % n,
+                      lambda m: "%s = function (this: any%s};" % (n, (", " if m.group(1)[0] != ")" else "") + m.group(1)), text, count=1)
+    return "".join("let %s: any;\n" % n for n in names) + text
 
 
 def port(checkout, name):
@@ -151,6 +265,8 @@ def port(checkout, name):
                 sys.exit("%s: no %r" % (name, old))
             text = text.replace(old, new)
     text = re.sub(r"\brequire\(", "__req(", text)
+    # The global itself, so that `[Symbol.asyncIterator]` is seen for what it is.
+    text = re.sub(r"(?m)^  Symbol,\n", "", text, count=1)
     text = text.replace("= primordials;", "= __webPrim;")
     # `new X` resolves to a class of the bundle before a local binding of that
     # name, so the error codes go under names no class has.
@@ -168,8 +284,16 @@ def port(checkout, name):
     text = re.sub(r"(?<![\w$.'`/#])(%s)(?=\.\w|[,);])" % TAKEN, r"$\1", text)
     text = re.sub(r"(?<![\w$.'`/#])(setTimeout|clearTimeout|setImmediate|queueMicrotask)(?=[,(])", r"$\1", text)
     lists = r"const \{[^=]*?\} = (?:__req|internalBinding|require)\(|module\.exports = \{.*?\n\};"
-    text = re.sub(lists, lambda m: re.sub(r"(?<!: )\$(%s)\b" % (TAKEN + "|setTimeout|clearTimeout|setImmediate|queueMicrotask"), r"\1: $\1", m.group(0)), text, flags=re.S)
+    names = TAKEN + "|setTimeout|clearTimeout|setImmediate|queueMicrotask"
+    text = re.sub(lists, lambda m: re.sub(r"(?<![\w$.'/])(?<!: )\$?(%s)\b(?!['/:])" % names, r"\1: $\1", m.group(0)), text, flags=re.S)
     text = rewrite_parameters(text)
+    text = constructors(text)
+    # `for await` finds a method only under the well-known symbol spelled out.
+    text = text.replace("[SymbolAsyncIterator](", "[Symbol.asyncIterator](")
+    # See __webOnMessage in src/web/runtime.ts.
+    text = text.replace("port.onmessage = undefined;", "__webOnMessage(port, 'message', undefined);")
+    text = re.sub(r"(?ms)^( *)port\.on(message|messageerror) = (\(.*?^\1\});$",
+                  lambda m: "%s__webOnMessage(port, '%s', %s);" % (m.group(1), m.group(2), m.group(3)), text)
     text = re.sub(r"//@(\d+)@", lambda m: notes[int(m.group(1))], text)
     # Indented: the bundler takes what starts a line for the bundle's own.
     text = re.sub(r"(?m)^(?=.)", "  ", text)
@@ -186,3 +310,5 @@ def write(path, checkout, names, tail):
 if __name__ == "__main__":
     here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "web")
     write(os.path.join(here, "events.ts"), sys.argv[1], EVENTS, EVENTS_TAIL)
+    write(os.path.join(here, "streams.ts"), sys.argv[1], STREAMS, STREAMS_TAIL)
+    write(os.path.join(here, "blob.ts"), sys.argv[1], BLOB, BLOB_TAIL)

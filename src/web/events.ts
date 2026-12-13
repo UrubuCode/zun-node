@@ -225,7 +225,6 @@ __webDefine("internal/webidl", function (module: any, exports: any, __req: any, 
     ObjectPrototypeIsPrototypeOf,
     SafeSet,
     String,
-    Symbol,
     SymbolIterator,
     TypeError,
   } = __webPrim;
@@ -315,7 +314,7 @@ __webDefine("internal/webidl", function (module: any, exports: any, __req: any, 
 
   // https://webidl.spec.whatwg.org/#abstract-opdef-converttoint
   function convertToInt(name, value, bitLength, $options?: any) {
-    let options: any = $options === undefined ? kEmptyObject : $options;
+    let options: any = $options === undefined ? (kEmptyObject) : $options;
     const { signed = false, enforceRange = false, clamp = false } = options;
 
     let upperBound;
@@ -413,7 +412,7 @@ __webDefine("internal/webidl", function (module: any, exports: any, __req: any, 
   converters['sequence<object>'] = createSequenceConverter(converters.object);
 
   function codedTypeError(message, $errorProperties?: any) {
-    let errorProperties: any = $errorProperties === undefined ? kEmptyObject : $errorProperties;
+    let errorProperties: any = $errorProperties === undefined ? (kEmptyObject) : $errorProperties;
     // eslint-disable-next-line no-restricted-syntax
     const err = new TypeError(message);
     ObjectAssign(err, errorProperties);
@@ -421,7 +420,7 @@ __webDefine("internal/webidl", function (module: any, exports: any, __req: any, 
   }
 
   function makeException(message, $opts?: any) {
-    let opts: any = $opts === undefined ? kEmptyObject : $opts;
+    let opts: any = $opts === undefined ? (kEmptyObject) : $opts;
     const prefix = opts.prefix ? opts.prefix + ': ' : '';
     const context = opts.context?.length === 0 ?
       '' : (opts.context ?? 'Value') + ' ';
@@ -618,7 +617,6 @@ __webDefine("internal/event_target", function (module: any, exports: any, __req:
     SafeWeakRef,
     SafeWeakSet,
     String,
-    Symbol,
     SymbolFor,
     SymbolToStringTag,
   } = __webPrim;
@@ -727,8 +725,8 @@ __webDefine("internal/event_target", function (module: any, exports: any, __req:
 
     initEvent(...$args: any[]) {
       let type: any = $args[0];
-      let bubbles: any = $args[1] === undefined ? false : $args[1];
-      let cancelable: any = $args[2] === undefined ? false : $args[2];
+      let bubbles: any = $args[1] === undefined ? (false) : $args[1];
+      let cancelable: any = $args[2] === undefined ? (false) : $args[2];
       if ($args.length === 0)
         throw new $ERR_MISSING_ARGS('type');
 
@@ -939,7 +937,7 @@ __webDefine("internal/event_target", function (module: any, exports: any, __req:
   class $CustomEvent extends $Event {
     constructor(...$args: any[]) {
       let type: any = $args[0];
-      let options: any = $args[1] === undefined ? kEmptyObject : $args[1];
+      let options: any = $args[1] === undefined ? (kEmptyObject) : $args[1];
       if ($args.length === 0)
         throw new $ERR_MISSING_ARGS('type');
       super(type, options);
@@ -1129,7 +1127,7 @@ __webDefine("internal/event_target", function (module: any, exports: any, __req:
     addEventListener(...$args: any[]) {
       let type: any = $args[0];
       let listener: any = $args[1];
-      let options: any = $args[2] === undefined ? kEmptyObject : $args[2];
+      let options: any = $args[2] === undefined ? (kEmptyObject) : $args[2];
       if (!isEventTarget(this))
         throw new $ERR_INVALID_THIS('EventTarget');
       if ($args.length < 2)
@@ -1227,7 +1225,7 @@ __webDefine("internal/event_target", function (module: any, exports: any, __req:
     removeEventListener(...$args: any[]) {
       let type: any = $args[0];
       let listener: any = $args[1];
-      let options: any = $args[2] === undefined ? kEmptyObject : $args[2];
+      let options: any = $args[2] === undefined ? (kEmptyObject) : $args[2];
       if (!isEventTarget(this))
         throw new $ERR_INVALID_THIS('EventTarget');
       if ($args.length < 2)
@@ -1600,7 +1598,7 @@ __webDefine("internal/event_target", function (module: any, exports: any, __req:
   }
 
   function defineEventHandler(emitter, name, $event?: any) {
-    let event: any = $event === undefined ? name : $event;
+    let event: any = $event === undefined ? (name) : $event;
     // 8.1.5.1 Event handlers - basically `on[eventName]` attributes
     const propName = `on${name}`;
     function get() {
@@ -1683,7 +1681,6 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
     SafeFinalizationRegistry,
     SafeSet,
     SafeWeakRef,
-    Symbol,
     SymbolToStringTag,
   } = __webPrim;
 
@@ -1832,7 +1829,7 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
   class $AbortSignal extends $EventTarget {
 
     constructor(dontThrowSymbol = undefined, $init?: any) {
-      let init: any = $init === undefined ? kEmptyObject : $init;
+      let init: any = $init === undefined ? (kEmptyObject) : $init;
       if (dontThrowSymbol !== kDontThrowSymbol) {
         throw new $ERR_ILLEGAL_CONSTRUCTOR();
       }
@@ -1877,7 +1874,7 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
     }
 
     static abort($reason?: any) {
-      let reason: any = $reason === undefined ? new $DOMException('This operation was aborted', 'AbortError') : $reason;
+      let reason: any = $reason === undefined ? (new $DOMException('This operation was aborted', 'AbortError')) : $reason;
       return new $AbortSignal(kDontThrowSymbol, { aborted: true, reason });
     }
 
@@ -2038,11 +2035,11 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
         return;
       }
 
-      port.onmessage = ({ data }) => {
+      __webOnMessage(port, 'message', ({ data }) => {
         abortSignal(this, data);
         port.close();
-        port.onmessage = undefined;
-      };
+        __webOnMessage(port, 'message', undefined);
+      });
       // The receiving port, by itself, should never keep the event loop open.
       // The unref() has to be called *after* setting the onmessage handler.
       port.unref();
@@ -2140,7 +2137,7 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
     }
 
     abort($reason?: any) {
-      let reason: any = $reason === undefined ? new $DOMException('This operation was aborted', 'AbortError') : $reason;
+      let reason: any = $reason === undefined ? (new $DOMException('This operation was aborted', 'AbortError')) : $reason;
       abortSignal(this.#signal ??= new $AbortSignal(kDontThrowSymbol), reason);
     }
 
@@ -2165,7 +2162,9 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
   }
 
   function transferableAbortController() {
-    return AbortController[kMakeTransferable]();
+    const controller: any = new $AbortController();
+    markTransferMode(controller.signal, false, true);
+    return controller;
   }
 
   async function aborted(signal, resource) {
@@ -2221,6 +2220,9 @@ __web.CustomEvent = __webEventTarget.CustomEvent;
 __web.EventTarget = __webEventTarget.EventTarget;
 __web.AbortController = __webAbort.AbortController;
 __web.AbortSignal = __webAbort.AbortSignal;
+const __node_internal_abort_controller: any = __webAbort;
+const __node_internal_webidl: any = __webRequire("internal/webidl");
+const __node_internal_js_transferable: any = __webRequire("internal/worker/js_transferable");
 (globalThis as any).structuredClone = __webStructuredClone;
 for (const name of Object.keys(__web)) {
   Object.defineProperty(__web[name], "name", { value: name, configurable: true });

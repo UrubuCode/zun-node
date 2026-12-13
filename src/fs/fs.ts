@@ -2759,6 +2759,16 @@ const fs: any = {
     });
   },
 
+  // The file is read when the blob is (src/web/blob_host.ts).
+  openAsBlob(path: any, options?: any): any {
+    const given: any = options === undefined ? {} : options;
+    __evValidateObject(given, "options");
+    const type: any = given.type ? given.type : "";
+    if (typeof type !== "string") throw new ERR_INVALID_ARG_TYPE("options.type", "string", type);
+    const file: string = __fsGetValidatedPath(path);
+    return Promise.resolve(__libModules.blob.createBlobFromFilePath(file, { type: type }));
+  },
+
   // ---- the two streams, which live in src/fs/streams.ts -------------------
   //
   // `fs.ReadStream`/`fs.WriteStream` stand on `node:stream`, and this file has
@@ -2785,9 +2795,6 @@ const fs: any = {
   },
 
   // ---- the gaps, named rather than absent --------------------------------
-  openAsBlob(path: any, options?: any): any {
-    throw new ERR_METHOD_NOT_IMPLEMENTED("fs.openAsBlob");
-  },
 
   // `fs._toUnixTimestamp` is internal, and Node's own
   // test-fs-timestamp-parsing-error.js reads it off the module.
