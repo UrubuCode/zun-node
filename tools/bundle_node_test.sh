@@ -552,49 +552,73 @@ string_decoder src/buffer/buffer.ts
 string_decoder src/string_decoder/string_decoder.ts
 stream src/buffer/buffer.ts
 stream src/string_decoder/string_decoder.ts
-stream src/stream/stream.ts
+stream src/stream/host.ts
+stream src/stream/node.ts
+stream src/stream/tail.ts
 internal/streams/state src/buffer/buffer.ts
 internal/streams/state src/string_decoder/string_decoder.ts
-internal/streams/state src/stream/stream.ts
+internal/streams/state src/stream/host.ts
+internal/streams/state src/stream/node.ts
+internal/streams/state src/stream/tail.ts
 stream/promises src/buffer/buffer.ts
 stream/promises src/string_decoder/string_decoder.ts
-stream/promises src/stream/stream.ts
+stream/promises src/stream/host.ts
+stream/promises src/stream/node.ts
+stream/promises src/stream/tail.ts
 stream/web src/buffer/buffer.ts
 stream/web src/string_decoder/string_decoder.ts
-stream/web src/stream/stream.ts
+stream/web src/stream/host.ts
+stream/web src/stream/node.ts
+stream/web src/stream/tail.ts
 stream/consumers src/buffer/buffer.ts
 stream/consumers src/string_decoder/string_decoder.ts
-stream/consumers src/stream/stream.ts
+stream/consumers src/stream/host.ts
+stream/consumers src/stream/node.ts
+stream/consumers src/stream/tail.ts
 _stream_readable src/buffer/buffer.ts
 _stream_readable src/string_decoder/string_decoder.ts
-_stream_readable src/stream/stream.ts
+_stream_readable src/stream/host.ts
+_stream_readable src/stream/node.ts
+_stream_readable src/stream/tail.ts
 internal/streams/add-abort-signal src/buffer/buffer.ts
 internal/streams/add-abort-signal src/string_decoder/string_decoder.ts
-internal/streams/add-abort-signal src/stream/stream.ts
+internal/streams/add-abort-signal src/stream/host.ts
+internal/streams/add-abort-signal src/stream/node.ts
+internal/streams/add-abort-signal src/stream/tail.ts
 crypto src/buffer/buffer.ts
 crypto src/string_decoder/string_decoder.ts
-crypto src/stream/stream.ts
+crypto src/stream/host.ts
+crypto src/stream/node.ts
+crypto src/stream/tail.ts
 crypto src/crypto/webcrypto.ts
 crypto src/crypto/crypto.ts
 internal/crypto/x509 src/buffer/buffer.ts
 internal/crypto/x509 src/string_decoder/string_decoder.ts
-internal/crypto/x509 src/stream/stream.ts
+internal/crypto/x509 src/stream/host.ts
+internal/crypto/x509 src/stream/node.ts
+internal/crypto/x509 src/stream/tail.ts
 internal/crypto/x509 src/crypto/webcrypto.ts
 internal/crypto/x509 src/crypto/crypto.ts
 internal/crypto/util src/buffer/buffer.ts
 internal/crypto/util src/string_decoder/string_decoder.ts
-internal/crypto/util src/stream/stream.ts
+internal/crypto/util src/stream/host.ts
+internal/crypto/util src/stream/node.ts
+internal/crypto/util src/stream/tail.ts
 internal/crypto/util src/crypto/webcrypto.ts
 internal/crypto/util src/crypto/crypto.ts
 [.][.]/common/crypto src/buffer/buffer.ts
 [.][.]/common/crypto src/string_decoder/string_decoder.ts
-[.][.]/common/crypto src/stream/stream.ts
+[.][.]/common/crypto src/stream/host.ts
+[.][.]/common/crypto src/stream/node.ts
+[.][.]/common/crypto src/stream/tail.ts
 [.][.]/common/crypto src/crypto/webcrypto.ts
 [.][.]/common/crypto src/crypto/crypto.ts
 [.][.]/common/crypto tools/harness/crypto_common.ts
 zlib src/buffer/buffer.ts
 zlib src/string_decoder/string_decoder.ts
-zlib src/stream/stream.ts
+zlib src/stream/host.ts
+zlib src/stream/node.ts
+zlib src/stream/tail.ts
 zlib src/zlib/zlib.ts
 test src/test/test.ts
 test src/test/mock.ts
@@ -606,36 +630,48 @@ vm src/vm/vm.ts
 punycode src/punycode/deprecation.ts
 fs src/buffer/buffer.ts
 fs src/string_decoder/string_decoder.ts
-fs src/stream/stream.ts
+fs src/stream/host.ts
+fs src/stream/node.ts
+fs src/stream/tail.ts
 fs src/fs/fs.ts
 fs src/fs/streams.ts
 fs src/fs/watchers.ts
 internal/fs/utils src/buffer/buffer.ts
 internal/fs/utils src/string_decoder/string_decoder.ts
-internal/fs/utils src/stream/stream.ts
+internal/fs/utils src/stream/host.ts
+internal/fs/utils src/stream/node.ts
+internal/fs/utils src/stream/tail.ts
 internal/fs/utils src/fs/fs.ts
 internal/fs/utils src/fs/streams.ts
 internal/fs/utils src/fs/watchers.ts
 internal/fs/utils src/fs/internal.ts
 internal/fs/promises src/buffer/buffer.ts
 internal/fs/promises src/string_decoder/string_decoder.ts
-internal/fs/promises src/stream/stream.ts
+internal/fs/promises src/stream/host.ts
+internal/fs/promises src/stream/node.ts
+internal/fs/promises src/stream/tail.ts
 internal/fs/promises src/fs/fs.ts
 internal/fs/promises src/fs/streams.ts
 internal/fs/promises src/fs/watchers.ts
 fs/promises src/buffer/buffer.ts
 fs/promises src/string_decoder/string_decoder.ts
-fs/promises src/stream/stream.ts
+fs/promises src/stream/host.ts
+fs/promises src/stream/node.ts
+fs/promises src/stream/tail.ts
 fs/promises src/fs/fs.ts
 fs/promises src/fs/streams.ts
 fs/promises src/fs/watchers.ts
 child_process src/buffer/buffer.ts
 child_process src/string_decoder/string_decoder.ts
-child_process src/stream/stream.ts
+child_process src/stream/host.ts
+child_process src/stream/node.ts
+child_process src/stream/tail.ts
 child_process src/child_process/child_process.ts
 internal/child_process src/buffer/buffer.ts
 internal/child_process src/string_decoder/string_decoder.ts
-internal/child_process src/stream/stream.ts
+internal/child_process src/stream/host.ts
+internal/child_process src/stream/node.ts
+internal/child_process src/stream/tail.ts
 internal/child_process src/child_process/child_process.ts
 async_hooks src/async_hooks/async_hooks.ts
 domain src/domain/domain.ts
@@ -665,12 +701,16 @@ internal/util/inspect src/string_decoder/string_decoder.ts
 internal/util/inspect src/readline/readline.ts
 [.][.]/common/arraystream src/buffer/buffer.ts
 [.][.]/common/arraystream src/string_decoder/string_decoder.ts
-[.][.]/common/arraystream src/stream/stream.ts
+[.][.]/common/arraystream src/stream/host.ts
+[.][.]/common/arraystream src/stream/node.ts
+[.][.]/common/arraystream src/stream/tail.ts
 [.][.]/common/arraystream tools/harness/arraystream.ts
 [.][.]/common/countdown tools/harness/countdown.ts
 [.][.]/common/child_process src/buffer/buffer.ts
 [.][.]/common/child_process src/string_decoder/string_decoder.ts
-[.][.]/common/child_process src/stream/stream.ts
+[.][.]/common/child_process src/stream/host.ts
+[.][.]/common/child_process src/stream/node.ts
+[.][.]/common/child_process src/stream/tail.ts
 [.][.]/common/child_process src/child_process/child_process.ts
 [.][.]/common/child_process tools/harness/child_process_common.ts
 internal/linkedlist tools/harness/linkedlist.ts
@@ -678,36 +718,48 @@ internal/event_target tools/harness/event_target.ts
 [.][.]/common/tick tools/harness/tick.ts
 tty src/buffer/buffer.ts
 tty src/string_decoder/string_decoder.ts
-tty src/stream/stream.ts
+tty src/stream/host.ts
+tty src/stream/node.ts
+tty src/stream/tail.ts
 tty src/readline/readline.ts
 tty src/tty/tty.ts
 internal/tty src/buffer/buffer.ts
 internal/tty src/string_decoder/string_decoder.ts
-internal/tty src/stream/stream.ts
+internal/tty src/stream/host.ts
+internal/tty src/stream/node.ts
+internal/tty src/stream/tail.ts
 internal/tty src/readline/readline.ts
 internal/tty src/tty/tty.ts
 v8 src/buffer/buffer.ts
 v8 src/string_decoder/string_decoder.ts
-v8 src/stream/stream.ts
+v8 src/stream/host.ts
+v8 src/stream/node.ts
+v8 src/stream/tail.ts
 v8 src/v8/v8.ts
 worker_threads src/worker_threads/worker_threads.ts
 dns src/dns/dns.ts
 dns/promises src/dns/dns.ts
 net src/buffer/buffer.ts
 net src/string_decoder/string_decoder.ts
-net src/stream/stream.ts
+net src/stream/host.ts
+net src/stream/node.ts
+net src/stream/tail.ts
 net src/net/addresses_host.ts
 net src/net/addresses.ts
 net src/net/net.ts
 internal/net src/buffer/buffer.ts
 internal/net src/string_decoder/string_decoder.ts
-internal/net src/stream/stream.ts
+internal/net src/stream/host.ts
+internal/net src/stream/node.ts
+internal/net src/stream/tail.ts
 internal/net src/net/addresses_host.ts
 internal/net src/net/addresses.ts
 internal/net src/net/net.ts
 http src/buffer/buffer.ts
 http src/string_decoder/string_decoder.ts
-http src/stream/stream.ts
+http src/stream/host.ts
+http src/stream/node.ts
+http src/stream/tail.ts
 http src/net/addresses_host.ts
 http src/net/addresses.ts
 http src/net/net.ts
@@ -717,7 +769,9 @@ http src/http/host.ts
 http src/http/node.ts
 _http_agent src/buffer/buffer.ts
 _http_agent src/string_decoder/string_decoder.ts
-_http_agent src/stream/stream.ts
+_http_agent src/stream/host.ts
+_http_agent src/stream/node.ts
+_http_agent src/stream/tail.ts
 _http_agent src/net/addresses_host.ts
 _http_agent src/net/addresses.ts
 _http_agent src/net/net.ts
@@ -727,7 +781,9 @@ _http_agent src/http/host.ts
 _http_agent src/http/node.ts
 _http_client src/buffer/buffer.ts
 _http_client src/string_decoder/string_decoder.ts
-_http_client src/stream/stream.ts
+_http_client src/stream/host.ts
+_http_client src/stream/node.ts
+_http_client src/stream/tail.ts
 _http_client src/net/addresses_host.ts
 _http_client src/net/addresses.ts
 _http_client src/net/net.ts
@@ -737,7 +793,9 @@ _http_client src/http/host.ts
 _http_client src/http/node.ts
 _http_common src/buffer/buffer.ts
 _http_common src/string_decoder/string_decoder.ts
-_http_common src/stream/stream.ts
+_http_common src/stream/host.ts
+_http_common src/stream/node.ts
+_http_common src/stream/tail.ts
 _http_common src/net/addresses_host.ts
 _http_common src/net/addresses.ts
 _http_common src/net/net.ts
@@ -747,7 +805,9 @@ _http_common src/http/host.ts
 _http_common src/http/node.ts
 _http_incoming src/buffer/buffer.ts
 _http_incoming src/string_decoder/string_decoder.ts
-_http_incoming src/stream/stream.ts
+_http_incoming src/stream/host.ts
+_http_incoming src/stream/node.ts
+_http_incoming src/stream/tail.ts
 _http_incoming src/net/addresses_host.ts
 _http_incoming src/net/addresses.ts
 _http_incoming src/net/net.ts
@@ -757,7 +817,9 @@ _http_incoming src/http/host.ts
 _http_incoming src/http/node.ts
 _http_outgoing src/buffer/buffer.ts
 _http_outgoing src/string_decoder/string_decoder.ts
-_http_outgoing src/stream/stream.ts
+_http_outgoing src/stream/host.ts
+_http_outgoing src/stream/node.ts
+_http_outgoing src/stream/tail.ts
 _http_outgoing src/net/addresses_host.ts
 _http_outgoing src/net/addresses.ts
 _http_outgoing src/net/net.ts
@@ -767,7 +829,9 @@ _http_outgoing src/http/host.ts
 _http_outgoing src/http/node.ts
 _http_server src/buffer/buffer.ts
 _http_server src/string_decoder/string_decoder.ts
-_http_server src/stream/stream.ts
+_http_server src/stream/host.ts
+_http_server src/stream/node.ts
+_http_server src/stream/tail.ts
 _http_server src/net/addresses_host.ts
 _http_server src/net/addresses.ts
 _http_server src/net/net.ts
@@ -777,7 +841,9 @@ _http_server src/http/host.ts
 _http_server src/http/node.ts
 internal/http src/buffer/buffer.ts
 internal/http src/string_decoder/string_decoder.ts
-internal/http src/stream/stream.ts
+internal/http src/stream/host.ts
+internal/http src/stream/node.ts
+internal/http src/stream/tail.ts
 internal/http src/net/addresses_host.ts
 internal/http src/net/addresses.ts
 internal/http src/net/net.ts
@@ -787,7 +853,9 @@ internal/http src/http/host.ts
 internal/http src/http/node.ts
 internal/freelist src/buffer/buffer.ts
 internal/freelist src/string_decoder/string_decoder.ts
-internal/freelist src/stream/stream.ts
+internal/freelist src/stream/host.ts
+internal/freelist src/stream/node.ts
+internal/freelist src/stream/tail.ts
 internal/freelist src/net/addresses_host.ts
 internal/freelist src/net/addresses.ts
 internal/freelist src/net/net.ts
@@ -797,7 +865,9 @@ internal/freelist src/http/host.ts
 internal/freelist src/http/node.ts
 internal/options src/buffer/buffer.ts
 internal/options src/string_decoder/string_decoder.ts
-internal/options src/stream/stream.ts
+internal/options src/stream/host.ts
+internal/options src/stream/node.ts
+internal/options src/stream/tail.ts
 internal/options src/net/addresses_host.ts
 internal/options src/net/addresses.ts
 internal/options src/net/net.ts
@@ -807,7 +877,9 @@ internal/options src/http/host.ts
 internal/options src/http/node.ts
 internal/async_hooks src/buffer/buffer.ts
 internal/async_hooks src/string_decoder/string_decoder.ts
-internal/async_hooks src/stream/stream.ts
+internal/async_hooks src/stream/host.ts
+internal/async_hooks src/stream/node.ts
+internal/async_hooks src/stream/tail.ts
 internal/async_hooks src/net/addresses_host.ts
 internal/async_hooks src/net/addresses.ts
 internal/async_hooks src/net/net.ts
@@ -817,7 +889,9 @@ internal/async_hooks src/http/host.ts
 internal/async_hooks src/http/node.ts
 tls src/buffer/buffer.ts
 tls src/string_decoder/string_decoder.ts
-tls src/stream/stream.ts
+tls src/stream/host.ts
+tls src/stream/node.ts
+tls src/stream/tail.ts
 tls src/net/addresses_host.ts
 tls src/net/addresses.ts
 tls src/net/net.ts
@@ -826,7 +900,9 @@ tls src/crypto/crypto.ts
 tls src/tls/tls.ts
 _tls_common src/buffer/buffer.ts
 _tls_common src/string_decoder/string_decoder.ts
-_tls_common src/stream/stream.ts
+_tls_common src/stream/host.ts
+_tls_common src/stream/node.ts
+_tls_common src/stream/tail.ts
 _tls_common src/net/addresses_host.ts
 _tls_common src/net/addresses.ts
 _tls_common src/net/net.ts
@@ -835,7 +911,9 @@ _tls_common src/crypto/crypto.ts
 _tls_common src/tls/tls.ts
 _tls_wrap src/buffer/buffer.ts
 _tls_wrap src/string_decoder/string_decoder.ts
-_tls_wrap src/stream/stream.ts
+_tls_wrap src/stream/host.ts
+_tls_wrap src/stream/node.ts
+_tls_wrap src/stream/tail.ts
 _tls_wrap src/net/addresses_host.ts
 _tls_wrap src/net/addresses.ts
 _tls_wrap src/net/net.ts
@@ -844,7 +922,9 @@ _tls_wrap src/crypto/crypto.ts
 _tls_wrap src/tls/tls.ts
 https src/buffer/buffer.ts
 https src/string_decoder/string_decoder.ts
-https src/stream/stream.ts
+https src/stream/host.ts
+https src/stream/node.ts
+https src/stream/tail.ts
 https src/net/addresses_host.ts
 https src/net/addresses.ts
 https src/net/net.ts
@@ -858,7 +938,9 @@ https src/tls/tls.ts
 https src/https/https.ts
 http2 src/buffer/buffer.ts
 http2 src/string_decoder/string_decoder.ts
-http2 src/stream/stream.ts
+http2 src/stream/host.ts
+http2 src/stream/node.ts
+http2 src/stream/tail.ts
 http2 src/fs/fs.ts
 http2 src/fs/streams.ts
 http2 src/fs/watchers.ts
@@ -880,7 +962,9 @@ http2 src/http2/http2.ts
 http2 src/http2/compat.ts
 internal/http2/util src/buffer/buffer.ts
 internal/http2/util src/string_decoder/string_decoder.ts
-internal/http2/util src/stream/stream.ts
+internal/http2/util src/stream/host.ts
+internal/http2/util src/stream/node.ts
+internal/http2/util src/stream/tail.ts
 internal/http2/util src/fs/fs.ts
 internal/http2/util src/fs/streams.ts
 internal/http2/util src/fs/watchers.ts
@@ -902,7 +986,9 @@ internal/http2/util src/http2/http2.ts
 internal/http2/util src/http2/compat.ts
 internal/http2/core src/buffer/buffer.ts
 internal/http2/core src/string_decoder/string_decoder.ts
-internal/http2/core src/stream/stream.ts
+internal/http2/core src/stream/host.ts
+internal/http2/core src/stream/node.ts
+internal/http2/core src/stream/tail.ts
 internal/http2/core src/fs/fs.ts
 internal/http2/core src/fs/streams.ts
 internal/http2/core src/fs/watchers.ts
@@ -924,21 +1010,27 @@ internal/http2/core src/http2/http2.ts
 internal/http2/core src/http2/compat.ts
 dgram src/buffer/buffer.ts
 dgram src/string_decoder/string_decoder.ts
-dgram src/stream/stream.ts
+dgram src/stream/host.ts
+dgram src/stream/node.ts
+dgram src/stream/tail.ts
 dgram src/net/addresses_host.ts
 dgram src/net/addresses.ts
 dgram src/net/net.ts
 dgram src/dgram/dgram.ts
 internal/dgram src/buffer/buffer.ts
 internal/dgram src/string_decoder/string_decoder.ts
-internal/dgram src/stream/stream.ts
+internal/dgram src/stream/host.ts
+internal/dgram src/stream/node.ts
+internal/dgram src/stream/tail.ts
 internal/dgram src/net/addresses_host.ts
 internal/dgram src/net/addresses.ts
 internal/dgram src/net/net.ts
 internal/dgram src/dgram/dgram.ts
 [.][.]/common/udp src/buffer/buffer.ts
 [.][.]/common/udp src/string_decoder/string_decoder.ts
-[.][.]/common/udp src/stream/stream.ts
+[.][.]/common/udp src/stream/host.ts
+[.][.]/common/udp src/stream/node.ts
+[.][.]/common/udp src/stream/tail.ts
 [.][.]/common/udp src/net/addresses_host.ts
 [.][.]/common/udp src/net/addresses.ts
 [.][.]/common/udp src/net/net.ts
@@ -1071,6 +1163,8 @@ DECLARE_DERIVED_FIELDS='
   my @edits;
   while ($src =~ /\bclass\s+[A-Za-z_\$][\w\$]*\s+extends\s+([A-Za-z_\$][\w\$.]*)\s*\{/g) {
     my $open = pos($src) - 1;
+    # Over a run-time value the fields are made as they are assigned.
+    next if $1 =~ /^__node_stream\./;
     # A base that is a library class: skip only the members of its chain. Any other
     # base (a test class, a member expression) skips every library member name.
     my $skip = \%lib;
@@ -1427,7 +1521,7 @@ src/test/test.ts
   # A child launched with a file `--test-reporter-destination` writes its
   # report through `fs` (src/bin/zun-node-run.rs sets ZUN_NODE_TEST_FS).
   if [ -n "${ZUN_NODE_TEST_FS:-}" ] || printf '%s' "$SRC_TEXT" | grep -Eq '(^|[^A-Za-z0-9_$.])run([^A-Za-z0-9_$]|$)|[.]run[(]'; then
-    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts         src/child_process/child_process.ts src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts src/test/run.ts; do
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts         src/child_process/child_process.ts src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts src/test/run.ts; do
       case "
 $FILES" in *"
 $required
@@ -1443,7 +1537,7 @@ esac
 # loads -- so it is appended even to a child script that never requires the
 # module (`fixtures/child-process-spawn-node.js` and friends).
 if [ -n "${ZUN_NODE_EXT:-}" ] && [ -n "${ZUN_NODE_IPC:-}" ]; then
-  for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts       src/child_process/child_process.ts; do
+  for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts       src/child_process/child_process.ts; do
     case "
 $FILES" in *"
 $required
@@ -1457,7 +1551,7 @@ fi
 # (its pipes are the same machinery), so a script that names it carries it.
 if [ -n "${ZUN_NODE_EXT:-}" ]; then
   case "$SRC_TEXT" in *process.stdin*|*openStdin*)
-    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts src/child_process/child_process.ts; do
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts src/child_process/child_process.ts; do
       case "
 $FILES" in *"
 $required
@@ -1473,7 +1567,7 @@ fi
 WANTS_WEB_STREAMS=no
 if printf '%s' "$SRC_TEXT" | grep -Eq '(Readable|Writable|Transform|Compression|Encoder|Decoder)Stream([^A-Za-z]|$)|QueuingStrategy|internal/(webstreams|blob)|stream/web|stream/consumers|(^|[^A-Za-z0-9_.])(Blob|File)([^A-Za-z0-9_]|\$)|openAsBlob|ObjectURL|[.](toWeb|fromWeb)[^A-Za-z]'; then
   WANTS_WEB_STREAMS=yes
-  WEB_FILES="src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts"
+  WEB_FILES="src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts"
   if [ -n "${ZUN_NODE_EXT:-}" ]; then
     case "$SRC_TEXT" in *ompressionStream*) WEB_FILES="$WEB_FILES src/zlib/zlib.ts";; esac
   fi
@@ -1511,7 +1605,7 @@ fi
 # a script that never requires `crypto`.
 if [ -n "${ZUN_NODE_EXT:-}" ]; then
   case "$SRC_TEXT" in *subtle*)
-    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts src/crypto/webcrypto.ts src/crypto/crypto.ts; do
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts src/crypto/webcrypto.ts src/crypto/crypto.ts; do
       case "
 $FILES" in *"
 $required
@@ -1527,7 +1621,7 @@ fi
 # the bundle runs with the extension, with the append-once rule.
 if [ -n "${ZUN_NODE_EXT:-}" ]; then
   case "$SRC_TEXT" in *fixtures.readSync*)
-    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts         src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts; do
+    for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts         src/fs/fs.ts src/fs/streams.ts src/fs/watchers.ts; do
       case "
 $FILES" in *"
 $required
@@ -1544,7 +1638,7 @@ fi
 # `common.childShouldThrowAndAbort` (the `…-abort-on-uncaught-*` corpus) execs
 # the test again the same way.
 case "$SRC_TEXT" in *spawnPromisified*|*childShouldThrowAndAbort*)
-  for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts \
+  for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts \
       src/child_process/child_process.ts; do
     case "
 $FILES" in *"
@@ -1649,7 +1743,7 @@ $FILES" in
     *"
 src/worker_threads/worker_threads.ts
 "*)
-      for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/stream.ts src/child_process/child_process.ts src/worker_threads/host.ts; do
+      for required in src/buffer/buffer.ts src/string_decoder/string_decoder.ts src/stream/host.ts src/stream/node.ts src/stream/tail.ts src/child_process/child_process.ts src/worker_threads/host.ts; do
         case "
 $FILES" in *"
 $required
@@ -1695,12 +1789,6 @@ src/crypto/crypto.ts
 "*) FILES="${FILES}tools/harness/crypto_flag.ts
 ";;
 esac
-
-# Node's own streams (src/stream/node.ts), while they are being tried.
-if [ "${ZUN_NODE_STREAM:-}" = node ]; then
-  FILES="$(printf '%s' "$FILES" | awk '$0 == "src/stream/stream.ts" { print "src/stream/host.ts"; print "src/stream/node.ts"; print "src/stream/tail.ts"; next } { print }')
-"
-fi
 
 # ---------------------------------------------------------------------------
 # Build the sed program that rewrites the test body.
@@ -2313,9 +2401,7 @@ trap 'rm -f "$REWRITE" "$LATE" ${ESM_SRC:+"$ESM_SRC"}' EXIT
   # out of reach too, since `_` is a word character and `\b` does not match
   # inside them.
   cat "$LATE"
-  if [ "${ZUN_NODE_STREAM:-}" = node ]; then
-    printf '%s\n' 's#\(extends[[:space:]]\{1,\}\)\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\)\b#\1__node_stream.\2#g'
-  fi
+  printf '%s\n' 's#\(extends[[:space:]]\{1,\}\)\(Readable\|Writable\|Duplex\|Transform\|PassThrough\|Stream\)\b#\1__node_stream.\2#g'
   # Engine workaround, same shape as the stream rule below: a local bound to
   # `<controller>.signal` is typed `AbortSignal`, and the readline corpus
   # replaces a method on it (`signal.removeEventListener = common.mustCall(...)`),
@@ -2617,11 +2703,7 @@ $FILES
 EOF_FILES
   # Over Node's own streams the classes are values, and a class over a value
   # names it as a member, or its methods are not found.
-  if [ "${ZUN_NODE_STREAM:-}" = node ]; then
-    cat "$@" | perl -pe 's/^(class \w+ extends )(Readable|Writable|Duplex|Transform|PassThrough|Stream)\b/$1__node_stream.$2/'
-  else
-    cat "$@"
-  fi
+  cat "$@" | perl -pe 's/^(class \w+ extends )(Readable|Writable|Duplex|Transform|PassThrough|Stream)\b/$1__node_stream.$2/'
   # Every member name the inlined library declares (see DECLARE_DERIVED_FIELDS).
   LIB_MEMBERS="$OUT.members"
   perl -ne '$c = 1 if /^(?:export\s+)?(?:abstract\s+)?class\s/; $c = 0 if /^\}/; print "$1\n" if $c && /^ {2}(?:static\s+|async\s+|get\s+|set\s+|readonly\s+|private\s+|public\s+|protected\s+|\*\s*)*([A-Za-z_\$][\w\$]*)\s*[(:;=?!]/' "$@" | sort -u > "$LIB_MEMBERS"

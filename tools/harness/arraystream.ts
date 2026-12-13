@@ -3,7 +3,7 @@
 //
 // Node's version is a function-constructor whose prototype is `Stream`'s, with
 // `readable`/`writable` true and `pause`/`resume`/`write` as no-ops. Here it is
-// a class over the `Stream` class in src/stream/stream.ts, which is the same
+// a class over the `Stream` class in src/stream/node.ts, which is the same
 // object graph without the prototype surgery this engine has no model for
 // (https://github.com/UrubuCode/zun/issues/25).
 //

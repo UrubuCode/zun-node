@@ -68,7 +68,7 @@
 //   * `Number(x.length)` throughout: `.length` is typed `u64` at the type
 //     level (zun#3), so it can be neither compared nor arithmetic'd as is.
 //   * the stream hooks are installed through `__sSetOptFn` (the store
-//     `src/stream/stream.ts` keeps for `options.transform` and friends) rather
+//     `src/stream/tail.ts` keeps for `options.transform` and friends) rather
 //     than by assigning `this._transform = …`: `_transform` and `_flush` are
 //     *accessors* on `Transform`, and assigning to an accessor through an `any`
 //     receiver panics the interpreter (see that file's header note). The store
@@ -147,7 +147,7 @@ function __zIsByteView(value: any): boolean {
 }
 
 // An encoding name for a string chunk. The writable side of a Zun stream keeps
-// a string chunk as a string (see `src/stream/stream.ts`' header), so this
+// a string chunk as a string (see `src/stream/tail.ts`' header), so this
 // module decodes it here, with the encoding the write carried.
 function __zEncodingOf(encoding: any): string {
   if (encoding === undefined || encoding === null) return "utf8";
@@ -1132,7 +1132,7 @@ class ZlibBase extends Transform {
   _mode: any = 0;
   // The per-stream side table. A plain object, not a set of class fields,
   // because a *function* assigned to a class field is unreachable afterwards
-  // (see `src/stream/stream.ts`' header note 1) and this holds the convenience
+  // (see `src/stream/tail.ts`' header note 1) and this holds the convenience
   // wrapper's callback.
   _zs: any = null;
 
@@ -1156,7 +1156,7 @@ class ZlibBase extends Transform {
 
     // A listener or hook is invoked with no receiver of its own (zun#1), so the
     // stream is captured rather than read off `this`. The hooks go into
-    // `src/stream/stream.ts`' option store, which is what its `_transform` /
+    // `src/stream/tail.ts`' option store, which is what its `_transform` /
     // `_flush` / `_destroy` accessors write to — assigning to one of those
     // accessors through an `any` receiver panics the interpreter.
     const self: any = this;

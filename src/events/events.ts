@@ -1181,12 +1181,17 @@ class EventEmitter {
 
   once(type: any, listener: any): any {
     __evCheckListener(listener);
-    return __evAddListener(this, type, __evOnceWrap(this, type, listener), false);
+    // Through `on`, as in Node: that is the method a stream overrides.
+    const self: any = this;
+    self.on(type, __evOnceWrap(self, type, listener));
+    return this;
   }
 
   prependOnceListener(type: any, listener: any): any {
     __evCheckListener(listener);
-    return __evAddListener(this, type, __evOnceWrap(this, type, listener), true);
+    const self: any = this;
+    self.prependListener(type, __evOnceWrap(self, type, listener));
+    return this;
   }
 
   removeListener(type: any, listener: any): any {
@@ -1355,12 +1360,14 @@ const __evProtoMethods: any = {
   once(type: any, listener: any): any {
     const self: any = this;
     __evCheckListener(listener);
-    return __evAddListener(self, type, __evOnceWrap(self, type, listener), false);
+    self.on(type, __evOnceWrap(self, type, listener));
+    return self;
   },
   prependOnceListener(type: any, listener: any): any {
     const self: any = this;
     __evCheckListener(listener);
-    return __evAddListener(self, type, __evOnceWrap(self, type, listener), true);
+    self.prependListener(type, __evOnceWrap(self, type, listener));
+    return self;
   },
   removeListener(type: any, listener: any): any {
     return __evRemoveListener(this, type, listener);

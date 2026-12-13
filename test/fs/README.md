@@ -105,7 +105,7 @@ and reports `ENOENT` for `rmdir` of a file the way the CRT's `_wrmdir` does.
   `datasync`/`chmod`/`chown`/`utimes`/`readFile`/`writeFile`/`appendFile`.
 
 **The streams (`../../src/fs/streams.ts`)** — `ReadStream` and `WriteStream`
-over `../../src/stream/stream.ts`, which is what `fs.createReadStream`,
+over `../../src/stream/node.ts`, which is what `fs.createReadStream`,
 `fs.createWriteStream`, `fs.ReadStream`/`fs.WriteStream` and
 `filehandle.createReadStream`/`createWriteStream` answer. The `options.fs`
 operations table a program can replace is there (and the default *is* the
@@ -438,7 +438,7 @@ Ty::BigInt` in `crates/zun_sema/src/check/expr/operators.rs`, which a dynamic
 operand never satisfies; `+` and `-` happen to survive. `BigIntStats` divides
 nanoseconds by a million, so it goes through a float instead.
 
-**Node's `_write` is reached with a *string*.** `src/stream/stream.ts` keeps a
+**Node's `_write` is reached with a *string*.** `src/stream/node.ts` keeps a
 written string as a string and only tags its encoding `"buffer"`, where Node's
 `decodeStrings: true` would have handed `_write` a `Buffer`. `src/fs/streams.ts`
 converts it (`__fsStreamBytes`). Without that conversion the string reaches

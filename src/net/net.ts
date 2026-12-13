@@ -729,7 +729,7 @@ function __netSetDefaultAutoSelectFamilyAttemptTimeout(value: any): void {
 //     what makes `socket.end()` a half-close rather than a close.
 //   * `_destroy` closes the handle and unregisters it.
 //
-// The hooks go into `src/stream/stream.ts`' option store rather than being
+// The hooks go into `src/stream/tail.ts`' option store rather than being
 // assigned to `this._read` & co., for the reason that file's header gives.
 class Socket extends Duplex {
   // Every field is declared: an undeclared write on a class instance is a
@@ -771,10 +771,12 @@ class Socket extends Duplex {
 
   constructor(options?: any) {
     super(__netSocketOptions(options));
+    // What the stream made of the options, before the field above was set.
+    this.allowHalfOpen = __netIsObj(options) && options.allowHalfOpen === true;
 
     // The per-socket side table. A plain object rather than a set of class
     // fields, because a *function* assigned to a class field is unreachable
-    // afterwards (see `src/stream/stream.ts`' header note 1) and this holds the
+    // afterwards (see `src/stream/tail.ts`' header note 1) and this holds the
     // timeout callback and the write queue's callbacks.
     this._sockState = {
       // The I/O handle, or 0 when there is none.

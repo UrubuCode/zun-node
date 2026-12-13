@@ -111,6 +111,6 @@ failing.
   message and the `info` object (`code`, `message`, `errno`, `syscall`) are
   reproduced; the name reads `Error`.
 * **`net.Socket`.** Node's two streams are sockets. There is no `node:net`
-  here, so they are `Duplex`es from `src/stream/stream.ts` — the part every
+  here, so they are `Duplex`es from `src/stream/node.ts` — the part every
   consumer touches (`write`, `isTTY`, the `EventEmitter` surface) with no
   socket underneath.

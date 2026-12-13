@@ -132,7 +132,7 @@
 // Errors
 // ---------------------------------------------------------------------------
 
-// `ERR_ILLEGAL_CONSTRUCTOR` is already declared in `src/stream/stream.ts`, and
+// `ERR_ILLEGAL_CONSTRUCTOR` is already declared in `src/stream/tail.ts`, and
 // that file is inlined whenever a test requires `stream`. Two top-level
 // declarations of one name are a compile error in a single Zun program and this
 // file is inlined far more often, so the class is named for this module and

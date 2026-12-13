@@ -3,7 +3,7 @@
 //
 // State lives in one plain object per session and per stream (`_h2`), because a
 // function held by a class field is unreachable in places (see the header of
-// ../stream/stream.ts).
+// ../stream/tail.ts).
 
 class __H2Error extends NodeError {
   errno: any = undefined;

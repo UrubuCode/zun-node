@@ -35,7 +35,7 @@ bash zun-node/tools/run_node_tests.sh \
 
 A **`zun-ts`** module: no `--ext`. Each test is bundled by
 `tools/bundle_node_test.sh` and run as `zun run <bundle.ts>`.
-`src/stream/stream.ts` is in the bundler's `CONDITIONAL_FILES` together with
+`src/stream/node.ts` is in the bundler's `CONDITIONAL_FILES` together with
 `src/buffer/buffer.ts` (which it reads `ERR_UNKNOWN_ENCODING` and
 `__bufNormalizeEncoding` out of) and `src/string_decoder/string_decoder.ts`
 (for `setEncoding`) — exactly the `require` set `lib/internal/streams/readable.js`
@@ -128,47 +128,19 @@ parked Transform write callback was being dropped, because it was living in a
 class field; and `_write()`-not-implemented was being reported through
 `'error'` where Node throws it out of `write()`.
 
-## The two shapes the engine forces
+## Node's own code
 
-Both are described at the top of `src/stream/stream.ts`; in short:
+Since 2026-12-13 the module is Node 25's `lib/stream.js` and
+`lib/internal/streams/*.js`, compiled as they are by `tools/port_node_lib.py`
+into `src/stream/node.ts`. `src/stream/host.ts` supplies the internal modules
+they ask for, and `src/stream/tail.ts` the names the rest of the library knows
+the streams by. The generator changes three things: the constructor functions
+become classes, `Duplex` hands `Readable` a marker in place of the options
+(Node runs only the base `Stream` constructor there, and a class cannot skip
+its base), and a class over one of these values names it as a member
+(`extends __node_stream.Readable`).
 
-1. **The states are plain objects, not classes.** A function assigned to a
-   class **field** stops being callable (a new engine bug, below), and
-   `WritableState.onwrite`, the eight option hooks and the parked Transform
-   callback are all functions that have to be stored. A plain object property
-   keeps the callable *and* threads a receiver through `fn.call(stream, …)`,
-   which is what makes `new Readable({ read() { this.push(…) } })` work.
-2. **The eight hooks are accessor pairs, not methods.** Node resolves
-   `_read`/`_write`/`_writev`/`_final`/`_destroy`/`_construct`/`_transform`/
-   `_flush` through the prototype chain with three layers of precedence: an own
-   property (`this._read = options.read`, and a test writing `r._read = fn`),
-   then a subclass prototype method, then the base default. A class member can
-   be a method *or* an accessor pair, not both, and 51 of the 204 files write a
-   hook onto an instance while 26 subclass — so the hooks are `get`/`set`
-   pairs over `state.fns`, a subclass method shadows them, and when neither
-   exists the dynamic call lands on the accessor and the engine answers
-   `TypeError: _read is not a function`. That is the "absent" signal
-   `__sHookMissing` recognises, and the base defaults live in the `__sHook*`
-   dispatchers keyed on the class hierarchy. There is no way to ask the
-   question without making the call: a class method cannot be read as a value
-   ([zun#19](https://github.com/UrubuCode/zun/issues/19)) and a class prototype
-   carries no methods to reflect over
-   ([zun#51](https://github.com/UrubuCode/zun/issues/51)).
-
-## Byte-mode chunks are Buffers (formerly the one deliberate deviation)
-
-Node converts a pushed or written **string**, and any `ArrayBufferView`, to a
-`Buffer` in non-object mode. Earlier engine builds could not build or read
-such a Buffer through `any` (zun#58, zun#38, zun#55), so strings stayed
-strings. The engine now builds a usable Buffer from a typed `string` local and
-from a view's `buffer`/`byteOffset`/`byteLength`, so `__sStrToBuf` and
-`__sAbvToBuf` convert exactly where Node does: `write()` with `decodeStrings`,
-`push()`/`unshift()` without a matching decoder, and every view kind. A Buffer
-is passed through as is, keeping its identity.
-
-Remaining gap: a plain `Uint8Array` answers `true` to `Buffer.isBuffer` and
-`instanceof Buffer` ([zun#113](https://github.com/UrubuCode/zun/issues/113)),
-so object-mode tests that assert a view is *not* a Buffer still fail.
+What follows was measured on the version written by hand before it.
 
 Remeasured 2026-11-18 (stream-next): **129 / 204** (was 118). Four changes:
 the corpus now runs with `--ext` (`zun-ts+ext`), because the tests that touch

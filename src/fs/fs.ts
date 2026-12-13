@@ -212,7 +212,7 @@ class ERR_FS_CP_NON_DIR_TO_DIR extends NodeError {
 // `ERR_METHOD_NOT_IMPLEMENTED` used to be declared here. It lives with the
 // error bases in `src/events/events.ts` now, because four files raise it and
 // three of them are *conditional*: this one (`fs.glob`, `fs.watch`,
-// `fs.createReadStream`, ...), `src/stream/stream.ts` (`_read`, `_write`,
+// `fs.createReadStream`, ...), `src/stream/tail.ts` (`_read`, `_write`,
 // `_transform`) and `src/child_process/child_process.ts`, while
 // `src/process/process.ts` (`process.chdir`, `process.kill`) is inlined into
 // every bundle. `events.ts` is inlined into every bundle too, and ahead of
@@ -2771,7 +2771,7 @@ const fs: any = {
   // `fs.ReadStream`/`fs.WriteStream` stand on `node:stream`, and this file has
   // to keep compiling in a bundle with no stream module in it (160 of the
   // corpus' files pull `fs` in only through `../common/tmpdir`). So the
-  // classes are a second file, appended after `src/stream/stream.ts`, and the
+  // classes are a second file, appended after `src/stream/tail.ts`, and the
   // two entry points go through the hook table that file overwrites.
   createReadStream(path: any, options?: any): any {
     return __evCall(__fsStreamHooks.createReadStream, [path, options]);

@@ -1,6 +1,43 @@
 // What Node 25's lib/stream.js and lib/internal/streams/*.js (src/stream/node.ts,
 // compiled as they are) ask of the rest.
 
+// The ones other modules raise by name.
+class ERR_STREAM_WRITE_AFTER_END extends NodeError {
+  constructor() {
+    super("ERR_STREAM_WRITE_AFTER_END", "write after end");
+  }
+}
+class ERR_STREAM_ALREADY_FINISHED extends NodeError {
+  constructor(name: string) {
+    super("ERR_STREAM_ALREADY_FINISHED", "Cannot call " + name + " after a stream was finished");
+  }
+}
+class ERR_STREAM_DESTROYED extends NodeError {
+  constructor(name: string) {
+    super("ERR_STREAM_DESTROYED", "Cannot call " + name + " after a stream was destroyed");
+  }
+}
+class ERR_STREAM_NULL_VALUES extends NodeTypeError {
+  constructor() {
+    super("ERR_STREAM_NULL_VALUES", "May not write null values to stream");
+  }
+}
+class ERR_STREAM_CANNOT_PIPE extends NodeError {
+  constructor() {
+    super("ERR_STREAM_CANNOT_PIPE", "Cannot pipe, not readable");
+  }
+}
+class ERR_STREAM_PREMATURE_CLOSE extends NodeError {
+  constructor() {
+    super("ERR_STREAM_PREMATURE_CLOSE", "Premature close");
+  }
+}
+class ERR_ILLEGAL_CONSTRUCTOR extends NodeTypeError {
+  constructor() {
+    super("ERR_ILLEGAL_CONSTRUCTOR", "Illegal constructor");
+  }
+}
+
 for (const [code, message, Base] of [
   ["ERR_STREAM_ALREADY_FINISHED", (a: any): any => "Cannot call " + a + " after a stream was finished", NodeError],
   ["ERR_STREAM_CANNOT_PIPE", (): any => "Cannot pipe, not readable", NodeError],

@@ -243,7 +243,7 @@ class ERR_INVALID_ARG_VALUE_RANGE extends NodeRangeError {
 //
 // It is **not declared here**. Four files in this library raise it -- this one,
 // `src/fs/fs.ts` (`fs.glob`, `fs.watch`, `fs.createReadStream`, ...),
-// `src/stream/stream.ts` (`_read`, `_write`, `_transform`) and
+// `src/stream/tail.ts` (`_read`, `_write`, `_transform`) and
 // `src/child_process/child_process.ts` -- and two top-level declarations of one
 // name are a compile error in a single Zun program, which a bundle of `fs` plus
 // `stream` is. The one home that cannot collide is therefore the error bases
@@ -2030,7 +2030,7 @@ const __processStderr: any = {
 };
 
 // `process.stdout` and `process.stderr` are the plain objects above until
-// `src/stream/stream.ts` is in the bundle, which installs real streams here.
+// `src/stream/tail.ts` is in the bundle, which installs real streams here.
 // Whoever kept one of the objects (the global console) is told through `moved`.
 const __processStdio: any = { out: __processStdout, err: __processStderr, moved: [] };
 

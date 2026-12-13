@@ -242,4 +242,4 @@ Each is marked at its use site in `src/perf_hooks/perf_hooks.ts`.
 | `arguments.length` counts declared parameters, not supplied ones | every method that owes `ERR_MISSING_ARGS` takes a rest parameter and counts it |
 | An undeclared property read off a **string** held in an `any` panics the interpreter | `measure('x', 'markName')` reaches `options?.detail` with a string; `__perfDetailOf` takes the non-object cases first |
 | A symbol-keyed function property is dropped on a class instance ([zun#32](https://github.com/UrubuCode/zun/issues/32)) and `Object.defineProperty` with a function value reads back `undefined` ([zun#48](https://github.com/UrubuCode/zun/issues/48)) | no `[util.inspect.custom]` hook; the entry fields are named and ordered to make the engine's own formatting Node's output |
-| `ERR_ILLEGAL_CONSTRUCTOR` is already a top-level name in `src/stream/stream.ts` | the class here is named `__PerfIllegalConstructor`; only its `code` and message are Node's |
+| `ERR_ILLEGAL_CONSTRUCTOR` is already a top-level name in `src/stream/node.ts` | the class here is named `__PerfIllegalConstructor`; only its `code` and message are Node's |

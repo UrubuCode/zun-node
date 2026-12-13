@@ -71,7 +71,7 @@
 //   * `Number(x.length)` throughout: `.length` is typed `u64` at the type
 //     level (zun#3), so it can be neither compared nor arithmetic'd as is.
 //   * the stream hooks are installed through `__sSetOptFn` (the store
-//     `src/stream/stream.ts` keeps for `options.transform` and friends) rather
+//     `src/stream/tail.ts` keeps for `options.transform` and friends) rather
 //     than by assigning `this._transform = …`: `_transform` and `_flush` are
 //     *accessors* on `Transform`, and assigning to an accessor through an `any`
 //     receiver panics the interpreter (see that file's header note).
@@ -527,7 +527,7 @@ function __cOutputLength(options: any): number {
 //
 // Both are `Transform` streams in Node: writing feeds `update()` and the end
 // of the writable side pushes the digest. The hooks are installed through
-// `src/stream/stream.ts`' option store rather than by assigning to the
+// `src/stream/tail.ts`' option store rather than by assigning to the
 // `_transform` / `_flush` accessors, for the reason the header note gives.
 
 // `Hash.prototype._transform` / `Hmac.prototype._transform`.

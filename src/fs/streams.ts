@@ -1,4 +1,4 @@
-// node:fs — `fs.ReadStream` / `fs.WriteStream`, over src/stream/stream.ts.
+// node:fs — `fs.ReadStream` / `fs.WriteStream`, over src/stream/tail.ts.
 //
 // This is `lib/internal/fs/streams.js` (MIT, Copyright Joyent, Inc. and other
 // Node contributors): the two classes are observable through Node's corpus
@@ -13,7 +13,7 @@
 // `src/fs/fs.ts` must keep compiling in a bundle that has no `node:stream` in
 // it — `../common/tmpdir` pulls `fs` in for 160 of the corpus' files, and a
 // `path`/`events` bundle must not grow a stream module it never uses. So the
-// two classes live here, this file is appended after `src/stream/stream.ts`
+// two classes live here, this file is appended after `src/stream/tail.ts`
 // (tools/bundle_node_test.sh's CONDITIONAL_FILES), and the only thing `fs.ts`
 // knows about them is the hook table `__fsStreamHooks`, which holds
 // `ERR_METHOD_NOT_IMPLEMENTED` throwers until this file overwrites them.
@@ -50,7 +50,7 @@
 //   * `Number(x.length)` for every view and array length (zun#3), and
 //     `__fsAsBuffer` before any member read on a `Buffer` that arrived through
 //     an `any` (zun#38).
-//   * `_write`/`_writev` throw `src/stream/stream.ts`' `__S_NO_IMPL` sentinel
+//   * `_write`/`_writev` throw `src/stream/tail.ts`' `__S_NO_IMPL` sentinel
 //     when the operations table has no counterpart, which is how Node's
 //     `this._write = null` is expressed where a class method cannot be
 //     deleted.
@@ -701,7 +701,7 @@ class __FsWriteStream extends Writable {
 // A chunk as the bytes a descriptor takes.
 //
 // Node sets `decodeStrings: true` on both streams, so `Writable` hands `_write`
-// a `Buffer` and never a string. `src/stream/stream.ts` deliberately keeps a
+// a `Buffer` and never a string. `src/stream/tail.ts` deliberately keeps a
 // written string *as a string* and only tags its encoding `"buffer"` (see
 // `__sWriteImpl`), so the conversion happens here instead, against the
 // encoding the write carried or the stream's `defaultEncoding`. Without it the

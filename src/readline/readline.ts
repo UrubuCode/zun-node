@@ -1,6 +1,6 @@
 // node:readline / node:readline/promises — the line-editing interface, the
 // keypress decoder and the cursor callbacks, in Zun TypeScript over
-// ../stream/stream.ts, ../events/events.ts, ../string_decoder/ and ../timers/.
+// ../stream/tail.ts, ../events/events.ts, ../string_decoder/ and ../timers/.
 //
 // Behavior is defined by Node.js 25: this module is finished when it passes
 // 100% of Node's own `test/parallel/test-readline*.js` files (see

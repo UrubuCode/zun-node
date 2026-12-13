@@ -22,7 +22,7 @@ A Node module lands here in whichever form fits what it actually does:
   `path`, and carries the WHATWG URL Standard — the parser, the hosts, the
   percent-encode sets, the setters and `URLSearchParams` — in
   `src/url/whatwg.ts` rather than deferring to the engine's partial prelude
-  classes. `stream` (`src/stream/stream.ts`) is the largest of
+  classes. `stream` (`src/stream/node.ts`) is the largest of
   them: pure computation over `events`, `process.nextTick`, the global `Buffer`
   and `string_decoder` — exactly the dependency set `lib/internal/streams/*`
   has. `timers` (`src/timers/timers.ts`) is the same kind for a
@@ -218,7 +218,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 > `Stats`/`BigIntStats`/`Dirent`/`Dir`/`StatsFs`, `fs.constants`, the `ERR_*`
 > and libuv-shaped errors, the callback API and `fs.promises`. Three more files
 > complete it: [`src/fs/streams.ts`](src/fs/streams.ts) is
-> `ReadStream`/`WriteStream` over [`src/stream/stream.ts`](src/stream/stream.ts),
+> `ReadStream`/`WriteStream` over [`src/stream/node.ts`](src/stream/node.ts),
 > [`src/fs/watchers.ts`](src/fs/watchers.ts) is `watch`/`watchFile`/
 > `unwatchFile`/`fsPromises.watch` as pollers — which is what libuv itself is
 > for `watchFile` and what Node's own recursive fallback is for `watch` — and
@@ -708,7 +708,7 @@ the direct `zun run --ext <lib> <test.js>` path.
 <!-- node-stream:end -->
 
 > `stream` is the largest module here by a wide margin — 204 Node files against
-> `src/stream/stream.ts` — and it is implemented end to end: `Stream` with the
+> `src/stream/node.ts` — and it is implemented end to end: `Stream` with the
 > legacy `pipe`, `Readable` (flowing and paused modes, `read`, `push`,
 > `unshift`, `setEncoding` over `string_decoder`, `pipe`/`unpipe` with the
 > `awaitDrainWriters` set, backpressure, objectMode, `destroy`, async
