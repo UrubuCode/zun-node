@@ -49,8 +49,7 @@ __webDefine("internal/socketaddress", function (module: any, exports: any, __req
       return value?.[kHandle] !== undefined;
     }
 
-    constructor($options?: any) {
-      let options: any = $options === undefined ? (kEmptyObject) : $options;
+    constructor(options = kEmptyObject) {
       markTransferMode(this, true, false);
 
       validateObject(options, 'options');

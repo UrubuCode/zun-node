@@ -67,7 +67,7 @@ __webDefine("internal/locks", function (module: any, exports: any, __req: any, i
 
   // https://w3c.github.io/web-locks/#api-lock
   class Lock {
-    constructor(symbol = undefined, name?: any, mode?: any) {
+    constructor(symbol = undefined, name, mode) {
       if (symbol !== kConstructLock) {
         throw new $ERR_ILLEGAL_CONSTRUCTOR();
       }

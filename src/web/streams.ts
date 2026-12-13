@@ -225,7 +225,7 @@ __webDefine("internal/webstreams/util", function (module: any, exports: any, __r
   }
 
   // Refs: https://tc39.es/ecma262/#sec-getiterator
-  function getIterator(obj, kind = 'sync', method?: any) {
+  function getIterator(obj, kind = 'sync', method) {
     if (method === undefined) {
       if (kind === 'async') {
         method = obj[SymbolAsyncIterator];
@@ -620,9 +620,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
   class $ReadableStream {
     [kType] = 'ReadableStream';
 
-    constructor($source?: any, $strategy?: any) {
-      let source: any = $source === undefined ? (kEmptyObject) : $source;
-      let strategy: any = $strategy === undefined ? (kEmptyObject) : $strategy;
+    constructor(source = kEmptyObject, strategy = kEmptyObject) {
       markTransferMode(this, false, true);
       validateObject(source, 'source', kValidateObjectAllowObjects);
       validateObject(strategy, 'strategy', kValidateObjectAllowObjectsAndNull);
@@ -691,8 +689,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
       return readableStreamCancel(this, reason);
     }
 
-    getReader($options?: any) {
-      let options: any = $options === undefined ? (kEmptyObject) : $options;
+    getReader(options = kEmptyObject) {
       if (!isReadableStream(this))
         throw new $ERR_INVALID_THIS('ReadableStream');
       validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
@@ -708,8 +705,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
       return new ReadableStreamBYOBReader(this);
     }
 
-    pipeThrough(transform, $options?: any) {
-      let options: any = $options === undefined ? (kEmptyObject) : $options;
+    pipeThrough(transform, options = kEmptyObject) {
       if (!isReadableStream(this))
         throw new $ERR_INVALID_THIS('ReadableStream');
       const readable = transform?.readable;
@@ -756,8 +752,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
       return readable;
     }
 
-    pipeTo(destination, $options?: any) {
-      let options: any = $options === undefined ? (kEmptyObject) : $options;
+    pipeTo(destination, options = kEmptyObject) {
       try {
         if (!isReadableStream(this))
           throw new $ERR_INVALID_THIS('ReadableStream');
@@ -801,8 +796,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
       return readableStreamTee(this, false);
     }
 
-    values($options?: any) {
-      let options: any = $options === undefined ? (kEmptyObject) : $options;
+    values(options = kEmptyObject) {
       if (!isReadableStream(this))
         throw new $ERR_INVALID_THIS('ReadableStream');
       validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
@@ -1248,8 +1242,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
       setupReadableStreamBYOBReader(this, stream);
     }
 
-    async read(view, $options?: any) {
-      let options: any = $options === undefined ? (kEmptyObject) : $options;
+    async read(view, options = kEmptyObject) {
       if (!isReadableStreamBYOBReader(this))
         throw new $ERR_INVALID_THIS('ReadableStreamBYOBReader');
       if (!isArrayBufferView(view)) {
@@ -1518,8 +1511,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
   ObjectSetPrototypeOf(InternalReadableStream.prototype, $ReadableStream.prototype);
   ObjectSetPrototypeOf(InternalReadableStream, $ReadableStream);
 
-  function createReadableStream(start, pull, cancel, highWaterMark = 1, $size?: any) {
-    let size: any = $size === undefined ? (() => 1) : $size;
+  function createReadableStream(start, pull, cancel, highWaterMark = 1, size = () => 1) {
     const stream = new InternalReadableStream(start, pull, cancel, highWaterMark, size);
 
     // For spec compliance the InternalReadableStream must be a ReadableStream
@@ -3812,9 +3804,7 @@ __webDefine("internal/webstreams/writablestream", function (module: any, exports
   class $WritableStream {
     [kType] = 'WritableStream';
 
-    constructor($sink?: any, $strategy?: any) {
-      let sink: any = $sink === undefined ? (kEmptyObject) : $sink;
-      let strategy: any = $strategy === undefined ? (kEmptyObject) : $strategy;
+    constructor(sink = kEmptyObject, strategy = kEmptyObject) {
       markTransferMode(this, false, true);
       validateObject(sink, 'sink', kValidateObjectAllowObjects);
       validateObject(strategy, 'strategy', kValidateObjectAllowObjectsAndNull);
@@ -4147,8 +4137,7 @@ __webDefine("internal/webstreams/writablestream", function (module: any, exports
   ObjectSetPrototypeOf(InternalWritableStream.prototype, $WritableStream.prototype);
   ObjectSetPrototypeOf(InternalWritableStream, $WritableStream);
 
-  function createWritableStream(start, write, close, abort, highWaterMark = 1, $size?: any) {
-    let size: any = $size === undefined ? (() => 1) : $size;
+  function createWritableStream(start, write, close, abort, highWaterMark = 1, size = () => 1) {
     const stream = new InternalWritableStream(start, write, close, abort, highWaterMark, size);
 
     // For spec compliance the InternalWritableStream must be a WritableStream
@@ -5090,10 +5079,10 @@ __webDefine("internal/webstreams/transformstream", function (module: any, export
   class $TransformStream {
     [kType] = 'TransformStream';
 
-    constructor($transformer?: any, $writableStrategy?: any, $readableStrategy?: any) {
-      let transformer: any = $transformer === undefined ? (kEmptyObject) : $transformer;
-      let writableStrategy: any = $writableStrategy === undefined ? (kEmptyObject) : $writableStrategy;
-      let readableStrategy: any = $readableStrategy === undefined ? (kEmptyObject) : $readableStrategy;
+    constructor(
+      transformer = kEmptyObject,
+      writableStrategy = kEmptyObject,
+      readableStrategy = kEmptyObject) {
       markTransferMode(this, false, true);
       validateObject(transformer, 'transformer', kValidateObjectAllowObjects);
       validateObject(writableStrategy, 'writableStrategy', kValidateObjectAllowObjectsAndNull);
@@ -5752,8 +5741,7 @@ __webDefine("internal/webstreams/encoding", function (module: any, exports: any,
     #handle;
     #transform;
 
-    constructor(encoding = 'utf-8', $options?: any) {
-      let options: any = $options === undefined ? (kEmptyObject) : $options;
+    constructor(encoding = 'utf-8', options = kEmptyObject) {
       this.#handle = new $TextDecoder(encoding, options);
       this.#transform = new $TransformStream({
         transform: (chunk, controller) => {
@@ -6046,8 +6034,7 @@ __webDefine("internal/webstreams/adapters", function (module: any, exports: any,
     }, strategy);
   }
 
-  function newStreamWritableFromWritableStream(writableStream, $options?: any) {
-    let options: any = $options === undefined ? (kEmptyObject) : $options;
+  function newStreamWritableFromWritableStream(writableStream, options = kEmptyObject) {
     if (!isWritableStream(writableStream)) {
       throw new $ERR_INVALID_ARG_TYPE(
         'writableStream',
@@ -6212,8 +6199,7 @@ __webDefine("internal/webstreams/adapters", function (module: any, exports: any,
     return writable;
   }
 
-  function newReadableStreamFromStreamReadable(streamReadable, $options?: any) {
-    let options: any = $options === undefined ? (kEmptyObject) : $options;
+  function newReadableStreamFromStreamReadable(streamReadable, options = kEmptyObject) {
     // Not using the internal/streams/utils isReadableNodeStream utility
     // here because it will return false if streamReadable is a Duplex
     // whose readable option is false. For a Duplex that is not readable,
@@ -6294,8 +6280,7 @@ __webDefine("internal/webstreams/adapters", function (module: any, exports: any,
     }, strategy);
   }
 
-  function newStreamReadableFromReadableStream(readableStream, $options?: any) {
-    let options: any = $options === undefined ? (kEmptyObject) : $options;
+  function newStreamReadableFromReadableStream(readableStream, options = kEmptyObject) {
     if (!isReadableStream(readableStream)) {
       throw new $ERR_INVALID_ARG_TYPE(
         'readableStream',
@@ -6416,9 +6401,7 @@ __webDefine("internal/webstreams/adapters", function (module: any, exports: any,
     return { writable, readable };
   }
 
-  function newStreamDuplexFromReadableWritablePair($pair?: any, $options?: any) {
-    let pair: any = $pair === undefined ? (kEmptyObject) : $pair;
-    let options: any = $options === undefined ? (kEmptyObject) : $options;
+  function newStreamDuplexFromReadableWritablePair(pair = kEmptyObject, options = kEmptyObject) {
     validateObject(pair, 'pair');
     const {
       readable: readableStream,
@@ -6701,8 +6684,7 @@ __webDefine("internal/webstreams/adapters", function (module: any, exports: any,
     }, strategy);
   }
 
-  function newReadableStreamFromStreamBase(streamBase, strategy, $options?: any) {
-    let options: any = $options === undefined ? (kEmptyObject) : $options;
+  function newReadableStreamFromStreamBase(streamBase, strategy, options = kEmptyObject) {
     validateObject(streamBase, 'streamBase');
     validateObject(options, 'options');
 

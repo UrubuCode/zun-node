@@ -130,8 +130,7 @@ __webDefine("internal/blob", function (module: any, exports: any, __req: any, in
 
   class $Blob {
 
-    constructor($sources?: any, options?: any) {
-      let sources: any = $sources === undefined ? ([]) : $sources;
+    constructor(sources = [], options) {
       markTransferMode(this, true, false);
 
       if (sources === null ||
@@ -215,8 +214,7 @@ __webDefine("internal/blob", function (module: any, exports: any, __req: any, in
       return this[kLength];
     }
 
-    slice(start = 0, $end?: any, contentType = '') {
-      let end: any = $end === undefined ? (this[kLength]) : $end;
+    slice(start = 0, end = this[kLength], contentType = '') {
       if (!isBlob(this))
         throw new $ERR_INVALID_THIS('Blob');
 

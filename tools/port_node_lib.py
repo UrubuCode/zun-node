@@ -382,12 +382,11 @@ EDITS = [
 
 
 HEADER = re.compile(r"(?m)^( *)((?:static |async |function )*(?!if\b|for\b|while\b|switch\b|catch\b|return\b|super\b)[\w$#\[\]]+)\(")
-PLAIN = re.compile(r"(undefined|null|true|false|\{\}|-?\d+|'[^']*')$")
 
 
 def rewrite_parameters(text):
-    """Two things the engine does not do: `arguments.length` counts nothing in a
-    constructor, and a default cannot name a constant of the enclosing function.
+    """`arguments.length` is read off a rest parameter: in some of these
+    functions (`eos` is one) the engine counts the parameters declared.
     """
     out, at = [], 0
     for m in HEADER.finditer(text):
@@ -413,29 +412,17 @@ def rewrite_parameters(text):
         close = text.find("\n%s}" % m.group(1), end)
         body = text[end + 3:close + 1]
         counts = "arguments.length" in body and all(re.match(r"[\w$]+( = |$)", p) for p in params)
-        late = [p for p in params if re.match(r"[\w$]+ = ", p) and not PLAIN.match(p.split(" = ", 1)[1])]
-        # A parameter after one with a default has to be optional itself.
-        loose = any(" = " in p and i + 1 < len(params) and re.match(r"[\w$]+$", params[i + 1]) for i, p in enumerate(params))
-        if not counts and not late and not loose:
+        if not counts:
             continue
         pad, lines = m.group(1) + "  ", []
-        if counts:
-            for i, p in enumerate(params):
-                name, _, default = p.partition(" = ")
-                value = "$args[%d]" % i
-                if default and default != "undefined":
-                    value += " === undefined ? (%s) : %s" % (default, value)
-                lines.append("%slet %s: any = %s;\n" % (pad, name, value))
-            params = ["...$args: any[]"]
-            body = body.replace("arguments.length", "$args.length")
-        else:
-            for p in late:
-                name, _, default = p.partition(" = ")
-                lines.append("%slet %s: any = $%s === undefined ? (%s) : $%s;\n" % (pad, name, name, default, name))
-            # Not assigned in place: a closure would go on seeing `undefined`.
-            params = ["$" + p.partition(" = ")[0] + "?: any" if p in late else p for p in params]
-            params = [p + "?: any" if re.match(r"[\w$]+$", p) and any(" = " in q or "?" in q for q in params[:i]) else p
-                      for i, p in enumerate(params)]
+        for i, p in enumerate(params):
+            name, _, default = p.partition(" = ")
+            value = "$args[%d]" % i
+            if default and default != "undefined":
+                value += " === undefined ? (%s) : %s" % (default, value)
+            lines.append("%slet %s: any = %s;\n" % (pad, name, value))
+        params = ["...$args: any[]"]
+        body = body.replace("arguments.length", "$args.length")
         out.append(text[at:m.start()] + m.group(1) + m.group(2) + "(" + ", ".join(params) + ") {\n" + "".join(lines) + body)
         at = close + 1
     return "".join(out) + text[at:]

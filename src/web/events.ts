@@ -313,8 +313,7 @@ __webDefine("internal/webidl", function (module: any, exports: any, __req: any, 
   }
 
   // https://webidl.spec.whatwg.org/#abstract-opdef-converttoint
-  function convertToInt(name, value, bitLength, $options?: any) {
-    let options: any = $options === undefined ? (kEmptyObject) : $options;
+  function convertToInt(name, value, bitLength, options = kEmptyObject) {
     const { signed = false, enforceRange = false, clamp = false } = options;
 
     let upperBound;
@@ -411,16 +410,14 @@ __webDefine("internal/webidl", function (module: any, exports: any, __req: any, 
 
   converters['sequence<object>'] = createSequenceConverter(converters.object);
 
-  function codedTypeError(message, $errorProperties?: any) {
-    let errorProperties: any = $errorProperties === undefined ? (kEmptyObject) : $errorProperties;
+  function codedTypeError(message, errorProperties = kEmptyObject) {
     // eslint-disable-next-line no-restricted-syntax
     const err = new TypeError(message);
     ObjectAssign(err, errorProperties);
     return err;
   }
 
-  function makeException(message, $opts?: any) {
-    let opts: any = $opts === undefined ? (kEmptyObject) : $opts;
+  function makeException(message, opts = kEmptyObject) {
     const prefix = opts.prefix ? opts.prefix + ': ' : '';
     const context = opts.context?.length === 0 ?
       '' : (opts.context ?? 'Value') + ' ';
@@ -1597,8 +1594,7 @@ __webDefine("internal/event_target", function (module: any, exports: any, __req:
     return eventHandler;
   }
 
-  function defineEventHandler(emitter, name, $event?: any) {
-    let event: any = $event === undefined ? (name) : $event;
+  function defineEventHandler(emitter, name, event = name) {
     // 8.1.5.1 Event handlers - basically `on[eventName]` attributes
     const propName = `on${name}`;
     function get() {
@@ -1828,8 +1824,7 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
 
   class $AbortSignal extends $EventTarget {
 
-    constructor(dontThrowSymbol = undefined, $init?: any) {
-      let init: any = $init === undefined ? (kEmptyObject) : $init;
+    constructor(dontThrowSymbol = undefined, init = kEmptyObject) {
       if (dontThrowSymbol !== kDontThrowSymbol) {
         throw new $ERR_ILLEGAL_CONSTRUCTOR();
       }
@@ -1873,8 +1868,8 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
       }, depth, options);
     }
 
-    static abort($reason?: any) {
-      let reason: any = $reason === undefined ? (new $DOMException('This operation was aborted', 'AbortError')) : $reason;
+    static abort(
+      reason = new $DOMException('This operation was aborted', 'AbortError')) {
       return new $AbortSignal(kDontThrowSymbol, { aborted: true, reason });
     }
 
@@ -2136,8 +2131,7 @@ __webDefine("internal/abort_controller", function (module: any, exports: any, __
       return this.#signal;
     }
 
-    abort($reason?: any) {
-      let reason: any = $reason === undefined ? (new $DOMException('This operation was aborted', 'AbortError')) : $reason;
+    abort(reason = new $DOMException('This operation was aborted', 'AbortError')) {
       abortSignal(this.#signal ??= new $AbortSignal(kDontThrowSymbol), reason);
     }
 
@@ -2601,8 +2595,7 @@ __webDefine("internal/encoding", function (module: any, exports: any, __req: any
     } = internalBinding('icu');
 
     class $TextDecoder {
-      constructor(encoding = 'utf-8', $options?: any) {
-        let options: any = $options === undefined ? (kEmptyObject) : $options;
+      constructor(encoding = 'utf-8', options = kEmptyObject) {
         encoding = `${encoding}`;
         validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
 
@@ -2639,9 +2632,7 @@ __webDefine("internal/encoding", function (module: any, exports: any, __req: any
         this[kHandle] = handle;
       }
 
-      decode($input?: any, $options?: any) {
-        let input: any = $input === undefined ? (empty) : $input;
-        let options: any = $options === undefined ? (kEmptyObject) : $options;
+      decode(input = empty, options = kEmptyObject) {
         validateDecoder(this);
 
         this[kUTF8FastPath] &&= !(options?.stream);
@@ -2685,8 +2676,7 @@ __webDefine("internal/encoding", function (module: any, exports: any, __req: any
     }
 
     class $TextDecoder {
-      constructor(encoding = 'utf-8', $options?: any) {
-        let options: any = $options === undefined ? (kEmptyObject) : $options;
+      constructor(encoding = 'utf-8', options = kEmptyObject) {
         encoding = `${encoding}`;
         validateObject(options, 'options', kValidateObjectAllowObjectsAndNull);
 
@@ -2710,9 +2700,7 @@ __webDefine("internal/encoding", function (module: any, exports: any, __req: any
         this[kBOMSeen] = false;
       }
 
-      decode($input?: any, $options?: any) {
-        let input: any = $input === undefined ? (empty) : $input;
-        let options: any = $options === undefined ? (kEmptyObject) : $options;
+      decode(input = empty, options = kEmptyObject) {
         validateDecoder(this);
         if (isAnyArrayBuffer(input)) {
           try {
