@@ -409,6 +409,10 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
   // Prototype values are intentionally included, as in Node (`for (key in env)`).
   let keys: any[] = [];
   for (const key in sourceEnv) keys.push(key);
+  // A child of ours is launched with what launched us, which is not listed.
+  if (mentionsExec) {
+    for (const key of Object.getOwnPropertyNames(process.env)) if (key.startsWith("ZUN_NODE_") && !keys.includes(key)) keys.push(key);
+  }
   if (__cpIsWindows) {
     // Environment names are case-insensitive on Windows, so a duplicate that
     // differs only in case would create two entries for one variable. Node sorts
@@ -419,7 +423,7 @@ function __cpNormalizeSpawn(fileArg: any, argsArg: any, optionsArg: any): any {
   const seen: any = {};
   for (let i = 0; i < keyCount; i++) {
     const key: string = String(keys[i]);
-    const value: any = sourceEnv[key];
+    const value: any = sourceEnv[key] === undefined && key.startsWith("ZUN_NODE_") ? process.env[key] : sourceEnv[key];
     if (value === undefined) continue;
     __cpValidateNullBytes(key, "options.env['" + key + "']");
     __cpValidateNullBytes(String(value), "options.env['" + key + "']");

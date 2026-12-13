@@ -2292,7 +2292,7 @@ function __wtInstallHost(impl: any): void {
   __wtHost.impl = impl;
 }
 
-const __wtLinkState: any = { nextThreadId: 1, worker: null };
+const __wtLinkState: any = { nextThreadId: 1, worker: null, children: new Map(), threadId: 0, posted: new Map(), nextPost: 1 };
 
 function __wtLinkNew(owner: any): any {
   return {
@@ -2706,6 +2706,7 @@ function __wtLinkClose(link: any): void {
   const id = Number(link.id);
   if (id !== 0) __ioUnregister(id);
   link.id = 0;
+  if (link.isWorkerSide !== true) __wtThreadGone(Number(link.threadId));
   if (link.isWorkerSide === true) {
     // The parent is gone or called `terminate()`: either way this worker
     // stops now, as a thread would.
@@ -2748,6 +2749,7 @@ function __wtLinkSyncRef(link: any): void {
   let want: boolean =
     link.connected !== true || Number(link.out.length) > 0 || (port !== null && port.hasRef() === true);
   if (!want) {
+    want = Number(__wtLinkState.posted.size) > 0;
     for (const key of Object.keys(link.ports)) {
       const proxy: any = link.ports[key];
       if (proxy.__wtLink === link && proxy.hasRef() === true) want = true;
@@ -2766,6 +2768,12 @@ function __wtLinkFrame(link: any, frame: any): void {
     return;
   }
   const type: string = String(frame.t);
+  if (type === "tm" || type === "tr") {
+    __wtThreadRoute(frame.t === "tm" && Number(frame.d) !== Number(__wtLinkState.threadId)
+      ? Object.assign({}, frame, { v: __wtDecode(frame.v, link), raw: true })
+      : frame, link);
+    return;
+  }
   if (type === "pm") {
     const entry: any = link.ports[String(frame.id)];
     if (entry === undefined || entry === null) return;
@@ -2845,6 +2853,8 @@ function __wtEnvCopy(source: any): any {
 }
 
 function __wtSpawnWorker(link: any, host: any, opts: any, code: any, script: string, data: any): void {
+  link.threadId = Number(link.owner.threadId);
+  __wtLinkState.children.set(link.threadId, link);
   const ops: any = __ioOps();
   const listen: string = String(ops.listen("127.0.0.1", 0, 8, 0));
   if (listen === "-") throw __ioLastError();
@@ -2877,6 +2887,11 @@ function __wtSpawnWorker(link: any, host: any, opts: any, code: any, script: str
     env = __wtEnvCopy(opts.env);
   } else {
     env = __wtEnvCopy(process.env);
+  }
+  // What launched this program launches the worker too; `process.env` does not
+  // list it.
+  for (const key of Object.getOwnPropertyNames(process.env)) {
+    if (key.startsWith("ZUN_NODE_") && key !== "ZUN_NODE_ARGV" && env[key] === undefined) env[key] = String(process.env[key]);
   }
   env["ZUN_NODE_WORKER"] = JSON.stringify(boot);
   // A worker shares its process' `performance.timeOrigin` in Node; the child
@@ -2917,7 +2932,7 @@ function __wtSpawnWorker(link: any, host: any, opts: any, code: any, script: str
     if (opts.argv !== undefined && opts.argv !== null) {
       for (const item of opts.argv) tail.push(String(item));
     }
-    env["ZUN_NODE_ARGV"] = "A" + tail.join("\u001f");
+    env["ZUN_NODE_ARGV"] = "J" + JSON.stringify(tail);
     // The launcher's recursion guard, which this path bypasses: a script
     // that starts a worker of itself unconditionally would otherwise spawn
     // generations without end (it happened, with the one test whose
@@ -3148,6 +3163,7 @@ function __wtBootWorker(module: any): void {
   link.nextPortId = 2;
   port.__wtLink = link;
   __wtLinkState.worker = link;
+  __wtLinkState.threadId = Number(boot.threadId);
   __wtLinkState.nextThreadId = Number(boot.threadId) * 1000 + 1;
 
   module.isMainThread = false;
@@ -3220,25 +3236,111 @@ function __wtBootWorker(module: any): void {
 // postMessageToThread
 // ---------------------------------------------------------------------------
 
-// `postMessageToThread(threadId, value, transferList?, timeout?)` answers a
-// promise. The only case this runtime can decide is the one it *is*: posting to
-// your own thread is `ERR_WORKER_MESSAGING_SAME_THREAD`, and every other thread
-// id does not exist, which Node reports as `ERR_WORKER_MESSAGING_FAILED`.
-function __wtPostMessageToThread(threadId: any, value?: any, transferList?: any, timeout?: any): any {
-  if (typeof threadId !== "number") {
-    return Promise.reject(new ERR_INVALID_ARG_TYPE("threadId", "number", threadId));
+// A message goes from process to process along the links, up and down the tree of
+// workers: `{t:"tm",n,s,d,v}` (number, source, destination, value), answered by
+// `{t:"tr",n,d,r}` with what became of it. The id of a worker's worker is its
+// parent's times 1000 plus a count, so every process knows which way a thread is.
+
+const __WT_DELIVERED: number = 0;
+const __WT_NO_LISTENERS: number = 1;
+const __WT_LISTENER_ERROR: number = 2;
+
+function __wtThreadLink(destination: number): any {
+  for (let id = destination; id > 0; id = id < 1000 ? 0 : Math.floor(id / 1000)) {
+    const link: any = __wtLinkState.children.get(id);
+    if (link !== undefined) return link;
   }
-  if (threadId === 0) {
-    return Promise.reject(
-      new NodeError(
-        "ERR_WORKER_MESSAGING_SAME_THREAD",
-        "Cannot send a message to the same thread",
-      ),
-    );
+  return __wtLinkState.worker;
+}
+
+// `from`: the link the frame came by, so that one nobody knows does not go back.
+function __wtThreadRoute(frame: any, from: any): void {
+  const destination: number = Number(frame.d);
+  if (destination === Number(__wtLinkState.threadId)) {
+    if (frame.t === "tr") __wtThreadSettle(Number(frame.n), Number(frame.r));
+    else __wtThreadReceive(frame, from);
+    return;
   }
-  return Promise.reject(
-    new NodeError("ERR_WORKER_MESSAGING_FAILED", "Cannot find the destination thread"),
-  );
+  const link: any = __wtThreadLink(destination);
+  if (link === null || link === from || link.closed === true) {
+    if (frame.t === "tm") __wtThreadAnswer(frame, __WT_NO_LISTENERS, from);
+    return;
+  }
+  if (frame.raw !== true) {
+    __wtLinkSend(link, frame);
+    return;
+  }
+  __wtLinkSend(link, { t: "tm", n: frame.n, s: frame.s, d: frame.d, v: __wtEncode(frame.v, link) });
+}
+
+function __wtThreadAnswer(frame: any, result: number, from: any): void {
+  const answer: any = { t: "tr", n: frame.n, d: frame.s, r: result };
+  if (Number(frame.s) === Number(__wtLinkState.threadId)) __wtThreadSettle(Number(frame.n), result);
+  else if (from !== null) __wtLinkSend(from, answer);
+}
+
+function __wtThreadReceive(frame: any, from: any): void {
+  let result: number = __WT_NO_LISTENERS;
+  try {
+    const value: any = frame.raw === true ? frame.v : __wtDecode(frame.v, from);
+    if (process.emit("workerMessage", value, Number(frame.s)) === true) result = __WT_DELIVERED;
+  } catch (ignored) {
+    result = __WT_LISTENER_ERROR;
+  }
+  __wtThreadAnswer(frame, result, from);
+}
+
+function __wtThreadSettle(number: number, result: number): void {
+  const post: any = __wtLinkState.posted.get(number);
+  if (post === undefined) return;
+  __wtLinkState.posted.delete(number);
+  clearTimeout(post.timer);
+  if (result === __WT_DELIVERED) post.resolve(undefined);
+  else if (result === __WT_LISTENER_ERROR) {
+    post.reject(new NodeError("ERR_WORKER_MESSAGING_ERRORED", "The destination thread threw an error while processing the message"));
+  } else {
+    post.reject(new NodeError("ERR_WORKER_MESSAGING_FAILED", "Cannot find the destination thread or listener"));
+  }
+}
+
+// What was on its way to a worker that has ended is not going to be answered.
+function __wtThreadGone(threadId: number): void {
+  const link: any = __wtLinkState.children.get(threadId);
+  __wtLinkState.children.delete(threadId);
+  for (const [number, post] of Array.from(__wtLinkState.posted.entries()) as any[]) {
+    if (post.link === link) __wtThreadSettle(number, __WT_NO_LISTENERS);
+  }
+}
+
+async function __wtPostMessageToThread(threadId: any, value?: any, transferList?: any, timeout?: any): Promise<any> {
+  let list: any = transferList;
+  let limit: any = timeout;
+  if (typeof list === "number" && limit === undefined) {
+    limit = list;
+    list = [];
+  }
+  if (limit !== undefined) {
+    if (typeof limit !== "number") throw new ERR_INVALID_ARG_TYPE("timeout", "number", limit);
+    if (!(limit >= 0)) throw new ERR_OUT_OF_RANGE("timeout", ">= 0", limit);
+  }
+  if (threadId === __wtLinkState.threadId) {
+    throw new NodeError("ERR_WORKER_MESSAGING_SAME_THREAD", "Cannot sent a message to the same thread");
+  }
+  const cloned: any = __wtCloneTransfer(value, list === undefined || list === null ? [] : list);
+  const number: number = __wtLinkState.nextPost;
+  __wtLinkState.nextPost = number + 1;
+  const link: any = __wtThreadLink(Number(threadId));
+  return new Promise((resolve: any, reject: any): void => {
+    const post: any = { resolve, reject, link, timer: undefined };
+    if (limit !== undefined) {
+      post.timer = setTimeout((): void => {
+        __wtLinkState.posted.delete(number);
+        reject(new NodeError("ERR_WORKER_MESSAGING_TIMEOUT", "Sending a message to another thread timed out"));
+      }, limit);
+    }
+    __wtLinkState.posted.set(number, post);
+    __wtThreadRoute({ t: "tm", n: number, s: __wtLinkState.threadId, d: threadId, v: cloned, raw: true }, null);
+  });
 }
 
 // ---------------------------------------------------------------------------

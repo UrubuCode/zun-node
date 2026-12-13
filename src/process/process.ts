@@ -457,7 +457,8 @@ const __processArgvSplit: any = __processSplitArgv();
 // launcher `src/bin/zun-node-run.rs` — which re-executes a Node test as a child
 // — hands the child's `process.argv` tail over in this variable instead: `"A"`
 // then the entries, `U+001F`-separated (the leading letter keeps the value
-// non-empty, because Windows treats an empty variable as unset).
+// non-empty, because Windows treats an empty variable as unset). Or `"J"` and a
+// JSON array, from a worker's parent: `spawn` keeps U+001F for itself.
 function __processBuildArgv(execPath: string): string[] {
   const argv: string[] = [execPath];
   if (host.envHas("ZUN_NODE_ARGV")) {
@@ -469,6 +470,7 @@ function __processBuildArgv(execPath: string): string[] {
       }
       return argv;
     }
+    if (packed.charAt(0) === "J") return argv.concat(JSON.parse(packed.slice(1)));
   }
   const script: any = __processArgvSplit.script;
   if (script !== undefined) argv.push(String(script));
@@ -618,10 +620,18 @@ const __processEnv: any = __processBuildEnv();
 function __processRebuildEnv(ops: any): void {
   const payload: string = String(ops.environ());
   if (__procFailed(payload)) return;
+  const inWorker: boolean = host.envHas("ZUN_NODE_WORKER") && String(host.envGet("ZUN_NODE_WORKER")) !== "";
   const values: any = {};
   for (const record of __procRecords(payload)) {
     if (Number(record.length) < 1 || record[0] === "") continue;
-    values[record[0]] = Number(record.length) > 1 ? record[1] : "";
+    const value: string = Number(record.length) > 1 ? record[1] : "";
+    // A worker that was given its environment lists only that; what its boot and
+    // the launcher read is there all the same.
+    if (inWorker && String(record[0]).startsWith("ZUN_NODE_")) {
+      Object.defineProperty(values, record[0], { value: value, writable: true, configurable: true, enumerable: false });
+    } else {
+      values[record[0]] = value;
+    }
   }
   process.env = __processEnvOver(values);
 }
