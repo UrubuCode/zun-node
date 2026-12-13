@@ -144,7 +144,3 @@ __webDefine("internal/util/debuglog", function (module: any): void {
     if (value < min || value > max) throw new ERR_OUT_OF_RANGE(name, ">= " + min + " && <= " + max, value);
   };
 }
-
-// A Duplex takes from Readable its prototype and not its constructor, which a
-// class cannot skip: it hands Readable this instead of the options.
-const __streamBare: any = { options: undefined };

@@ -2,8 +2,6 @@
 // Copyright Node.js contributors. All rights reserved. MIT license.
 
 __webDefine("internal/blob", function (module: any, exports: any, __req: any, internalBinding: any): void {
-  let lazyReadableStream: any;
-  let TransferableBlob: any;
 
   const {
     ArrayFrom,
@@ -95,11 +93,11 @@ __webDefine("internal/blob", function (module: any, exports: any, __req: any, in
   // references between the url, internal/blob, and buffer
   // modules, lazy loading here makes sure that things work.
 
-  lazyReadableStream = function (this: any, options) {
+  function lazyReadableStream(options) {
     // eslint-disable-next-line no-global-assign
     const streams: any = __req('internal/webstreams/readablestream');
     return new streams.ReadableStream(options);
-  };
+  }
 
   const { EOL } = __req('internal/constants');
 
@@ -284,13 +282,13 @@ __webDefine("internal/blob", function (module: any, exports: any, __req: any, in
     }
   }
 
-  TransferableBlob = function (this: any, handle, length, type = '') {
+  function TransferableBlob(handle, length, type = '') {
     ObjectSetPrototypeOf(this, $Blob.prototype);
     markTransferMode(this, true, false);
     this[kHandle] = handle;
     this[kType] = type;
     this[kLength] = length;
-  };
+  }
 
   ObjectSetPrototypeOf(TransferableBlob.prototype, $Blob.prototype);
   ObjectSetPrototypeOf(TransferableBlob, $Blob);

@@ -11,103 +11,101 @@ __webDefine("internal/streams/legacy", function (module: any, exports: any, __re
 
   const EE = __req('events');
 
-  class Stream extends EE {
-    constructor(opts) {
-      super(opts);
-    }
-
-    pipe(dest, options) {
-      const source = this;
-
-      function ondata(chunk) {
-        if (dest.writable && dest.write(chunk) === false && source.pause) {
-          source.pause();
-        }
-      }
-
-      source.on('data', ondata);
-
-      function ondrain() {
-        if (source.readable && source.resume) {
-          source.resume();
-        }
-      }
-
-      dest.on('drain', ondrain);
-
-      // If the 'end' option is not supplied, dest.end() will be called when
-      // source gets the 'end' or 'close' events.  Only dest.end() once.
-      if (!dest._isStdio && (!options || options.end !== false)) {
-        source.on('end', onend);
-        source.on('close', onclose);
-      }
-
-      let didOnEnd = false;
-      function onend() {
-        if (didOnEnd) return;
-        didOnEnd = true;
-
-        dest.end();
-      }
-
-
-      function onclose() {
-        if (didOnEnd) return;
-        didOnEnd = true;
-
-        if (typeof dest.destroy === 'function') dest.destroy();
-      }
-
-      // Don't leave dangling pipes when there are errors.
-      function onerror(er) {
-        cleanup();
-        if (EE.listenerCount(this, 'error') === 0) {
-          this.emit('error', er);
-        }
-      }
-
-      prependListener(source, 'error', onerror);
-      prependListener(dest, 'error', onerror);
-
-      // Remove all the event listeners that were added.
-      function cleanup() {
-        source.removeListener('data', ondata);
-        dest.removeListener('drain', ondrain);
-
-        source.removeListener('end', onend);
-        source.removeListener('close', onclose);
-
-        source.removeListener('error', onerror);
-        dest.removeListener('error', onerror);
-
-        source.removeListener('end', cleanup);
-        source.removeListener('close', cleanup);
-
-        dest.removeListener('close', cleanup);
-      }
-
-      source.on('end', cleanup);
-      source.on('close', cleanup);
-
-      dest.on('close', cleanup);
-      dest.emit('pipe', source);
-
-      // Allow for unix-like usage: A.pipe(B).pipe(C)
-      return dest;
-    }
-
-    eventNames() {
-      const names = [];
-      for (const key of ReflectOwnKeys(this._events)) {
-        if (typeof this._events[key] === 'function' || (ArrayIsArray(this._events[key]) && this._events[key].length > 0)) {
-          names.push(key);
-        }
-      }
-      return names;
-    }
+  function Stream(opts) {
+    __evInitOn(this, opts);
   }
+  ObjectSetPrototypeOf(Stream.prototype, EE.prototype);
+  ObjectSetPrototypeOf(Stream, EE);
+
+  Stream.prototype.pipe = function(dest, options) {
+    const source = this;
+
+    function ondata(chunk) {
+      if (dest.writable && dest.write(chunk) === false && source.pause) {
+        source.pause();
+      }
+    }
+
+    source.on('data', ondata);
+
+    function ondrain() {
+      if (source.readable && source.resume) {
+        source.resume();
+      }
+    }
+
+    dest.on('drain', ondrain);
+
+    // If the 'end' option is not supplied, dest.end() will be called when
+    // source gets the 'end' or 'close' events.  Only dest.end() once.
+    if (!dest._isStdio && (!options || options.end !== false)) {
+      source.on('end', onend);
+      source.on('close', onclose);
+    }
+
+    let didOnEnd = false;
+    function onend() {
+      if (didOnEnd) return;
+      didOnEnd = true;
+
+      dest.end();
+    }
 
 
+    function onclose() {
+      if (didOnEnd) return;
+      didOnEnd = true;
+
+      if (typeof dest.destroy === 'function') dest.destroy();
+    }
+
+    // Don't leave dangling pipes when there are errors.
+    function onerror(er) {
+      cleanup();
+      if (EE.listenerCount(this, 'error') === 0) {
+        this.emit('error', er);
+      }
+    }
+
+    prependListener(source, 'error', onerror);
+    prependListener(dest, 'error', onerror);
+
+    // Remove all the event listeners that were added.
+    function cleanup() {
+      source.removeListener('data', ondata);
+      dest.removeListener('drain', ondrain);
+
+      source.removeListener('end', onend);
+      source.removeListener('close', onclose);
+
+      source.removeListener('error', onerror);
+      dest.removeListener('error', onerror);
+
+      source.removeListener('end', cleanup);
+      source.removeListener('close', cleanup);
+
+      dest.removeListener('close', cleanup);
+    }
+
+    source.on('end', cleanup);
+    source.on('close', cleanup);
+
+    dest.on('close', cleanup);
+    dest.emit('pipe', source);
+
+    // Allow for unix-like usage: A.pipe(B).pipe(C)
+    return dest;
+  };
+
+  Stream.prototype.eventNames = function eventNames() {
+    const names = [];
+    for (const key of ReflectOwnKeys(this._events)) {
+      if (typeof this._events[key] === 'function' || (ArrayIsArray(this._events[key]) && this._events[key].length > 0)) {
+        names.push(key);
+      }
+    }
+    return names;
+  };
 
   function prependListener(emitter, event, fn) {
     // Sadly this is not cacheable as some libraries bundle their own
@@ -1564,6 +1562,8 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
     TypedArrayPrototypeSet,
   } = __webPrim;
 
+  module.exports = Readable;
+  Readable.ReadableState = ReadableState;
 
   const EE = __req('events');
   const { Stream, prependListener } = __req('internal/streams/legacy');
@@ -1615,657 +1615,8 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
   const { StringDecoder } = __req('string_decoder');
   const from = __req('internal/streams/from');
 
-  class ReadableState {
-    constructor(options, stream, isDuplex) {
-      // Bit map field to store ReadableState more efficiently with 1 bit per field
-      // instead of a V8 slot per field.
-      this[kState] = kEmitClose | kAutoDestroy | kConstructed | kSync;
-
-      // Object stream flag. Used to make read(n) ignore n and to
-      // make all the buffer merging and length checks go away.
-      if (options?.objectMode)
-        this[kState] |= kObjectMode;
-
-      if (isDuplex && options?.readableObjectMode)
-        this[kState] |= kObjectMode;
-
-      // The point at which it stops calling _read() to fill the buffer
-      // Note: 0 is a valid value, means "don't call _read preemptively ever"
-      this.highWaterMark = options ?
-        getHighWaterMark(this, options, 'readableHighWaterMark', isDuplex) :
-        getDefaultHighWaterMark(false);
-
-      this.buffer = [];
-      this.bufferIndex = 0;
-      this.length = 0;
-      this.pipes = [];
-
-      // Should close be emitted on destroy. Defaults to true.
-      if (options && options.emitClose === false) this[kState] &= ~kEmitClose;
-
-      // Should .destroy() be called after 'end' (and potentially 'finish').
-      if (options && options.autoDestroy === false) this[kState] &= ~kAutoDestroy;
-
-      // Crypto is kind of old and crusty.  Historically, its default string
-      // encoding is 'binary' so we have to make this configurable.
-      // Everything else in the universe uses 'utf8', though.
-      const defaultEncoding = options?.defaultEncoding;
-      if (defaultEncoding == null || defaultEncoding === 'utf8' || defaultEncoding === 'utf-8') {
-        this[kState] |= kDefaultUTF8Encoding;
-      } else if (Buffer.isEncoding(defaultEncoding)) {
-        this.defaultEncoding = defaultEncoding;
-      } else {
-        throw new $ERR_UNKNOWN_ENCODING(defaultEncoding);
-      }
-
-      // Ref the piped dest which we need a drain event on it
-      // type: null | Writable | Set<Writable>.
-      this.awaitDrainWriters = null;
-
-      if (options?.encoding) {
-        this.decoder = new StringDecoder(options.encoding);
-        this.encoding = options.encoding;
-      }
-    }
-  }
-
-  class Readable extends Stream {
-    constructor(options) {
-      super(options === __streamBare ? __streamBare.options : options);
-      if (options === __streamBare) return;
-
-      this._events = {
-        __proto__: null,
-        close: undefined,
-        error: undefined,
-        data: undefined,
-        end: undefined,
-        readable: undefined,
-        // Skip uncommon events...
-        // pause: undefined,
-        // resume: undefined,
-        // pipe: undefined,
-        // unpipe: undefined,
-        // [destroyImpl.kConstruct]: undefined,
-        // [destroyImpl.kDestroy]: undefined,
-      };
-
-      this._readableState = new ReadableState(options, this, false);
-
-      if (options) {
-        if (typeof options.read === 'function')
-          this._read = options.read;
-
-        if (typeof options.destroy === 'function')
-          this._destroy = options.destroy;
-
-        if (typeof options.construct === 'function')
-          this._construct = options.construct;
-
-        if (options.signal)
-          addAbortSignal(options.signal, this);
-      }
-
-
-      if (this._construct != null) {
-        destroyImpl.construct(this, () => {
-          this._readableState[kOnConstructed](this);
-        });
-      }
-    }
-
-    _destroy(err, cb) {
-      cb(err);
-    }
-
-    push(chunk, encoding) {
-      debug('push', chunk);
-
-      const state = this._readableState;
-      return (state[kState] & kObjectMode) === 0 ?
-        readableAddChunkPushByteMode(this, state, chunk, encoding) :
-        readableAddChunkPushObjectMode(this, state, chunk, encoding);
-    }
-
-    unshift(chunk, encoding) {
-      debug('unshift', chunk);
-      const state = this._readableState;
-      return (state[kState] & kObjectMode) === 0 ?
-        readableAddChunkUnshiftByteMode(this, state, chunk, encoding) :
-        readableAddChunkUnshiftObjectMode(this, state, chunk);
-    }
-
-    isPaused() {
-      const state = this._readableState;
-      return (state[kState] & kPaused) !== 0 || (state[kState] & (kHasFlowing | kFlowing)) === kHasFlowing;
-    }
-
-    setEncoding(enc) {
-      const state = this._readableState;
-
-      const decoder = new StringDecoder(enc);
-      state.decoder = decoder;
-      // If setEncoding(null), decoder.encoding equals utf8.
-      state.encoding = state.decoder.encoding;
-
-      // Iterate over current buffer to convert already stored Buffers:
-      let content = '';
-      for (const data of state.buffer.slice(state.bufferIndex)) {
-        content += decoder.write(data);
-      }
-      state.buffer.length = 0;
-      state.bufferIndex = 0;
-
-      if (content !== '')
-        state.buffer.push(content);
-      state.length = content.length;
-      return this;
-    }
-
-    read(n) {
-      debug('read', n);
-      // Same as parseInt(undefined, 10), however V8 7.3 performance regressed
-      // in this scenario, so we are doing it manually.
-      if (n === undefined) {
-        n = NaN;
-      } else if (!NumberIsInteger(n)) {
-        n = NumberParseInt(n, 10);
-      }
-      const state = this._readableState;
-      const nOrig = n;
-
-      // If we're asking for more than the current hwm, then raise the hwm.
-      if (n > state.highWaterMark)
-        state.highWaterMark = computeNewHighWaterMark(n);
-
-      if (n !== 0)
-        state[kState] &= ~kEmittedReadable;
-
-      // If we're doing read(0) to trigger a readable event, but we
-      // already have a bunch of data in the buffer, then just trigger
-      // the 'readable' event and move on.
-      if (n === 0 &&
-          (state[kState] & kNeedReadable) !== 0 &&
-          ((state.highWaterMark !== 0 ?
-            state.length >= state.highWaterMark :
-            state.length > 0) ||
-           (state[kState] & kEnded) !== 0)) {
-        debug('read: emitReadable');
-        if (state.length === 0 && (state[kState] & kEnded) !== 0)
-          endReadable(this);
-        else
-          emitReadable(this);
-        return null;
-      }
-
-      n = howMuchToRead(n, state);
-
-      // If we've ended, and we're now clear, then finish it up.
-      if (n === 0 && (state[kState] & kEnded) !== 0) {
-        if (state.length === 0)
-          endReadable(this);
-        return null;
-      }
-
-      // All the actual chunk generation logic needs to be
-      // *below* the call to _read.  The reason is that in certain
-      // synthetic stream cases, such as passthrough streams, _read
-      // may be a completely synchronous operation which may change
-      // the state of the read buffer, providing enough data when
-      // before there was *not* enough.
-      //
-      // So, the steps are:
-      // 1. Figure out what the state of things will be after we do
-      // a read from the buffer.
-      //
-      // 2. If that resulting state will trigger a _read, then call _read.
-      // Note that this may be asynchronous, or synchronous.  Yes, it is
-      // deeply ugly to write APIs this way, but that still doesn't mean
-      // that the Readable class should behave improperly, as streams are
-      // designed to be sync/async agnostic.
-      // Take note if the _read call is sync or async (ie, if the read call
-      // has returned yet), so that we know whether or not it's safe to emit
-      // 'readable' etc.
-      //
-      // 3. Actually pull the requested chunks out of the buffer and return.
-
-      // if we need a readable event, then we need to do some reading.
-      let doRead = (state[kState] & kNeedReadable) !== 0;
-      debug('need readable', doRead);
-
-      // If we currently have less than the highWaterMark, then also read some.
-      if (state.length === 0 || state.length - n < state.highWaterMark) {
-        doRead = true;
-        debug('length less than watermark', doRead);
-      }
-
-      // However, if we've ended, then there's no point, if we're already
-      // reading, then it's unnecessary, if we're constructing we have to wait,
-      // and if we're destroyed or errored, then it's not allowed,
-      if ((state[kState] & (kReading | kEnded | kDestroyed | kErrored | kConstructed)) !== kConstructed) {
-        doRead = false;
-        debug('reading, ended or constructing', doRead);
-      } else if (doRead) {
-        debug('do read');
-        state[kState] |= kReading | kSync;
-        // If the length is currently zero, then we *need* a readable event.
-        if (state.length === 0)
-          state[kState] |= kNeedReadable;
-
-        // Call internal read method
-        try {
-          this._read(state.highWaterMark);
-        } catch (err) {
-          errorOrDestroy(this, err);
-        }
-        state[kState] &= ~kSync;
-
-        // If _read pushed data synchronously, then `reading` will be false,
-        // and we need to re-evaluate how much data we can return to the user.
-        if ((state[kState] & kReading) === 0)
-          n = howMuchToRead(nOrig, state);
-      }
-
-      let ret;
-      if (n > 0)
-        ret = fromList(n, state);
-      else
-        ret = null;
-
-      if (ret === null) {
-        state[kState] |= state.length <= state.highWaterMark ? kNeedReadable : 0;
-        n = 0;
-      } else {
-        state.length -= n;
-        if ((state[kState] & kMultiAwaitDrain) !== 0) {
-          state.awaitDrainWriters.clear();
-        } else {
-          state.awaitDrainWriters = null;
-        }
-      }
-
-      if (state.length === 0) {
-        // If we have nothing in the buffer, then we want to know
-        // as soon as we *do* get something into the buffer.
-        if ((state[kState] & kEnded) === 0)
-          state[kState] |= kNeedReadable;
-
-        // If we tried to read() past the EOF, then emit end on the next tick.
-        if (nOrig !== n && (state[kState] & kEnded) !== 0)
-          endReadable(this);
-      }
-
-      if (ret !== null && (state[kState] & (kErrorEmitted | kCloseEmitted)) === 0) {
-        state[kState] |= kDataEmitted;
-        this.emit('data', ret);
-      }
-
-      return ret;
-    }
-
-    _read(n) {
-      throw new $ERR_METHOD_NOT_IMPLEMENTED('_read()');
-    }
-
-    pipe(dest, pipeOpts) {
-      const src = this;
-      const state = this._readableState;
-
-      if (state.pipes.length === 1) {
-        if ((state[kState] & kMultiAwaitDrain) === 0) {
-          state[kState] |= kMultiAwaitDrain;
-          state.awaitDrainWriters = new SafeSet(
-            state.awaitDrainWriters ? [state.awaitDrainWriters] : [],
-          );
-        }
-      }
-
-      state.pipes.push(dest);
-      debug('pipe count=%d opts=%j', state.pipes.length, pipeOpts);
-
-      const doEnd = (!pipeOpts || pipeOpts.end !== false) &&
-                  dest !== process.stdout &&
-                  dest !== process.stderr;
-
-      const endFn = doEnd ? onend : unpipe;
-      if ((state[kState] & kEndEmitted) !== 0)
-        process.nextTick(endFn);
-      else
-        src.once('end', endFn);
-
-      dest.on('unpipe', onunpipe);
-      function onunpipe(readable, unpipeInfo) {
-        debug('onunpipe');
-        if (readable === src) {
-          if (unpipeInfo && unpipeInfo.hasUnpiped === false) {
-            unpipeInfo.hasUnpiped = true;
-            cleanup();
-          }
-        }
-      }
-
-      function onend() {
-        debug('onend');
-        dest.end();
-      }
-
-      let ondrain;
-
-      let cleanedUp = false;
-      function cleanup() {
-        debug('cleanup');
-        // Cleanup event handlers once the pipe is broken.
-        dest.removeListener('close', onclose);
-        dest.removeListener('finish', onfinish);
-        if (ondrain) {
-          dest.removeListener('drain', ondrain);
-        }
-        dest.removeListener('error', onerror);
-        dest.removeListener('unpipe', onunpipe);
-        src.removeListener('end', onend);
-        src.removeListener('end', unpipe);
-        src.removeListener('data', ondata);
-
-        cleanedUp = true;
-
-        // If the reader is waiting for a drain event from this
-        // specific writer, then it would cause it to never start
-        // flowing again.
-        // So, if this is awaiting a drain, then we just call it now.
-        // If we don't know, then assume that we are waiting for one.
-        if (ondrain && state.awaitDrainWriters &&
-            (!dest._writableState || dest._writableState.needDrain))
-          ondrain();
-      }
-
-      function pause() {
-        // If the user unpiped during `dest.write()`, it is possible
-        // to get stuck in a permanently paused state if that write
-        // also returned false.
-        // => Check whether `dest` is still a piping destination.
-        if (!cleanedUp) {
-          if (state.pipes.length === 1 && state.pipes[0] === dest) {
-            debug('false write response, pause', 0);
-            state.awaitDrainWriters = dest;
-            state[kState] &= ~kMultiAwaitDrain;
-          } else if (state.pipes.length > 1 && state.pipes.includes(dest)) {
-            debug('false write response, pause', state.awaitDrainWriters.size);
-            state.awaitDrainWriters.add(dest);
-          }
-          src.pause();
-        }
-        if (!ondrain) {
-          // When the dest drains, it reduces the awaitDrain counter
-          // on the source.  This would be more elegant with a .once()
-          // handler in flow(), but adding and removing repeatedly is
-          // too slow.
-          ondrain = pipeOnDrain(src, dest);
-          dest.on('drain', ondrain);
-        }
-      }
-
-      src.on('data', ondata);
-      function ondata(chunk) {
-        debug('ondata');
-        try {
-          const ret = dest.write(chunk);
-          debug('dest.write', ret);
-
-          if (ret === false) {
-            pause();
-          }
-        } catch (error) {
-          dest.destroy(error);
-        }
-      }
-
-      // If the dest has an error, then stop piping into it.
-      // However, don't suppress the throwing behavior for this.
-      function onerror(er) {
-        debug('onerror', er);
-        unpipe();
-        dest.removeListener('error', onerror);
-        if (dest.listenerCount('error') === 0) {
-          const s = dest._writableState || dest._readableState;
-          if (s && !s.errorEmitted) {
-            // User incorrectly emitted 'error' directly on the stream.
-            errorOrDestroy(dest, er);
-          } else {
-            dest.emit('error', er);
-          }
-        }
-      }
-
-      // Make sure our error handler is attached before userland ones.
-      prependListener(dest, 'error', onerror);
-
-      // Both close and finish should trigger unpipe, but only once.
-      function onclose() {
-        dest.removeListener('finish', onfinish);
-        unpipe();
-      }
-      dest.once('close', onclose);
-      function onfinish() {
-        debug('onfinish');
-        dest.removeListener('close', onclose);
-        unpipe();
-      }
-      dest.once('finish', onfinish);
-
-      function unpipe() {
-        debug('unpipe');
-        src.unpipe(dest);
-      }
-
-      // Tell the dest that it's being piped to.
-      dest.emit('pipe', src);
-
-      // Start the flow if it hasn't been started already.
-
-      if (dest.writableNeedDrain === true) {
-        pause();
-      } else if ((state[kState] & kFlowing) === 0) {
-        debug('pipe resume');
-        src.resume();
-      }
-
-      return dest;
-    }
-
-    unpipe(dest) {
-      const state = this._readableState;
-      const unpipeInfo = { hasUnpiped: false };
-
-      // If we're not piping anywhere, then do nothing.
-      if (state.pipes.length === 0)
-        return this;
-
-      if (!dest) {
-        // remove all.
-        const dests = state.pipes;
-        state.pipes = [];
-        this.pause();
-
-        for (let i = 0; i < dests.length; i++)
-          dests[i].emit('unpipe', this, { hasUnpiped: false });
-        return this;
-      }
-
-      // Try to find the right one.
-      const index = ArrayPrototypeIndexOf(state.pipes, dest);
-      if (index === -1)
-        return this;
-
-      state.pipes.splice(index, 1);
-      if (state.pipes.length === 0)
-        this.pause();
-
-      dest.emit('unpipe', this, unpipeInfo);
-
-      return this;
-    }
-
-    on(ev, fn) {
-      const res = Stream.prototype.on.call(this, ev, fn);
-      const state = this._readableState;
-
-      if (ev === 'data') {
-        state[kState] |= kDataListening;
-
-        // Update readableListening so that resume() may be a no-op
-        // a few lines down. This is needed to support once('readable').
-        state[kState] |= this.listenerCount('readable') > 0 ? kReadableListening : 0;
-
-        // Try start flowing on next tick if stream isn't explicitly paused.
-        if ((state[kState] & (kHasFlowing | kFlowing)) !== kHasFlowing) {
-          this.resume();
-        }
-      } else if (ev === 'readable') {
-        if ((state[kState] & (kEndEmitted | kReadableListening)) === 0) {
-          state[kState] |= kReadableListening | kNeedReadable | kHasFlowing;
-          state[kState] &= ~(kFlowing | kEmittedReadable);
-          debug('on readable');
-          if (state.length) {
-            emitReadable(this);
-          } else if ((state[kState] & kReading) === 0) {
-            process.nextTick(nReadingNextTick, this);
-          }
-        }
-      }
-
-      return res;
-    }
-
-    removeListener(ev, fn) {
-      const state = this._readableState;
-
-      const res = Stream.prototype.removeListener.call(this,
-                                                       ev, fn);
-
-      if (ev === 'readable') {
-        // We need to check if there is someone still listening to
-        // readable and reset the state. However this needs to happen
-        // after readable has been emitted but before I/O (nextTick) to
-        // support once('readable', fn) cycles. This means that calling
-        // resume within the same tick will have no
-        // effect.
-        process.nextTick(updateReadableListening, this);
-      } else if (ev === 'data' && this.listenerCount('data') === 0) {
-        state[kState] &= ~kDataListening;
-      }
-
-      return res;
-    }
-
-    removeAllListeners(ev) {
-      const res = Stream.prototype.removeAllListeners.apply(this,
-                                                            arguments);
-
-      if (ev === 'readable' || ev === undefined) {
-        // We need to check if there is someone still listening to
-        // readable and reset the state. However this needs to happen
-        // after readable has been emitted but before I/O (nextTick) to
-        // support once('readable', fn) cycles. This means that calling
-        // resume within the same tick will have no
-        // effect.
-        process.nextTick(updateReadableListening, this);
-      }
-
-      return res;
-    }
-
-    resume() {
-      const state = this._readableState;
-      if ((state[kState] & kFlowing) === 0) {
-        debug('resume');
-        // We flow only if there is no one listening
-        // for readable, but we still have to call
-        // resume().
-        state[kState] |= kHasFlowing;
-        if ((state[kState] & kReadableListening) === 0) {
-          state[kState] |= kFlowing;
-        } else {
-          state[kState] &= ~kFlowing;
-        }
-        resume(this, state);
-      }
-      state[kState] |= kHasPaused;
-      state[kState] &= ~kPaused;
-      return this;
-    }
-
-    pause() {
-      const state = this._readableState;
-      debug('call pause');
-      if ((state[kState] & (kHasFlowing | kFlowing)) !== kHasFlowing) {
-        debug('pause');
-        state[kState] |= kHasFlowing;
-        state[kState] &= ~kFlowing;
-        this.emit('pause');
-      }
-      state[kState] |= kHasPaused | kPaused;
-      return this;
-    }
-
-    wrap(stream) {
-      let paused = false;
-
-      // TODO (ronag): Should this.destroy(err) emit
-      // 'error' on the wrapped stream? Would require
-      // a static factory method, e.g. Readable.wrap(stream).
-
-      stream.on('data', (chunk) => {
-        if (!this.push(chunk) && stream.pause) {
-          paused = true;
-          stream.pause();
-        }
-      });
-
-      stream.on('end', () => {
-        this.push(null);
-      });
-
-      stream.on('error', (err) => {
-        errorOrDestroy(this, err);
-      });
-
-      stream.on('close', () => {
-        this.destroy();
-      });
-
-      stream.on('destroy', () => {
-        this.destroy();
-      });
-
-      this._read = () => {
-        if (paused && stream.resume) {
-          paused = false;
-          stream.resume();
-        }
-      };
-
-      // Proxy all the other methods. Important when wrapping filters and duplexes.
-      const streamKeys = ObjectKeys(stream);
-      for (let j = 1; j < streamKeys.length; j++) {
-        const i = streamKeys[j];
-        if (this[i] === undefined && typeof stream[i] === 'function') {
-          this[i] = stream[i].bind(stream);
-        }
-      }
-
-      return this;
-    }
-
-    iterator(options) {
-      if (options !== undefined) {
-        validateObject(options, 'options');
-      }
-      return streamToAsyncIterator(this, options);
-    }
-  }
-
-  module.exports = Readable;
-  Readable.ReadableState = ReadableState;
+  ObjectSetPrototypeOf(Readable.prototype, Stream.prototype);
+  ObjectSetPrototypeOf(Readable, Stream);
   const nop = () => {};
 
   const { errorOrDestroy } = destroyImpl;
@@ -2429,6 +1780,57 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
   });
 
 
+  function ReadableState(options, stream, isDuplex) {
+    // Bit map field to store ReadableState more efficiently with 1 bit per field
+    // instead of a V8 slot per field.
+    this[kState] = kEmitClose | kAutoDestroy | kConstructed | kSync;
+
+    // Object stream flag. Used to make read(n) ignore n and to
+    // make all the buffer merging and length checks go away.
+    if (options?.objectMode)
+      this[kState] |= kObjectMode;
+
+    if (isDuplex && options?.readableObjectMode)
+      this[kState] |= kObjectMode;
+
+    // The point at which it stops calling _read() to fill the buffer
+    // Note: 0 is a valid value, means "don't call _read preemptively ever"
+    this.highWaterMark = options ?
+      getHighWaterMark(this, options, 'readableHighWaterMark', isDuplex) :
+      getDefaultHighWaterMark(false);
+
+    this.buffer = [];
+    this.bufferIndex = 0;
+    this.length = 0;
+    this.pipes = [];
+
+    // Should close be emitted on destroy. Defaults to true.
+    if (options && options.emitClose === false) this[kState] &= ~kEmitClose;
+
+    // Should .destroy() be called after 'end' (and potentially 'finish').
+    if (options && options.autoDestroy === false) this[kState] &= ~kAutoDestroy;
+
+    // Crypto is kind of old and crusty.  Historically, its default string
+    // encoding is 'binary' so we have to make this configurable.
+    // Everything else in the universe uses 'utf8', though.
+    const defaultEncoding = options?.defaultEncoding;
+    if (defaultEncoding == null || defaultEncoding === 'utf8' || defaultEncoding === 'utf-8') {
+      this[kState] |= kDefaultUTF8Encoding;
+    } else if (Buffer.isEncoding(defaultEncoding)) {
+      this.defaultEncoding = defaultEncoding;
+    } else {
+      throw new $ERR_UNKNOWN_ENCODING(defaultEncoding);
+    }
+
+    // Ref the piped dest which we need a drain event on it
+    // type: null | Writable | Set<Writable>.
+    this.awaitDrainWriters = null;
+
+    if (options?.encoding) {
+      this.decoder = new StringDecoder(options.encoding);
+      this.encoding = options.encoding;
+    }
+  }
 
   ReadableState.prototype[kOnConstructed] = function onConstructed(stream) {
     if ((this[kState] & kNeedReadable) !== 0) {
@@ -2436,9 +1838,55 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
     }
   };
 
+  function Readable(options) {
+    if (!(this instanceof Readable))
+      return new Readable(options);
+
+    this._events ??= {
+      close: undefined,
+      error: undefined,
+      data: undefined,
+      end: undefined,
+      readable: undefined,
+      // Skip uncommon events...
+      // pause: undefined,
+      // resume: undefined,
+      // pipe: undefined,
+      // unpipe: undefined,
+      // [destroyImpl.kConstruct]: undefined,
+      // [destroyImpl.kDestroy]: undefined,
+    };
+
+    this._readableState = new ReadableState(options, this, false);
+
+    if (options) {
+      if (typeof options.read === 'function')
+        this._read = options.read;
+
+      if (typeof options.destroy === 'function')
+        this._destroy = options.destroy;
+
+      if (typeof options.construct === 'function')
+        this._construct = options.construct;
+
+      if (options.signal)
+        addAbortSignal(options.signal, this);
+    }
+
+    Stream.call(this, options);
+
+    if (this._construct != null) {
+      destroyImpl.construct(this, () => {
+        this._readableState[kOnConstructed](this);
+      });
+    }
+  }
 
   Readable.prototype.destroy = destroyImpl.destroy;
   Readable.prototype._undestroy = destroyImpl.undestroy;
+  Readable.prototype._destroy = function(err, cb) {
+    cb(err);
+  };
 
   Readable.prototype[EE.captureRejectionSymbol] = function(err) {
     this.destroy(err);
@@ -2457,8 +1905,23 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
   // This returns true if the highWaterMark has not been hit yet,
   // similar to how Writable.write() returns true if you should
   // write() some more.
+  Readable.prototype.push = function(chunk, encoding) {
+    debug('push', chunk);
+
+    const state = this._readableState;
+    return (state[kState] & kObjectMode) === 0 ?
+      readableAddChunkPushByteMode(this, state, chunk, encoding) :
+      readableAddChunkPushObjectMode(this, state, chunk, encoding);
+  };
 
   // Unshift should *always* be something directly out of read().
+  Readable.prototype.unshift = function(chunk, encoding) {
+    debug('unshift', chunk);
+    const state = this._readableState;
+    return (state[kState] & kObjectMode) === 0 ?
+      readableAddChunkUnshiftByteMode(this, state, chunk, encoding) :
+      readableAddChunkUnshiftObjectMode(this, state, chunk);
+  };
 
 
   function readableAddChunkUnshiftByteMode(stream, state, chunk, encoding) {
@@ -2636,8 +2099,33 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
     maybeReadMore(stream, state);
   }
 
+  Readable.prototype.isPaused = function() {
+    const state = this._readableState;
+    return (state[kState] & kPaused) !== 0 || (state[kState] & (kHasFlowing | kFlowing)) === kHasFlowing;
+  };
 
   // Backwards compatibility.
+  Readable.prototype.setEncoding = function(enc) {
+    const state = this._readableState;
+
+    const decoder = new StringDecoder(enc);
+    state.decoder = decoder;
+    // If setEncoding(null), decoder.encoding equals utf8.
+    state.encoding = state.decoder.encoding;
+
+    // Iterate over current buffer to convert already stored Buffers:
+    let content = '';
+    for (const data of state.buffer.slice(state.bufferIndex)) {
+      content += decoder.write(data);
+    }
+    state.buffer.length = 0;
+    state.bufferIndex = 0;
+
+    if (content !== '')
+      state.buffer.push(content);
+    state.length = content.length;
+    return this;
+  };
 
   // Don't raise the hwm > 1GB.
   const MAX_HWM = 0x40000000;
@@ -2677,6 +2165,146 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
   }
 
   // You can override either this method, or the async _read(n) below.
+  Readable.prototype.read = function(n) {
+    debug('read', n);
+    // Same as parseInt(undefined, 10), however V8 7.3 performance regressed
+    // in this scenario, so we are doing it manually.
+    if (n === undefined) {
+      n = NaN;
+    } else if (!NumberIsInteger(n)) {
+      n = NumberParseInt(n, 10);
+    }
+    const state = this._readableState;
+    const nOrig = n;
+
+    // If we're asking for more than the current hwm, then raise the hwm.
+    if (n > state.highWaterMark)
+      state.highWaterMark = computeNewHighWaterMark(n);
+
+    if (n !== 0)
+      state[kState] &= ~kEmittedReadable;
+
+    // If we're doing read(0) to trigger a readable event, but we
+    // already have a bunch of data in the buffer, then just trigger
+    // the 'readable' event and move on.
+    if (n === 0 &&
+        (state[kState] & kNeedReadable) !== 0 &&
+        ((state.highWaterMark !== 0 ?
+          state.length >= state.highWaterMark :
+          state.length > 0) ||
+         (state[kState] & kEnded) !== 0)) {
+      debug('read: emitReadable');
+      if (state.length === 0 && (state[kState] & kEnded) !== 0)
+        endReadable(this);
+      else
+        emitReadable(this);
+      return null;
+    }
+
+    n = howMuchToRead(n, state);
+
+    // If we've ended, and we're now clear, then finish it up.
+    if (n === 0 && (state[kState] & kEnded) !== 0) {
+      if (state.length === 0)
+        endReadable(this);
+      return null;
+    }
+
+    // All the actual chunk generation logic needs to be
+    // *below* the call to _read.  The reason is that in certain
+    // synthetic stream cases, such as passthrough streams, _read
+    // may be a completely synchronous operation which may change
+    // the state of the read buffer, providing enough data when
+    // before there was *not* enough.
+    //
+    // So, the steps are:
+    // 1. Figure out what the state of things will be after we do
+    // a read from the buffer.
+    //
+    // 2. If that resulting state will trigger a _read, then call _read.
+    // Note that this may be asynchronous, or synchronous.  Yes, it is
+    // deeply ugly to write APIs this way, but that still doesn't mean
+    // that the Readable class should behave improperly, as streams are
+    // designed to be sync/async agnostic.
+    // Take note if the _read call is sync or async (ie, if the read call
+    // has returned yet), so that we know whether or not it's safe to emit
+    // 'readable' etc.
+    //
+    // 3. Actually pull the requested chunks out of the buffer and return.
+
+    // if we need a readable event, then we need to do some reading.
+    let doRead = (state[kState] & kNeedReadable) !== 0;
+    debug('need readable', doRead);
+
+    // If we currently have less than the highWaterMark, then also read some.
+    if (state.length === 0 || state.length - n < state.highWaterMark) {
+      doRead = true;
+      debug('length less than watermark', doRead);
+    }
+
+    // However, if we've ended, then there's no point, if we're already
+    // reading, then it's unnecessary, if we're constructing we have to wait,
+    // and if we're destroyed or errored, then it's not allowed,
+    if ((state[kState] & (kReading | kEnded | kDestroyed | kErrored | kConstructed)) !== kConstructed) {
+      doRead = false;
+      debug('reading, ended or constructing', doRead);
+    } else if (doRead) {
+      debug('do read');
+      state[kState] |= kReading | kSync;
+      // If the length is currently zero, then we *need* a readable event.
+      if (state.length === 0)
+        state[kState] |= kNeedReadable;
+
+      // Call internal read method
+      try {
+        this._read(state.highWaterMark);
+      } catch (err) {
+        errorOrDestroy(this, err);
+      }
+      state[kState] &= ~kSync;
+
+      // If _read pushed data synchronously, then `reading` will be false,
+      // and we need to re-evaluate how much data we can return to the user.
+      if ((state[kState] & kReading) === 0)
+        n = howMuchToRead(nOrig, state);
+    }
+
+    let ret;
+    if (n > 0)
+      ret = fromList(n, state);
+    else
+      ret = null;
+
+    if (ret === null) {
+      state[kState] |= state.length <= state.highWaterMark ? kNeedReadable : 0;
+      n = 0;
+    } else {
+      state.length -= n;
+      if ((state[kState] & kMultiAwaitDrain) !== 0) {
+        state.awaitDrainWriters.clear();
+      } else {
+        state.awaitDrainWriters = null;
+      }
+    }
+
+    if (state.length === 0) {
+      // If we have nothing in the buffer, then we want to know
+      // as soon as we *do* get something into the buffer.
+      if ((state[kState] & kEnded) === 0)
+        state[kState] |= kNeedReadable;
+
+      // If we tried to read() past the EOF, then emit end on the next tick.
+      if (nOrig !== n && (state[kState] & kEnded) !== 0)
+        endReadable(this);
+    }
+
+    if (ret !== null && (state[kState] & (kErrorEmitted | kCloseEmitted)) === 0) {
+      state[kState] |= kDataEmitted;
+      this.emit('data', ret);
+    }
+
+    return ret;
+  };
 
   function onEofChunk(stream, state) {
     debug('onEofChunk');
@@ -2795,7 +2423,174 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
   // call cb(er, data) where data is <= n in length.
   // for virtual (non-string, non-buffer) streams, "length" is somewhat
   // arbitrary, and perhaps not very meaningful.
+  Readable.prototype._read = function(n) {
+    throw new $ERR_METHOD_NOT_IMPLEMENTED('_read()');
+  };
 
+  Readable.prototype.pipe = function(dest, pipeOpts) {
+    const src = this;
+    const state = this._readableState;
+
+    if (state.pipes.length === 1) {
+      if ((state[kState] & kMultiAwaitDrain) === 0) {
+        state[kState] |= kMultiAwaitDrain;
+        state.awaitDrainWriters = new SafeSet(
+          state.awaitDrainWriters ? [state.awaitDrainWriters] : [],
+        );
+      }
+    }
+
+    state.pipes.push(dest);
+    debug('pipe count=%d opts=%j', state.pipes.length, pipeOpts);
+
+    const doEnd = (!pipeOpts || pipeOpts.end !== false) &&
+                dest !== process.stdout &&
+                dest !== process.stderr;
+
+    const endFn = doEnd ? onend : unpipe;
+    if ((state[kState] & kEndEmitted) !== 0)
+      process.nextTick(endFn);
+    else
+      src.once('end', endFn);
+
+    dest.on('unpipe', onunpipe);
+    function onunpipe(readable, unpipeInfo) {
+      debug('onunpipe');
+      if (readable === src) {
+        if (unpipeInfo && unpipeInfo.hasUnpiped === false) {
+          unpipeInfo.hasUnpiped = true;
+          cleanup();
+        }
+      }
+    }
+
+    function onend() {
+      debug('onend');
+      dest.end();
+    }
+
+    let ondrain;
+
+    let cleanedUp = false;
+    function cleanup() {
+      debug('cleanup');
+      // Cleanup event handlers once the pipe is broken.
+      dest.removeListener('close', onclose);
+      dest.removeListener('finish', onfinish);
+      if (ondrain) {
+        dest.removeListener('drain', ondrain);
+      }
+      dest.removeListener('error', onerror);
+      dest.removeListener('unpipe', onunpipe);
+      src.removeListener('end', onend);
+      src.removeListener('end', unpipe);
+      src.removeListener('data', ondata);
+
+      cleanedUp = true;
+
+      // If the reader is waiting for a drain event from this
+      // specific writer, then it would cause it to never start
+      // flowing again.
+      // So, if this is awaiting a drain, then we just call it now.
+      // If we don't know, then assume that we are waiting for one.
+      if (ondrain && state.awaitDrainWriters &&
+          (!dest._writableState || dest._writableState.needDrain))
+        ondrain();
+    }
+
+    function pause() {
+      // If the user unpiped during `dest.write()`, it is possible
+      // to get stuck in a permanently paused state if that write
+      // also returned false.
+      // => Check whether `dest` is still a piping destination.
+      if (!cleanedUp) {
+        if (state.pipes.length === 1 && state.pipes[0] === dest) {
+          debug('false write response, pause', 0);
+          state.awaitDrainWriters = dest;
+          state[kState] &= ~kMultiAwaitDrain;
+        } else if (state.pipes.length > 1 && state.pipes.includes(dest)) {
+          debug('false write response, pause', state.awaitDrainWriters.size);
+          state.awaitDrainWriters.add(dest);
+        }
+        src.pause();
+      }
+      if (!ondrain) {
+        // When the dest drains, it reduces the awaitDrain counter
+        // on the source.  This would be more elegant with a .once()
+        // handler in flow(), but adding and removing repeatedly is
+        // too slow.
+        ondrain = pipeOnDrain(src, dest);
+        dest.on('drain', ondrain);
+      }
+    }
+
+    src.on('data', ondata);
+    function ondata(chunk) {
+      debug('ondata');
+      try {
+        const ret = dest.write(chunk);
+        debug('dest.write', ret);
+
+        if (ret === false) {
+          pause();
+        }
+      } catch (error) {
+        dest.destroy(error);
+      }
+    }
+
+    // If the dest has an error, then stop piping into it.
+    // However, don't suppress the throwing behavior for this.
+    function onerror(er) {
+      debug('onerror', er);
+      unpipe();
+      dest.removeListener('error', onerror);
+      if (dest.listenerCount('error') === 0) {
+        const s = dest._writableState || dest._readableState;
+        if (s && !s.errorEmitted) {
+          // User incorrectly emitted 'error' directly on the stream.
+          errorOrDestroy(dest, er);
+        } else {
+          dest.emit('error', er);
+        }
+      }
+    }
+
+    // Make sure our error handler is attached before userland ones.
+    prependListener(dest, 'error', onerror);
+
+    // Both close and finish should trigger unpipe, but only once.
+    function onclose() {
+      dest.removeListener('finish', onfinish);
+      unpipe();
+    }
+    dest.once('close', onclose);
+    function onfinish() {
+      debug('onfinish');
+      dest.removeListener('close', onclose);
+      unpipe();
+    }
+    dest.once('finish', onfinish);
+
+    function unpipe() {
+      debug('unpipe');
+      src.unpipe(dest);
+    }
+
+    // Tell the dest that it's being piped to.
+    dest.emit('pipe', src);
+
+    // Start the flow if it hasn't been started already.
+
+    if (dest.writableNeedDrain === true) {
+      pause();
+    } else if ((state[kState] & kFlowing) === 0) {
+      debug('pipe resume');
+      src.resume();
+    }
+
+    return dest;
+  };
 
   function pipeOnDrain(src, dest) {
     return function pipeOnDrainFunctionResult() {
@@ -2820,13 +2615,111 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
   }
 
 
+  Readable.prototype.unpipe = function(dest) {
+    const state = this._readableState;
+    const unpipeInfo = { hasUnpiped: false };
+
+    // If we're not piping anywhere, then do nothing.
+    if (state.pipes.length === 0)
+      return this;
+
+    if (!dest) {
+      // remove all.
+      const dests = state.pipes;
+      state.pipes = [];
+      this.pause();
+
+      for (let i = 0; i < dests.length; i++)
+        dests[i].emit('unpipe', this, { hasUnpiped: false });
+      return this;
+    }
+
+    // Try to find the right one.
+    const index = ArrayPrototypeIndexOf(state.pipes, dest);
+    if (index === -1)
+      return this;
+
+    state.pipes.splice(index, 1);
+    if (state.pipes.length === 0)
+      this.pause();
+
+    dest.emit('unpipe', this, unpipeInfo);
+
+    return this;
+  };
 
   // Set up data events if they are asked for
   // Ensure readable listeners eventually get something.
+  Readable.prototype.on = function(ev, fn) {
+    const res = Stream.prototype.on.call(this, ev, fn);
+    const state = this._readableState;
+
+    if (ev === 'data') {
+      state[kState] |= kDataListening;
+
+      // Update readableListening so that resume() may be a no-op
+      // a few lines down. This is needed to support once('readable').
+      state[kState] |= this.listenerCount('readable') > 0 ? kReadableListening : 0;
+
+      // Try start flowing on next tick if stream isn't explicitly paused.
+      if ((state[kState] & (kHasFlowing | kFlowing)) !== kHasFlowing) {
+        this.resume();
+      }
+    } else if (ev === 'readable') {
+      if ((state[kState] & (kEndEmitted | kReadableListening)) === 0) {
+        state[kState] |= kReadableListening | kNeedReadable | kHasFlowing;
+        state[kState] &= ~(kFlowing | kEmittedReadable);
+        debug('on readable');
+        if (state.length) {
+          emitReadable(this);
+        } else if ((state[kState] & kReading) === 0) {
+          process.nextTick(nReadingNextTick, this);
+        }
+      }
+    }
+
+    return res;
+  };
   Readable.prototype.addListener = Readable.prototype.on;
 
+  Readable.prototype.removeListener = function(ev, fn) {
+    const state = this._readableState;
+
+    const res = Stream.prototype.removeListener.call(this,
+                                                     ev, fn);
+
+    if (ev === 'readable') {
+      // We need to check if there is someone still listening to
+      // readable and reset the state. However this needs to happen
+      // after readable has been emitted but before I/O (nextTick) to
+      // support once('readable', fn) cycles. This means that calling
+      // resume within the same tick will have no
+      // effect.
+      process.nextTick(updateReadableListening, this);
+    } else if (ev === 'data' && this.listenerCount('data') === 0) {
+      state[kState] &= ~kDataListening;
+    }
+
+    return res;
+  };
   Readable.prototype.off = Readable.prototype.removeListener;
 
+  Readable.prototype.removeAllListeners = function(ev) {
+    const res = Stream.prototype.removeAllListeners.apply(this,
+                                                          arguments);
+
+    if (ev === 'readable' || ev === undefined) {
+      // We need to check if there is someone still listening to
+      // readable and reset the state. However this needs to happen
+      // after readable has been emitted but before I/O (nextTick) to
+      // support once('readable', fn) cycles. This means that calling
+      // resume within the same tick will have no
+      // effect.
+      process.nextTick(updateReadableListening, this);
+    }
+
+    return res;
+  };
 
   function updateReadableListening(self) {
     const state = self._readableState;
@@ -2857,6 +2750,25 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
 
   // pause() and resume() are remnants of the legacy readable stream API
   // If the user uses them, then switch into old mode.
+  Readable.prototype.resume = function() {
+    const state = this._readableState;
+    if ((state[kState] & kFlowing) === 0) {
+      debug('resume');
+      // We flow only if there is no one listening
+      // for readable, but we still have to call
+      // resume().
+      state[kState] |= kHasFlowing;
+      if ((state[kState] & kReadableListening) === 0) {
+        state[kState] |= kFlowing;
+      } else {
+        state[kState] &= ~kFlowing;
+      }
+      resume(this, state);
+    }
+    state[kState] |= kHasPaused;
+    state[kState] &= ~kPaused;
+    return this;
+  };
 
   function resume(stream, state) {
     if ((state[kState] & kResumeScheduled) === 0) {
@@ -2878,6 +2790,18 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
       stream.read(0);
   }
 
+  Readable.prototype.pause = function() {
+    const state = this._readableState;
+    debug('call pause');
+    if ((state[kState] & (kHasFlowing | kFlowing)) !== kHasFlowing) {
+      debug('pause');
+      state[kState] |= kHasFlowing;
+      state[kState] &= ~kFlowing;
+      this.emit('pause');
+    }
+    state[kState] |= kHasPaused | kPaused;
+    return this;
+  };
 
   function flow(stream) {
     const state = stream._readableState;
@@ -2888,11 +2812,65 @@ __webDefine("internal/streams/readable", function (module: any, exports: any, __
   // Wrap an old-style stream as the async data source.
   // This is *not* part of the readable stream interface.
   // It is an ugly unfortunate mess of history.
+  Readable.prototype.wrap = function(stream) {
+    let paused = false;
+
+    // TODO (ronag): Should this.destroy(err) emit
+    // 'error' on the wrapped stream? Would require
+    // a static factory method, e.g. Readable.wrap(stream).
+
+    stream.on('data', (chunk) => {
+      if (!this.push(chunk) && stream.pause) {
+        paused = true;
+        stream.pause();
+      }
+    });
+
+    stream.on('end', () => {
+      this.push(null);
+    });
+
+    stream.on('error', (err) => {
+      errorOrDestroy(this, err);
+    });
+
+    stream.on('close', () => {
+      this.destroy();
+    });
+
+    stream.on('destroy', () => {
+      this.destroy();
+    });
+
+    this._read = () => {
+      if (paused && stream.resume) {
+        paused = false;
+        stream.resume();
+      }
+    };
+
+    // Proxy all the other methods. Important when wrapping filters and duplexes.
+    const streamKeys = ObjectKeys(stream);
+    for (let j = 1; j < streamKeys.length; j++) {
+      const i = streamKeys[j];
+      if (this[i] === undefined && typeof stream[i] === 'function') {
+        this[i] = stream[i].bind(stream);
+      }
+    }
+
+    return this;
+  };
 
   Readable.prototype[SymbolAsyncIterator] = function() {
     return streamToAsyncIterator(this);
   };
 
+  Readable.prototype.iterator = function(options) {
+    if (options !== undefined) {
+      validateObject(options, 'options');
+    }
+    return streamToAsyncIterator(this, options);
+  };
 
   function streamToAsyncIterator(stream, options) {
     if (typeof stream.read !== 'function') {
@@ -3350,6 +3328,8 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
     SymbolHasInstance,
   } = __webPrim;
 
+  module.exports = Writable;
+  Writable.WritableState = WritableState;
 
   const EE = __req('events');
   const Stream = __req('internal/streams/legacy').Stream;
@@ -3395,252 +3375,8 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
 
   const { errorOrDestroy } = destroyImpl;
 
-  class WritableState {
-    constructor(options, stream, isDuplex) {
-      // Bit map field to store WritableState more efficiently with 1 bit per field
-      // instead of a V8 slot per field.
-      this[kState] = kSync | kConstructed | kEmitClose | kAutoDestroy;
-
-      if (options?.objectMode)
-        this[kState] |= kObjectMode;
-
-      if (isDuplex && options?.writableObjectMode)
-        this[kState] |= kObjectMode;
-
-      // The point at which write() starts returning false
-      // Note: 0 is a valid value, means that we always return false if
-      // the entire buffer is not flushed immediately on write().
-      this.highWaterMark = options ?
-        getHighWaterMark(this, options, 'writableHighWaterMark', isDuplex) :
-        getDefaultHighWaterMark(false);
-
-      if (!options || options.decodeStrings !== false) this[kState] |= kDecodeStrings;
-
-      // Should close be emitted on destroy. Defaults to true.
-      if (options && options.emitClose === false) this[kState] &= ~kEmitClose;
-
-      // Should .destroy() be called after 'end' (and potentially 'finish').
-      if (options && options.autoDestroy === false) this[kState] &= ~kAutoDestroy;
-
-      // Crypto is kind of old and crusty.  Historically, its default string
-      // encoding is 'binary' so we have to make this configurable.
-      // Everything else in the universe uses 'utf8', though.
-      const defaultEncoding = options ? options.defaultEncoding : null;
-      if (defaultEncoding == null || defaultEncoding === 'utf8' || defaultEncoding === 'utf-8') {
-        this[kState] |= kDefaultUTF8Encoding;
-      } else if (Buffer.isEncoding(defaultEncoding)) {
-        this[kState] &= ~kDefaultUTF8Encoding;
-        this[kDefaultEncodingValue] = defaultEncoding;
-      } else {
-        throw new $ERR_UNKNOWN_ENCODING(defaultEncoding);
-      }
-
-      // Not an actual buffer we keep track of, but a measurement
-      // of how much we're waiting to get pushed to some underlying
-      // socket or file.
-      this.length = 0;
-
-      // When true all writes will be buffered until .uncork() call.
-      this.corked = 0;
-
-      // The callback that's passed to _write(chunk, cb).
-      this.onwrite = onwrite.bind(undefined, stream);
-
-      // The amount that is being written when _write is called.
-      this.writelen = 0;
-
-      resetBuffer(this);
-
-      // Number of pending user-supplied write callbacks
-      // this must be 0 before 'finish' can be emitted.
-      this.pendingcb = 0;
-    }
-
-    getBuffer() {
-      return (this[kState] & kBuffered) === 0 ? [] : ArrayPrototypeSlice(this.buffered, this.bufferedIndex);
-    }
-  }
-
-  class Writable extends Stream {
-    constructor(options) {
-      super(options);
-
-      this._events = {
-        __proto__: null,
-        close: undefined,
-        error: undefined,
-        prefinish: undefined,
-        finish: undefined,
-        drain: undefined,
-        // Skip uncommon events...
-        // [destroyImpl.kConstruct]: undefined,
-        // [destroyImpl.kDestroy]: undefined,
-      };
-
-      this._writableState = new WritableState(options, this, false);
-
-      if (options) {
-        if (typeof options.write === 'function')
-          this._write = options.write;
-
-        if (typeof options.writev === 'function')
-          this._writev = options.writev;
-
-        if (typeof options.destroy === 'function')
-          this._destroy = options.destroy;
-
-        if (typeof options.final === 'function')
-          this._final = options.final;
-
-        if (typeof options.construct === 'function')
-          this._construct = options.construct;
-
-        if (options.signal)
-          addAbortSignal(options.signal, this);
-      }
-
-
-      if (this._construct != null) {
-        destroyImpl.construct(this, () => {
-          this._writableState[kOnConstructed](this);
-        });
-      }
-    }
-
-    pipe() {
-      errorOrDestroy(this, new $ERR_STREAM_CANNOT_PIPE());
-    }
-
-    write(chunk, encoding, cb) {
-      if (encoding != null && typeof encoding === 'function') {
-        cb = encoding;
-        encoding = null;
-      }
-
-      return _write(this, chunk, encoding, cb) === true;
-    }
-
-    cork() {
-      const state = this._writableState;
-
-      state[kState] |= kCorked;
-      state.corked++;
-    }
-
-    uncork() {
-      const state = this._writableState;
-
-      if (state.corked) {
-        state.corked--;
-
-        if (!state.corked) {
-          state[kState] &= ~kCorked;
-        }
-
-        if ((state[kState] & kWriting) === 0)
-          clearBuffer(this, state);
-      }
-    }
-
-    setDefaultEncoding(encoding) {
-      // node::ParseEncoding() requires lower case.
-      if (typeof encoding === 'string')
-        encoding = StringPrototypeToLowerCase(encoding);
-      if (!Buffer.isEncoding(encoding))
-        throw new $ERR_UNKNOWN_ENCODING(encoding);
-      this._writableState.defaultEncoding = encoding;
-      return this;
-    }
-
-    _write(chunk, encoding, cb) {
-      if (this._writev) {
-        this._writev([{ chunk, encoding }], cb);
-      } else {
-        throw new $ERR_METHOD_NOT_IMPLEMENTED('_write()');
-      }
-    }
-
-    end(chunk, encoding, cb) {
-      const state = this._writableState;
-
-      if (typeof chunk === 'function') {
-        cb = chunk;
-        chunk = null;
-        encoding = null;
-      } else if (typeof encoding === 'function') {
-        cb = encoding;
-        encoding = null;
-      }
-
-      let err;
-
-      if (chunk != null) {
-        const ret = _write(this, chunk, encoding);
-        if (ret instanceof Error) {
-          err = ret;
-        }
-      }
-
-      // .end() fully uncorks.
-      if ((state[kState] & kCorked) !== 0) {
-        state.corked = 1;
-        this.uncork();
-      }
-
-      if (err) {
-        // Do nothing...
-      } else if ((state[kState] & (kEnding | kErrored)) === 0) {
-        // This is forgiving in terms of unnecessary calls to end() and can hide
-        // logic errors. However, usually such errors are harmless and causing a
-        // hard error can be disproportionately destructive. It is not always
-        // trivial for the user to determine whether end() needs to be called
-        // or not.
-
-        state[kState] |= kEnding;
-        finishMaybe(this, state, true);
-        state[kState] |= kEnded;
-      } else if ((state[kState] & kFinished) !== 0) {
-        err = new $ERR_STREAM_ALREADY_FINISHED('end');
-      } else if ((state[kState] & kDestroyed) !== 0) {
-        err = new $ERR_STREAM_DESTROYED('end');
-      }
-
-      if (typeof cb === 'function') {
-        if (err) {
-          process.nextTick(cb, err);
-        } else if ((state[kState] & kErrored) !== 0) {
-          process.nextTick(cb, state[kErroredValue]);
-        } else if ((state[kState] & kFinished) !== 0) {
-          process.nextTick(cb, null);
-        } else {
-          state[kState] |= kOnFinished;
-          state[kOnFinishedValue] ??= [];
-          state[kOnFinishedValue].push(cb);
-        }
-      }
-
-      return this;
-    }
-
-    destroy(err, cb) {
-      const state = this._writableState;
-
-      // Invoke pending callbacks.
-      if ((state[kState] & (kBuffered | kOnFinished)) !== 0 && (state[kState] & kDestroyed) === 0) {
-        process.nextTick(errorBuffer, state);
-      }
-
-      destroy.call(this, err, cb);
-      return this;
-    }
-
-    _destroy(err, cb) {
-      cb(err);
-    }
-  }
-
-  module.exports = Writable;
-  Writable.WritableState = WritableState;
+  ObjectSetPrototypeOf(Writable.prototype, Stream.prototype);
+  ObjectSetPrototypeOf(Writable, Stream);
 
   function nop() {}
 
@@ -3851,6 +3587,65 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
 
   });
 
+  function WritableState(options, stream, isDuplex) {
+    // Bit map field to store WritableState more efficiently with 1 bit per field
+    // instead of a V8 slot per field.
+    this[kState] = kSync | kConstructed | kEmitClose | kAutoDestroy;
+
+    if (options?.objectMode)
+      this[kState] |= kObjectMode;
+
+    if (isDuplex && options?.writableObjectMode)
+      this[kState] |= kObjectMode;
+
+    // The point at which write() starts returning false
+    // Note: 0 is a valid value, means that we always return false if
+    // the entire buffer is not flushed immediately on write().
+    this.highWaterMark = options ?
+      getHighWaterMark(this, options, 'writableHighWaterMark', isDuplex) :
+      getDefaultHighWaterMark(false);
+
+    if (!options || options.decodeStrings !== false) this[kState] |= kDecodeStrings;
+
+    // Should close be emitted on destroy. Defaults to true.
+    if (options && options.emitClose === false) this[kState] &= ~kEmitClose;
+
+    // Should .destroy() be called after 'end' (and potentially 'finish').
+    if (options && options.autoDestroy === false) this[kState] &= ~kAutoDestroy;
+
+    // Crypto is kind of old and crusty.  Historically, its default string
+    // encoding is 'binary' so we have to make this configurable.
+    // Everything else in the universe uses 'utf8', though.
+    const defaultEncoding = options ? options.defaultEncoding : null;
+    if (defaultEncoding == null || defaultEncoding === 'utf8' || defaultEncoding === 'utf-8') {
+      this[kState] |= kDefaultUTF8Encoding;
+    } else if (Buffer.isEncoding(defaultEncoding)) {
+      this[kState] &= ~kDefaultUTF8Encoding;
+      this[kDefaultEncodingValue] = defaultEncoding;
+    } else {
+      throw new $ERR_UNKNOWN_ENCODING(defaultEncoding);
+    }
+
+    // Not an actual buffer we keep track of, but a measurement
+    // of how much we're waiting to get pushed to some underlying
+    // socket or file.
+    this.length = 0;
+
+    // When true all writes will be buffered until .uncork() call.
+    this.corked = 0;
+
+    // The callback that's passed to _write(chunk, cb).
+    this.onwrite = onwrite.bind(undefined, stream);
+
+    // The amount that is being written when _write is called.
+    this.writelen = 0;
+
+    resetBuffer(this);
+
+    // Number of pending user-supplied write callbacks
+    // this must be 0 before 'finish' can be emitted.
+    this.pendingcb = 0;
+  }
 
   function resetBuffer(state) {
     state[kBufferedValue] = null;
@@ -3859,6 +3654,9 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
     state[kState] &= ~kBuffered;
   }
 
+  WritableState.prototype.getBuffer = function getBuffer() {
+    return (this[kState] & kBuffered) === 0 ? [] : ArrayPrototypeSlice(this.buffered, this.bufferedIndex);
+  };
 
   ObjectDefineProperty(WritableState.prototype, 'bufferedRequestCount', {
     __proto__: null,
@@ -3877,6 +3675,51 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
     }
   };
 
+  function Writable(options) {
+    if (!(this instanceof Writable))
+      return new Writable(options);
+
+    this._events ??= {
+      close: undefined,
+      error: undefined,
+      prefinish: undefined,
+      finish: undefined,
+      drain: undefined,
+      // Skip uncommon events...
+      // [destroyImpl.kConstruct]: undefined,
+      // [destroyImpl.kDestroy]: undefined,
+    };
+
+    this._writableState = new WritableState(options, this, false);
+
+    if (options) {
+      if (typeof options.write === 'function')
+        this._write = options.write;
+
+      if (typeof options.writev === 'function')
+        this._writev = options.writev;
+
+      if (typeof options.destroy === 'function')
+        this._destroy = options.destroy;
+
+      if (typeof options.final === 'function')
+        this._final = options.final;
+
+      if (typeof options.construct === 'function')
+        this._construct = options.construct;
+
+      if (options.signal)
+        addAbortSignal(options.signal, this);
+    }
+
+    Stream.call(this, options);
+
+    if (this._construct != null) {
+      destroyImpl.construct(this, () => {
+        this._writableState[kOnConstructed](this);
+      });
+    }
+  }
 
   ObjectDefineProperty(Writable, SymbolHasInstance, {
     __proto__: null,
@@ -3889,6 +3732,9 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
   });
 
   // Otherwise people can pipe Writable streams, which is just wrong.
+  Writable.prototype.pipe = function() {
+    errorOrDestroy(this, new $ERR_STREAM_CANNOT_PIPE());
+  };
 
   function _write(stream, chunk, encoding, cb) {
     const state = stream._writableState;
@@ -3941,9 +3787,46 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
     return writeOrBuffer(stream, state, chunk, encoding, cb);
   }
 
+  Writable.prototype.write = function(chunk, encoding, cb) {
+    if (encoding != null && typeof encoding === 'function') {
+      cb = encoding;
+      encoding = null;
+    }
 
+    return _write(this, chunk, encoding, cb) === true;
+  };
 
+  Writable.prototype.cork = function() {
+    const state = this._writableState;
 
+    state[kState] |= kCorked;
+    state.corked++;
+  };
+
+  Writable.prototype.uncork = function() {
+    const state = this._writableState;
+
+    if (state.corked) {
+      state.corked--;
+
+      if (!state.corked) {
+        state[kState] &= ~kCorked;
+      }
+
+      if ((state[kState] & kWriting) === 0)
+        clearBuffer(this, state);
+    }
+  };
+
+  Writable.prototype.setDefaultEncoding = function setDefaultEncoding(encoding) {
+    // node::ParseEncoding() requires lower case.
+    if (typeof encoding === 'string')
+      encoding = StringPrototypeToLowerCase(encoding);
+    if (!Buffer.isEncoding(encoding))
+      throw new $ERR_UNKNOWN_ENCODING(encoding);
+    this._writableState.defaultEncoding = encoding;
+    return this;
+  };
 
   // If we're already writing something, then just put this
   // in the queue, and wait our turn.  Otherwise, call _write
@@ -4198,9 +4081,77 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
     state[kState] &= ~kBufferProcessing;
   }
 
+  Writable.prototype._write = function(chunk, encoding, cb) {
+    if (this._writev) {
+      this._writev([{ chunk, encoding }], cb);
+    } else {
+      throw new $ERR_METHOD_NOT_IMPLEMENTED('_write()');
+    }
+  };
 
   Writable.prototype._writev = null;
 
+  Writable.prototype.end = function(chunk, encoding, cb) {
+    const state = this._writableState;
+
+    if (typeof chunk === 'function') {
+      cb = chunk;
+      chunk = null;
+      encoding = null;
+    } else if (typeof encoding === 'function') {
+      cb = encoding;
+      encoding = null;
+    }
+
+    let err;
+
+    if (chunk != null) {
+      const ret = _write(this, chunk, encoding);
+      if (ret instanceof Error) {
+        err = ret;
+      }
+    }
+
+    // .end() fully uncorks.
+    if ((state[kState] & kCorked) !== 0) {
+      state.corked = 1;
+      this.uncork();
+    }
+
+    if (err) {
+      // Do nothing...
+    } else if ((state[kState] & (kEnding | kErrored)) === 0) {
+      // This is forgiving in terms of unnecessary calls to end() and can hide
+      // logic errors. However, usually such errors are harmless and causing a
+      // hard error can be disproportionately destructive. It is not always
+      // trivial for the user to determine whether end() needs to be called
+      // or not.
+
+      state[kState] |= kEnding;
+      finishMaybe(this, state, true);
+      state[kState] |= kEnded;
+    } else if ((state[kState] & kFinished) !== 0) {
+      err = new $ERR_STREAM_ALREADY_FINISHED('end');
+    } else if ((state[kState] & kDestroyed) !== 0) {
+      err = new $ERR_STREAM_DESTROYED('end');
+    }
+
+    if (typeof cb === 'function') {
+      if (err) {
+        process.nextTick(cb, err);
+      } else if ((state[kState] & kErrored) !== 0) {
+        process.nextTick(cb, state[kErroredValue]);
+      } else if ((state[kState] & kFinished) !== 0) {
+        process.nextTick(cb, null);
+      } else {
+        state[kState] |= kOnFinished;
+        state[kOnFinishedValue] ??= [];
+        state[kOnFinishedValue].push(cb);
+      }
+    }
+
+    return this;
+  };
 
   function needFinish(state) {
     return (
@@ -4446,8 +4397,22 @@ __webDefine("internal/streams/writable", function (module: any, exports: any, __
   });
 
   const destroy = destroyImpl.destroy;
+  Writable.prototype.destroy = function(err, cb) {
+    const state = this._writableState;
+
+    // Invoke pending callbacks.
+    if ((state[kState] & (kBuffered | kOnFinished)) !== 0 && (state[kState] & kDestroyed) === 0) {
+      process.nextTick(errorBuffer, state);
+    }
+
+    destroy.call(this, err, cb);
+    return this;
+  };
 
   Writable.prototype._undestroy = destroyImpl.undestroy;
+  Writable.prototype._destroy = function(err, cb) {
+    cb(err);
+  };
 
   Writable.prototype[EE.captureRejectionSymbol] = function(err) {
     this.destroy(err);
@@ -4519,6 +4484,7 @@ __webDefine("internal/streams/duplex", function (module: any, exports: any, __re
     ObjectSetPrototypeOf,
   } = __webPrim;
 
+  module.exports = Duplex;
 
   const Stream = __req('internal/streams/legacy').Stream;
   const Readable = __req('internal/streams/readable');
@@ -4531,87 +4497,11 @@ __webDefine("internal/streams/duplex", function (module: any, exports: any, __re
   const destroyImpl = __req('internal/streams/destroy');
   const { kOnConstructed } = __req('internal/streams/utils');
 
-  class Duplex extends Readable {
-    constructor(options) {
-      __streamBare.options = options;
-      super(__streamBare);
-
-      this._events = {
-        __proto__: null,
-        close: undefined,
-        error: undefined,
-        prefinish: undefined,
-        finish: undefined,
-        drain: undefined,
-        data: undefined,
-        end: undefined,
-        readable: undefined,
-        // Skip uncommon events...
-        // pause: undefined,
-        // resume: undefined,
-        // pipe: undefined,
-        // unpipe: undefined,
-        // [destroyImpl.kConstruct]: undefined,
-        // [destroyImpl.kDestroy]: undefined,
-      };
-
-      this._readableState = new Readable.ReadableState(options, this, true);
-      this._writableState = new Writable.WritableState(options, this, true);
-
-      if (options) {
-        this.allowHalfOpen = options.allowHalfOpen !== false;
-
-        if (options.readable === false) {
-          this._readableState.readable = false;
-          this._readableState.ended = true;
-          this._readableState.endEmitted = true;
-        }
-
-        if (options.writable === false) {
-          this._writableState.writable = false;
-          this._writableState.ending = true;
-          this._writableState.ended = true;
-          this._writableState.finished = true;
-        }
-
-        if (typeof options.read === 'function')
-          this._read = options.read;
-
-        if (typeof options.write === 'function')
-          this._write = options.write;
-
-        if (typeof options.writev === 'function')
-          this._writev = options.writev;
-
-        if (typeof options.destroy === 'function')
-          this._destroy = options.destroy;
-
-        if (typeof options.final === 'function')
-          this._final = options.final;
-
-        if (typeof options.construct === 'function')
-          this._construct = options.construct;
-
-        if (options.signal)
-          addAbortSignal(options.signal, this);
-      } else {
-        this.allowHalfOpen = true;
-      }
-
-
-      if (this._construct != null) {
-        destroyImpl.construct(this, () => {
-          this._readableState[kOnConstructed](this);
-          this._writableState[kOnConstructed](this);
-        });
-      }
-    }
-  }
-
-  module.exports = Duplex;
+  ObjectSetPrototypeOf(Duplex.prototype, Readable.prototype);
+  ObjectSetPrototypeOf(Duplex, Readable);
 
   {
-    const keys = Object.getOwnPropertyNames(Writable.prototype).filter((k) => k !== 'constructor' && typeof ObjectGetOwnPropertyDescriptor(Writable.prototype, k).value === 'function');
+    const keys = ObjectKeys(Writable.prototype);
     // Allow the keys array to be GC'ed.
     for (let i = 0; i < keys.length; i++) {
       const method = keys[i];
@@ -4622,6 +4512,80 @@ __webDefine("internal/streams/duplex", function (module: any, exports: any, __re
   // Use the `destroy` method of `Writable`.
   Duplex.prototype.destroy = Writable.prototype.destroy;
 
+  function Duplex(options) {
+    if (!(this instanceof Duplex))
+      return new Duplex(options);
+
+    this._events ??= {
+      close: undefined,
+      error: undefined,
+      prefinish: undefined,
+      finish: undefined,
+      drain: undefined,
+      data: undefined,
+      end: undefined,
+      readable: undefined,
+      // Skip uncommon events...
+      // pause: undefined,
+      // resume: undefined,
+      // pipe: undefined,
+      // unpipe: undefined,
+      // [destroyImpl.kConstruct]: undefined,
+      // [destroyImpl.kDestroy]: undefined,
+    };
+
+    this._readableState = new Readable.ReadableState(options, this, true);
+    this._writableState = new Writable.WritableState(options, this, true);
+
+    if (options) {
+      this.allowHalfOpen = options.allowHalfOpen !== false;
+
+      if (options.readable === false) {
+        this._readableState.readable = false;
+        this._readableState.ended = true;
+        this._readableState.endEmitted = true;
+      }
+
+      if (options.writable === false) {
+        this._writableState.writable = false;
+        this._writableState.ending = true;
+        this._writableState.ended = true;
+        this._writableState.finished = true;
+      }
+
+      if (typeof options.read === 'function')
+        this._read = options.read;
+
+      if (typeof options.write === 'function')
+        this._write = options.write;
+
+      if (typeof options.writev === 'function')
+        this._writev = options.writev;
+
+      if (typeof options.destroy === 'function')
+        this._destroy = options.destroy;
+
+      if (typeof options.final === 'function')
+        this._final = options.final;
+
+      if (typeof options.construct === 'function')
+        this._construct = options.construct;
+
+      if (options.signal)
+        addAbortSignal(options.signal, this);
+    } else {
+      this.allowHalfOpen = true;
+    }
+
+    Stream.call(this, options);
+
+    if (this._construct != null) {
+      destroyImpl.construct(this, () => {
+        this._readableState[kOnConstructed](this);
+        this._writableState[kOnConstructed](this);
+      });
+    }
+  }
 
   ObjectDefineProperties(Duplex.prototype, {
     writable:
@@ -4759,103 +4723,60 @@ __webDefine("internal/streams/transform", function (module: any, exports: any, _
     ObjectSetPrototypeOf,
   } = __webPrim;
 
+  module.exports = Transform;
   const {
     $ERR_METHOD_NOT_IMPLEMENTED,
   } = __req('internal/errors').codes;
   const Duplex = __req('internal/streams/duplex');
   const { getHighWaterMark } = __req('internal/streams/state');
-  class Transform extends Duplex {
-    constructor(options) {
-
-      // TODO (ronag): This should preferably always be
-      // applied but would be semver-major. Or even better;
-      // make Transform a Readable with the Writable interface.
-      const readableHighWaterMark = options ? getHighWaterMark({}, options, 'readableHighWaterMark', true) : null;
-      if (readableHighWaterMark === 0) {
-        // A Duplex will buffer both on the writable and readable side while
-        // a Transform just wants to buffer hwm number of elements. To avoid
-        // buffering twice we disable buffering on the writable side.
-        options = {
-          ...options,
-          highWaterMark: null,
-          readableHighWaterMark,
-          writableHighWaterMark: options.writableHighWaterMark || 0,
-        };
-      }
-
-      super(options);
-
-      // We have implemented the _read method, and done the other things
-      // that Readable wants before the first _read call, so unset the
-      // sync guard flag.
-      this._readableState.sync = false;
-
-      this[kCallback] = null;
-
-      if (options) {
-        if (typeof options.transform === 'function')
-          this._transform = options.transform;
-
-        if (typeof options.flush === 'function')
-          this._flush = options.flush;
-      }
-
-      // When the writable side finishes, then flush out anything remaining.
-      // Backwards compat. Some Transform streams incorrectly implement _final
-      // instead of or in addition to _flush. By using 'prefinish' instead of
-      // implementing _final we continue supporting this unfortunate use case.
-      this.on('prefinish', prefinish);
-    }
-
-    _transform(chunk, encoding, callback) {
-      throw new $ERR_METHOD_NOT_IMPLEMENTED('_transform()');
-    }
-
-    _write(chunk, encoding, callback) {
-      const rState = this._readableState;
-      const wState = this._writableState;
-      const length = rState.length;
-
-      this._transform(chunk, encoding, (err, val) => {
-        if (err) {
-          callback(err);
-          return;
-        }
-
-        if (val != null) {
-          this.push(val);
-        }
-
-        if (rState.ended) {
-          // If user has called this.push(null) we have to
-          // delay the callback to properly propagate the new
-          // state.
-          process.nextTick(callback);
-        } else if (
-          wState.ended || // Backwards compat.
-          length === rState.length || // Backwards compat.
-          rState.length < rState.highWaterMark
-        ) {
-          callback();
-        } else {
-          this[kCallback] = callback;
-        }
-      });
-    }
-
-    _read() {
-      if (this[kCallback]) {
-        const callback = this[kCallback];
-        this[kCallback] = null;
-        callback();
-      }
-    }
-  }
-
-  module.exports = Transform;
+  ObjectSetPrototypeOf(Transform.prototype, Duplex.prototype);
+  ObjectSetPrototypeOf(Transform, Duplex);
 
   const kCallback = Symbol('kCallback');
 
+  function Transform(options) {
+    if (!(this instanceof Transform))
+      return new Transform(options);
+
+    // TODO (ronag): This should preferably always be
+    // applied but would be semver-major. Or even better;
+    // make Transform a Readable with the Writable interface.
+    const readableHighWaterMark = options ? getHighWaterMark(this, options, 'readableHighWaterMark', true) : null;
+    if (readableHighWaterMark === 0) {
+      // A Duplex will buffer both on the writable and readable side while
+      // a Transform just wants to buffer hwm number of elements. To avoid
+      // buffering twice we disable buffering on the writable side.
+      options = {
+        ...options,
+        highWaterMark: null,
+        readableHighWaterMark,
+        writableHighWaterMark: options.writableHighWaterMark || 0,
+      };
+    }
+
+    Duplex.call(this, options);
+
+    // We have implemented the _read method, and done the other things
+    // that Readable wants before the first _read call, so unset the
+    // sync guard flag.
+    this._readableState.sync = false;
+
+    this[kCallback] = null;
+
+    if (options) {
+      if (typeof options.transform === 'function')
+        this._transform = options.transform;
+
+      if (typeof options.flush === 'function')
+        this._flush = options.flush;
+    }
+
+    // When the writable side finishes, then flush out anything remaining.
+    // Backwards compat. Some Transform streams incorrectly implement _final
+    // instead of or in addition to _flush. By using 'prefinish' instead of
+    // implementing _final we continue supporting this unfortunate use case.
+    this.on('prefinish', prefinish);
+  }
 
   function final(cb) {
     if (typeof this._flush === 'function' && !this.destroyed) {
@@ -4893,8 +4814,49 @@ __webDefine("internal/streams/transform", function (module: any, exports: any, _
 
   Transform.prototype._final = final;
 
+  Transform.prototype._transform = function(chunk, encoding, callback) {
+    throw new $ERR_METHOD_NOT_IMPLEMENTED('_transform()');
+  };
 
+  Transform.prototype._write = function(chunk, encoding, callback) {
+    const rState = this._readableState;
+    const wState = this._writableState;
+    const length = rState.length;
 
+    this._transform(chunk, encoding, (err, val) => {
+      if (err) {
+        callback(err);
+        return;
+      }
+
+      if (val != null) {
+        this.push(val);
+      }
+
+      if (rState.ended) {
+        // If user has called this.push(null) we have to
+        // delay the callback to properly propagate the new
+        // state.
+        process.nextTick(callback);
+      } else if (
+        wState.ended || // Backwards compat.
+        length === rState.length || // Backwards compat.
+        rState.length < rState.highWaterMark
+      ) {
+        callback();
+      } else {
+        this[kCallback] = callback;
+      }
+    });
+  };
+
+  Transform.prototype._read = function() {
+    if (this[kCallback]) {
+      const callback = this[kCallback];
+      this[kCallback] = null;
+      callback();
+    }
+  };
 });
 
 __webDefine("internal/streams/passthrough", function (module: any, exports: any, __req: any, internalBinding: any): void {
@@ -4928,22 +4890,22 @@ __webDefine("internal/streams/passthrough", function (module: any, exports: any,
     ObjectSetPrototypeOf,
   } = __webPrim;
 
-
-  const Transform = __req('internal/streams/transform');
-  class PassThrough extends Transform {
-    constructor(options) {
-      super(options);
-
-    }
-
-    _transform(chunk, encoding, cb) {
-      cb(null, chunk);
-    }
-  }
-
   module.exports = PassThrough;
 
+  const Transform = __req('internal/streams/transform');
+  ObjectSetPrototypeOf(PassThrough.prototype, Transform.prototype);
+  ObjectSetPrototypeOf(PassThrough, Transform);
 
+  function PassThrough(options) {
+    if (!(this instanceof PassThrough))
+      return new PassThrough(options);
+
+    Transform.call(this, options);
+  }
+
+  PassThrough.prototype._transform = function(chunk, encoding, cb) {
+    cb(null, chunk);
+  };
 });
 
 __webDefine("internal/streams/duplexpair", function (module: any, exports: any, __req: any, internalBinding: any): void {

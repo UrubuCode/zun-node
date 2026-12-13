@@ -1115,6 +1115,21 @@ function __evEventNames(target: any): any[] {
 // EventEmitter
 // ---------------------------------------------------------------------------
 
+// `EventEmitter.call(self, options)`, for a constructor that is a function and
+// may have made its table of events already.
+function __evInitOn(self: any, options: any): void {
+  if (self._events === undefined || self._events === null) self._events = Object.create(null);
+  self._eventsCount = 0;
+  self._maxListeners = self._maxListeners || undefined;
+  if (options !== undefined && options !== null && options.captureRejections !== undefined) {
+    __evValidateBoolean(options.captureRejections, "options.captureRejections");
+    self[__kCaptureKey] = options.captureRejections === true;
+  } else if (__evCapture.all === true) {
+    self[__kCaptureKey] = true;
+  }
+  __evDomainInit(self);
+}
+
 class EventEmitter {
   _events: any;
   _eventsCount: number = 0;

@@ -428,9 +428,6 @@ __webDefine("internal/webstreams/queuingstrategies", function (module: any, expo
 });
 
 __webDefine("internal/webstreams/readablestream", function (module: any, exports: any, __req: any, internalBinding: any): void {
-  let InternalTransferredReadableStream: any;
-  let InternalReadableStream: any;
-  let InternalReadableByteStream: any;
 
   const {
     ArrayBuffer,
@@ -975,14 +972,14 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
     from: kEnumerableProperty,
   });
 
-  InternalTransferredReadableStream = function (this: any) {
+  function InternalTransferredReadableStream() {
     ObjectSetPrototypeOf(this, $ReadableStream.prototype);
     markTransferMode(this, false, true);
     this[kType] = 'ReadableStream';
     this[kState] = createReadableStreamState();
 
     this[kIsClosedPromise] = PromiseWithResolvers();
-  };
+  }
 
   ObjectSetPrototypeOf(InternalTransferredReadableStream.prototype, $ReadableStream.prototype);
   ObjectSetPrototypeOf(InternalTransferredReadableStream, $ReadableStream);
@@ -1491,7 +1488,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
     [SymbolToStringTag]: getNonWritablePropertyDescriptor(ReadableByteStreamController.name),
   });
 
-  InternalReadableStream = function (this: any, start, pull, cancel, highWaterMark, size) {
+  function InternalReadableStream(start, pull, cancel, highWaterMark, size) {
     ObjectSetPrototypeOf(this, $ReadableStream.prototype);
     markTransferMode(this, false, true);
     this[kType] = 'ReadableStream';
@@ -1506,7 +1503,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
       cancel,
       highWaterMark,
       size);
-  };
+  }
 
   ObjectSetPrototypeOf(InternalReadableStream.prototype, $ReadableStream.prototype);
   ObjectSetPrototypeOf(InternalReadableStream, $ReadableStream);
@@ -1519,7 +1516,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
     return stream;
   }
 
-  InternalReadableByteStream = function (this: any, start, pull, cancel) {
+  function InternalReadableByteStream(start, pull, cancel) {
     ObjectSetPrototypeOf(this, $ReadableStream.prototype);
     markTransferMode(this, false, true);
     this[kType] = 'ReadableStream';
@@ -1534,7 +1531,7 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
       cancel,
       0,
       undefined);
-  };
+  }
 
   ObjectSetPrototypeOf(InternalReadableByteStream.prototype, $ReadableStream.prototype);
   ObjectSetPrototypeOf(InternalReadableByteStream, $ReadableStream);
@@ -3681,8 +3678,6 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
 });
 
 __webDefine("internal/webstreams/writablestream", function (module: any, exports: any, __req: any, internalBinding: any): void {
-  let InternalTransferredWritableStream: any;
-  let InternalWritableStream: any;
 
   const {
     ArrayPrototypePush,
@@ -3929,14 +3924,14 @@ __webDefine("internal/webstreams/writablestream", function (module: any, exports
     [SymbolToStringTag]: getNonWritablePropertyDescriptor($WritableStream.name),
   });
 
-  InternalTransferredWritableStream = function (this: any) {
+  function InternalTransferredWritableStream() {
     ObjectSetPrototypeOf(this, $WritableStream.prototype);
     markTransferMode(this, false, true);
     this[kType] = 'WritableStream';
     this[kState] = createWritableStreamState();
 
     this[kIsClosedPromise] = PromiseWithResolvers();
-  };
+  }
 
   ObjectSetPrototypeOf(InternalTransferredWritableStream.prototype, $WritableStream.prototype);
   ObjectSetPrototypeOf(InternalTransferredWritableStream, $WritableStream);
@@ -4114,7 +4109,7 @@ __webDefine("internal/webstreams/writablestream", function (module: any, exports
     [SymbolToStringTag]: getNonWritablePropertyDescriptor(WritableStreamDefaultController.name),
   });
 
-  InternalWritableStream = function (this: any, start, write, close, abort, highWaterMark, size) {
+  function InternalWritableStream(start, write, close, abort, highWaterMark, size) {
     ObjectSetPrototypeOf(this, $WritableStream.prototype);
     markTransferMode(this, false, true);
     this[kType] = 'WritableStream';
@@ -4132,7 +4127,7 @@ __webDefine("internal/webstreams/writablestream", function (module: any, exports
       highWaterMark,
       size,
     );
-  };
+  }
 
   ObjectSetPrototypeOf(InternalWritableStream.prototype, $WritableStream.prototype);
   ObjectSetPrototypeOf(InternalWritableStream, $WritableStream);
@@ -4989,7 +4984,6 @@ __webDefine("internal/webstreams/writablestream", function (module: any, exports
 });
 
 __webDefine("internal/webstreams/transformstream", function (module: any, exports: any, __req: any, internalBinding: any): void {
-  let InternalTransferredTransformStream: any;
 
   const {
     FunctionPrototypeCall,
@@ -5202,7 +5196,7 @@ __webDefine("internal/webstreams/transformstream", function (module: any, export
     [SymbolToStringTag]: getNonWritablePropertyDescriptor($TransformStream.name),
   });
 
-  InternalTransferredTransformStream = function (this: any) {
+  function InternalTransferredTransformStream() {
     ObjectSetPrototypeOf(this, $TransformStream.prototype);
     markTransferMode(this, false, true);
     this[kType] = 'TransformStream';
@@ -5219,7 +5213,7 @@ __webDefine("internal/webstreams/transformstream", function (module: any, export
       },
       controller: undefined,
     };
-  };
+  }
 
   ObjectSetPrototypeOf(InternalTransferredTransformStream.prototype, $TransformStream.prototype);
   ObjectSetPrototypeOf(InternalTransferredTransformStream, $TransformStream);
