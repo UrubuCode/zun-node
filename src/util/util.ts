@@ -1372,45 +1372,64 @@ function __utilSplitLongString(ctx: any, text: string): string[] {
   return out;
 }
 
+const __UTIL_CLASS_SOURCE: RegExp = /^(\s+[^(]*?)\s*{/;
+const __UTIL_COMMENTS: RegExp = /(\/\/.*?\n)|(\/\*(.|\n)*?\*\/)/g;
+
+const __UTIL_GENERATOR_SOURCE: RegExp = /^(async\s+)?(function\s*)?\*/;
+// Not a method that is called `async`.
+const __UTIL_ASYNC_SOURCE: RegExp = /^async\b(?!\s*[(=]\s*\)?\s*{)/;
+
+// Node's `getClassBase`.
+function __utilClassBase(value: any, constructorName: any, tag: string): string {
+  const name: any = (Object.hasOwn(value, "name") && value.name) || "(anonymous)";
+  let base: string = "class " + name;
+  if (constructorName !== "Function" && constructorName !== null) base += " [" + constructorName + "]";
+  if (tag !== "" && constructorName !== tag) base += " [" + tag + "]";
+  if (constructorName === null) {
+    base += " extends [null prototype]";
+  } else {
+    const superName: any = Object.getPrototypeOf(value).name;
+    if (superName) base += " extends " + superName;
+  }
+  return "[" + base + "]";
+}
+
+// Node's `getFunctionBase`: a class is told from a function by its source.
+function __utilFunctionBase(value: any): string {
+  const proto: any = Object.getPrototypeOf(value);
+  const constructorName: any = proto === null ? null : "Function";
+  let tag: any = value[Symbol.toStringTag];
+  if (typeof tag !== "string" || /Function$/.test(tag)) tag = "";
+  const source: string = Function.prototype.toString.call(value);
+  if (source.startsWith("class") && source.endsWith("}")) {
+    const slice: string = source.slice(5, -1);
+    if (slice.includes("{") && (!slice.includes("(") || __UTIL_CLASS_SOURCE.test(slice.replace(__UTIL_COMMENTS, "")))) {
+      return __utilClassBase(value, constructorName, tag);
+    }
+  }
+  let type: string = "Function";
+  if (__UTIL_GENERATOR_SOURCE.test(source)) type = "Generator" + type;
+  if (__UTIL_ASYNC_SOURCE.test(source)) type = "Async" + type;
+  let base: string = "[" + type;
+  if (constructorName === null) base += " (null prototype)";
+  base += value.name === "" || value.name === undefined ? " (anonymous)]" : ": " + String(value.name) + "]";
+  if (tag !== "") base += " [" + tag + "]";
+  return base;
+}
+
 function __utilFormatFunctionValue(ctx: any, value: any, recurseTimes: number): string {
   const callable: any = __utilUnbox(value);
-  const name: any = callable.name;
-  const named = typeof name === "string" && name !== "";
-  // Node tells a class from a function with `Function.prototype.toString()`
-  // ("class …"), which this engine answers `[any]` to
-  // (https://github.com/UrubuCode/zun/issues/36). Two engine signals stand in,
-  // and they agree with each other on every form tested (declaration,
-  // expression, arrow, class, subclass, anonymous class expression, boxed and
-  // unboxed):
-  //   * a class value is tagged `[object Object]`, a function
-  //     `[object Function]` — itself a divergence from the standard, where both
-  //     are `[object Function]`;
-  //   * a class exposes `.prototype`, while a function value answers
-  //     `undefined` for it (it carries none of its own properties — zun#25).
-  // Both are read off the *unboxed* callable, and a record that could not be
-  // opened is excluded explicitly, because a `functionBox` is tagged
-  // `[object Object]` exactly like a class: that is what made every ordinary
-  // function print as `[class (anonymous)]`.
-  // `[class Foo extends Bar]` is not reachable: the base is not readable.
-  if (
-    !__utilIsBox(callable) &&
-    (__utilTag(callable) === "[object Object]" || callable.prototype !== undefined)
-  ) {
-    return __utilStylize(ctx, named ? "[class " + name + "]" : "[class (anonymous)]", "special");
+  const base: string = __utilFunctionBase(callable);
+  if (Object.keys(callable).length === 0 && ctx.showHidden !== true) return __utilStylize(ctx, base, "special");
+  if ((ctx.depth !== null && recurseTimes > Number(ctx.depth)) || Number(ctx.depth) < 0) {
+    return __utilStylize(ctx, "[" + (Object.getPrototypeOf(callable) === null ? "Function (null prototype)" : "Function") + "]", "special");
   }
-  // Node builds the prefix from the kind — `[AsyncFunction: f]`,
-  // `[GeneratorFunction: f]`, `[Function: bound f]` — which it reads off the
-  // object tag. This engine tags every callable `[object Function]`, so every
-  // one prints `[Function …]`; deriving the word from the tag the way Node does
-  // means the other kinds appear on their own if the engine ever tags them.
-  let type = "Function";
-  const tag = __utilTag(callable);
-  const inner = tag.slice(8, Number(tag.length) - 1);
-  if (inner !== "Function" && inner.slice(Number(inner.length) - 8) === "Function") {
-    type = inner;
-  }
-  const label = named ? "[" + type + ": " + name + "]" : "[" + type + " (anonymous)]";
-  return __utilStylize(ctx, label, "special");
+  ctx.seen.push(value);
+  ctx.currentDepth = recurseTimes;
+  const output: string[] = __utilFormatKeys(ctx, callable, recurseTimes, false);
+  ctx.seen.pop();
+  if (Number(output.length) === 0) return __utilStylize(ctx, base, "special");
+  return __utilReduceToSingleString(ctx, output, __utilStylize(ctx, base, "special"), ["{", "}"], 0, recurseTimes, undefined);
 }
 
 // ---------------------------------------------------------------------------
@@ -3006,11 +3025,12 @@ const __utilTypes: any = {
   isDataView(value: any): boolean {
     return false;
   },
+  // Either kind of async function, as V8 has it.
   isAsyncFunction(value: any): boolean {
-    return false;
+    return typeof value === "function" && __UTIL_ASYNC_SOURCE.test(Function.prototype.toString.call(value));
   },
   isGeneratorFunction(value: any): boolean {
-    return false;
+    return typeof value === "function" && __UTIL_GENERATOR_SOURCE.test(Function.prototype.toString.call(value));
   },
   isGeneratorObject(value: any): boolean {
     return false;
