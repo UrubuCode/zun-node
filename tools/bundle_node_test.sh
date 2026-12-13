@@ -383,6 +383,7 @@ internal/webstreams/readablestream __node_internal_webstreams_readablestream -
 internal/webstreams/writablestream __node_internal_webstreams_writablestream -
 internal/webstreams/transformstream __node_internal_webstreams_transformstream -
 v8 __node_v8 Serializer,Deserializer,DefaultSerializer,DefaultDeserializer,GCProfiler
+trace_events __node_trace_events -
 tty __node_tty ReadStream,WriteStream
 internal/tty __node_internal_tty -
 worker_threads __node_worker_threads MessagePort,MessageChannel,MessageEvent,BroadcastChannel,Worker,DOMException
@@ -719,6 +720,7 @@ internal/util/inspect src/readline/readline.ts
 internal/linkedlist tools/harness/linkedlist.ts
 internal/event_target tools/harness/event_target.ts
 [.][.]/common/tick tools/harness/tick.ts
+trace_events src/trace_events/trace_events.ts
 tty src/buffer/buffer.ts
 tty src/string_decoder/string_decoder.ts
 tty src/stream/host.ts
