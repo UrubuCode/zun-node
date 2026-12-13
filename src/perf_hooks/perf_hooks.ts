@@ -930,6 +930,12 @@ function __perfRecountObservers(): void {
   };
 }
 
+// `gc` entries, of the collections the program asks for.
+__processGcHooks.push((start: any): void => {
+  // On this module's clock.
+  __perfBuiltinPublish(0, "gc", __perfNow() - (performance.now() - start), { kind: 4, flags: 4 });
+});
+
 function __perfObserverDisconnect(id: any): void {
   __perfObserverDisconnectState(id);
   __perfRecountObservers();

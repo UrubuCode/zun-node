@@ -420,6 +420,9 @@ internal/freelist __node_internal_freelist -
 internal/options __node_internal_options -
 internal/async_hooks __node_internal_async_hooks -
 [.][.]/common/internet __node_harness_internet -
+[.][.]/common/gc __node_harness_gc -
+[.][.]/common/v8 __node_harness_v8 -
+[.][.]/common/measure-memory __node_harness_measure_memory -
 [.][.]/common/wpt __node_harness_wpt -
 perf_hooks __node_perf_hooks PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming,Performance,createHistogram,monitorEventLoopDelay
 module __node_module Module,builtinModules,isBuiltin,createRequire,SourceMap,stripTypeScriptTypes,findPackageJSON
@@ -1054,6 +1057,15 @@ internal/validators src/internal/node.ts
 module src/fs/fs.ts
 module src/module/module.ts
 [.][.]/common/internet tools/harness/internet.ts
+[.][.]/common/gc tools/harness/gc.ts
+[.][.]/common/v8 src/buffer/buffer.ts
+[.][.]/common/v8 src/string_decoder/string_decoder.ts
+[.][.]/common/v8 src/stream/host.ts
+[.][.]/common/v8 src/stream/node.ts
+[.][.]/common/v8 src/stream/tail.ts
+[.][.]/common/v8 src/v8/v8.ts
+[.][.]/common/v8 tools/harness/v8.ts
+[.][.]/common/measure-memory tools/harness/measure_memory.ts
 [.][.]/common/wpt tools/harness/wpt.ts
 "
 
@@ -2823,6 +2835,7 @@ $obj
   # `require(fixtures.path(...))`) is written at module level, before the
   # body and its wrapper, already rewritten like the body.
   perl -ne 'print if /^\/\/\@\@zun-prelude-begin/ .. /^\/\/\@\@zun-prelude-end/' "$BODY_OUT"
+  if grep -qE '^// Flags:.*--expose[-_]gc' "$SRC"; then echo "__processExposeGc();"; fi
   echo "// ==== test body ===="
   if [ "$WRAP_BODY" = 1 ]; then echo "function __zunTestBody(): any {"; fi
   perl -ne 'print unless /^\/\/\@\@zun-prelude-begin/ .. /^\/\/\@\@zun-prelude-end/' "$BODY_OUT"

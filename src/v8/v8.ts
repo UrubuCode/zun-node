@@ -1808,6 +1808,23 @@ function __v8StartCpuProfile(): any {
 // it, a second `stop()` answers `undefined`. The statistics list is empty
 // because this runtime emits no GC events — `test-v8-collect-gc-profile.js`
 // asserts entries and is listed as a gap in ../../test/v8/README.md.
+function __v8GcHeap(): any {
+  const camel = (name: string): string => name.replace(/_(\w)/g, (_: any, c: any): string => c.toUpperCase());
+  const heapStatistics: any = {};
+  const all: any = __v8GetHeapStatistics();
+  for (const key of Object.keys(all)) {
+    if (!/^(does_zap|number_of)/.test(key)) heapStatistics[camel(key)] = all[key];
+  }
+  const heapSpaceStatistics: any[] = __v8GetHeapSpaceStatistics().map((space: any): any => ({
+    spaceName: space.space_name,
+    spaceSize: space.space_size,
+    spaceUsedSize: space.space_used_size,
+    spaceAvailableSize: space.space_available_size,
+    physicalSpaceSize: space.physical_space_size,
+  }));
+  return { heapStatistics, heapSpaceStatistics };
+}
+
 class GCProfiler {
   s: any;
   constructor() {
@@ -1819,17 +1836,26 @@ class GCProfiler {
     if (state.running === true) return;
     state.running = true;
     state.startTime = __v8NowMicros();
+    // Forgets the ones before now.
+    __processHostHooks.garbageCollections();
   }
 
   stop(): any {
     const state: any = this.s;
     if (state.running !== true) return undefined;
     state.running = false;
+    // `[full, started this many ms ago, took]`; the heap is as it is now.
+    const heap: any = __v8GcHeap();
     return {
       version: 1,
       startTime: Number(state.startTime),
       endTime: __v8NowMicros(),
-      statistics: [],
+      statistics: __processHostHooks.garbageCollections().map((one: any): any => ({
+        gcType: one[0] === true ? "MarkSweepCompact" : "Scavenge",
+        cost: Number(one[2]) * 1000,
+        beforeGC: heap,
+        afterGC: heap,
+      })),
     };
   }
 }

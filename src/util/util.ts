@@ -51,10 +51,6 @@
 //     `new Boolean(true)`) are indistinguishable from `{}`, so
 //     `[Number: 1]` cannot be produced and `types.isNumberObject` and friends
 //     answer `false`.
-//   * **`Proxy`.** Detecting one needs a host hook (Node uses
-//     `internalBinding('util').getProxyDetails`); `new Proxy({}, {})` is just an
-//     object here, so `types.isProxy` answers `false` and `showProxy` has
-//     nothing to show.
 //   * **Promise state.** A promise's settled value is not readable from the
 //     language, so `inspect(Promise.resolve(1))` prints `Promise { <pending> }`
 //     rather than `Promise { 1 }`. `types.isPromise` *is* exact, because
@@ -1216,25 +1212,32 @@ function inspect(value: any, options?: any): string {
   return __utilFormatValue(ctx, value, 0);
 }
 
-function __utilIsRevokedProxy(value: any): boolean {
-  try {
-    Object.getPrototypeOf(value);
-    return false;
-  } catch (e) {
-    return true;
-  }
+function __utilFormatProxy(ctx: any, details: any, recurseTimes: number): string {
+  if (ctx.depth !== null && recurseTimes > Number(ctx.depth)) return __utilStylize(ctx, "Proxy [Array]", "special");
+  ctx.indentationLvl = Number(ctx.indentationLvl) + 2;
+  const parts: string[] = [
+    __utilFormatValue(ctx, details[0], recurseTimes + 1),
+    __utilFormatValue(ctx, details[1], recurseTimes + 1),
+  ];
+  ctx.indentationLvl = Number(ctx.indentationLvl) - 2;
+  return __utilReduceToSingleString(ctx, parts, "", ["Proxy [", "]"], 2, recurseTimes + 1, undefined);
 }
 
-function __utilFormatValue(ctx: any, value: any, recurseTimes: number): string {
+function __utilFormatValue(ctx: any, given: any, recurseTimes: number): string {
+  let value: any = given;
   const kind = typeof value;
   if (kind !== "object" && kind !== "function") {
     return __utilFormatPrimitive(ctx, value);
   }
   if (value === null) return __utilStylize(ctx, "null", "null");
-  // A revoked proxy throws on every trap. Node detects it through
-  // `getProxyDetails` and prints `<Revoked Proxy>`; here the one observable
-  // fact is that `getPrototypeOf` throws, and nothing else does.
-  if (__utilIsRevokedProxy(value)) return __utilStylize(ctx, "<Revoked Proxy>", "special");
+  // Past a proxy, so that looking at it runs none of its traps.
+  const details: any = __processHostHooks.proxyDetails(value);
+  if (details !== undefined) {
+    if (details[0] === null) return __utilStylize(ctx, "<Revoked Proxy>", "special");
+    if (ctx.showProxy) return __utilFormatProxy(ctx, details, recurseTimes);
+    value = details[0];
+    if (__processHostHooks.proxyDetails(value) !== undefined) return __utilFormatValue(ctx, value, recurseTimes);
+  }
   if (kind === "function" || __utilIsFn(value)) {
     return __utilFormatFunctionValue(ctx, value, recurseTimes);
   }
@@ -1267,12 +1270,12 @@ function __utilFormatValue(ctx: any, value: any, recurseTimes: number): string {
       // (`maybeCustom.call(context, depth, options, inspect)`).
       const customFn: any = __utilUnbox(maybeCustom);
       const produced: any = customFn.call(
-        value,
+        given,
         depth,
         __utilUserOptions(ctx),
         __utilBox(inspect),
       );
-      if (produced !== value) {
+      if (produced !== given) {
         if (typeof produced !== "string") {
           return __utilFormatValue(ctx, produced, recurseTimes);
         }
@@ -1414,6 +1417,20 @@ function __utilFormatFunctionValue(ctx: any, value: any, recurseTimes: number): 
 // formatRaw: objects
 // ---------------------------------------------------------------------------
 
+// Nothing between the braces: no element and no key `formatRaw` would show.
+function __utilIsEmptyBody(ctx: any, value: any, kind: string): boolean {
+  if (kind === "array") {
+    if (Number(value.length) !== 0) return false;
+  } else if (kind === "map" || kind === "set") {
+    if (Number(value.size) !== 0) return false;
+  } else if (kind !== "object") {
+    return false;
+  }
+  if (ctx.showHidden === true) return Reflect.ownKeys(value).every((key: any): boolean => kind === "array" && key === "length");
+  if (Object.keys(value).length !== 0) return false;
+  return Object.getOwnPropertySymbols(value).every((key: any): boolean => !Object.prototype.propertyIsEnumerable.call(value, key));
+}
+
 function __utilFormatRaw(ctx: any, value: any, recurseTimes: number): string {
   const tag = __utilTag(value);
   const ctorName = __utilCtorName(value);
@@ -1456,15 +1473,13 @@ function __utilFormatRaw(ctx: any, value: any, recurseTimes: number): string {
   }
 
   // Node answers for an empty body before it looks at the depth.
-  if (Number(ctx.depth) < 0 && kind === "object" && Reflect.ownKeys(value).length === 0) return braces[0] + braces[1];
+  const past: boolean = (ctx.depth !== null && recurseTimes > Number(ctx.depth)) || Number(ctx.depth) < 0;
+  if (past && __utilIsEmptyBody(ctx, value, kind)) return braces[0] + braces[1];
 
   // Past the depth limit a value collapses to `[<its kind>]`: `[Array]`,
   // `[Object]`, `[Map]`, `[Set]`, `[Promise]`, `[Foo]` for a class instance. A
   // `RegExp`, a `Date` and an `Error` keep their own one-line form, as in Node.
-  if (
-    (recurseTimes > Number(ctx.depth) && ctx.depth !== null) ||
-    Number(ctx.depth) < 0
-  ) {
+  if (past) {
     if (kind === "regexp" || kind === "date" || kind === "error") return base;
     let label = prefixBase;
     if (label === "") {
@@ -2223,7 +2238,13 @@ function __utilInspectWith(value: any, inspectOptions: any, overrides: any): str
 // the built-in classes the inspector already recognises answer `true` outright,
 // and for everything else a custom `toString`/`Symbol.toPrimitive` is detected
 // by probing what it produces — `[object …]` means the built-in ran.
-function __utilHasBuiltInToString(value: any): boolean {
+function __utilHasBuiltInToString(given: any): boolean {
+  let value: any = given;
+  const details: any = __processHostHooks.proxyDetails(value);
+  if (details !== undefined) {
+    if (details[0] === null) return true;
+    value = details[0];
+  }
   if (Array.isArray(value)) return true;
   if (value instanceof Date) return true;
   if (value instanceof Error) return true;
@@ -3010,7 +3031,7 @@ const __utilTypes: any = {
     return false;
   },
   isProxy(value: any): boolean {
-    return false;
+    return __processHostHooks.proxyDetails(value) !== undefined;
   },
   isExternal(value: any): boolean {
     return false;

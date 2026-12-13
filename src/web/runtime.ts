@@ -734,3 +734,10 @@ if (typeof (Error as any).isError !== "function") {
     enumerable: false,
   });
 }
+
+// `getProxyDetails(value, showProxy)`: target and handler, or the target alone.
+__webBindings.util.getProxyDetails = (value: any, both: any): any => {
+  const details: any = __processHostHooks.proxyDetails(value);
+  if (details === undefined) return undefined;
+  return both === false ? details[0] : details;
+};

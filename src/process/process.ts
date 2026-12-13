@@ -1340,20 +1340,22 @@ function __processPrevIsValid(prev: any, field: string): boolean {
   return value >= 0 && value <= __PROC_MAX_SAFE;
 }
 
+// What the engine reserved for objects and for the text of strings; it does not
+// say how much of that is live, so the two heap figures are one.
 function __processMemoryUsage(): any {
+  const heap: any = __processHostHooks.heapStatistics();
+  const reserved: number = Number(heap[0]) + Number(heap[1]);
   return {
     rss: __processRss(),
-    heapTotal: 0,
-    heapUsed: 0,
+    heapTotal: reserved,
+    heapUsed: reserved,
     external: 0,
     arrayBuffers: 0,
   };
 }
 
 // `process.memoryUsage().rss` and `process.memoryUsage.rss()` read the same
-// native. The four heap figures are **zero and documented**: Node takes them
-// from V8's heap statistics and this runtime's host surface exposes none, so a
-// made-up number would be worse than an obvious one.
+// native. `external` and `arrayBuffers` are zero: the engine counts neither apart.
 function __processRss(): number {
   const ops: any = __procOps();
   if (ops === undefined) return 0;
@@ -2710,3 +2712,35 @@ Object.defineProperty(process, Symbol.toStringTag, {
 
 // `node:process` module object for the bundler's `require` rewriting.
 const __node_process: any = process;
+
+// ---------------------------------------------------------------------------
+// globalThis.gc
+// ---------------------------------------------------------------------------
+
+// `(start)`: told of each forced collection once it is over.
+const __processGcHooks: any[] = [];
+
+function __processCollect(): void {
+  const start: number = performance.now();
+  __processHostHooks.collectGarbage();
+  for (const hook of __processGcHooks) hook(start);
+}
+
+// What `--expose-gc` puts there: V8's `gc()`, whose options choose between
+// answering at once and answering a promise.
+function __processExposeGc(): void {
+  (globalThis as any).gc = function gc(options?: any): any {
+    if (options !== null && typeof options === "object" && options.execution === "async") {
+      return new Promise((resolve: any): void => {
+        setImmediate((): void => {
+          __processCollect();
+          resolve(undefined);
+        });
+      });
+    }
+    __processCollect();
+    return undefined;
+  };
+}
+
+if (process.execArgv.some((flag: any): boolean => /^--expose[-_]gc$/.test(String(flag)))) __processExposeGc();

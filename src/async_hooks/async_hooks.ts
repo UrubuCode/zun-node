@@ -213,6 +213,8 @@ __zunAsyncGlobal.__zunAsyncDestroy = __zunAsyncDestroy;
 // AsyncResource
 // ---------------------------------------------------------------------------
 
+const __ahCollected: any = new FinalizationRegistry((held: any): void => __ahDestroy(held.id));
+
 class AsyncResource {
   __ahRecord: any = null;
 
@@ -228,6 +230,13 @@ class AsyncResource {
       throw new NodeTypeError("ERR_ASYNC_TYPE", 'Invalid name for async "type": ' + type);
     }
     this.__ahRecord = __ahCreate(type, this, trigger);
+    // `registerDestroyHook`: collected with nobody having said it is over, it is
+    // over. The registry holds the id and not the record, which leads back here.
+    const manual: boolean = opts !== null && typeof opts === "object" && opts.requireManualDestroy === true;
+    if (!manual && Number(__ahState.hooks.length) > 0) {
+      this.__ahRecord.collected = { id: this.__ahRecord.id };
+      __ahCollected.register(this, this.__ahRecord.collected, this.__ahRecord.collected);
+    }
   }
 
   runInAsyncScope(fn: any, thisArg?: any, ...args: any[]): any {
@@ -241,6 +250,7 @@ class AsyncResource {
       throw new NodeError("ERR_ASYNC_DESTROYED", "AsyncResource was already destroyed");
     }
     this.__ahRecord.destroyed = true;
+    if (this.__ahRecord.collected !== undefined) __ahCollected.unregister(this.__ahRecord.collected);
     __ahDestroy(this.__ahRecord.id);
     return this;
   }
