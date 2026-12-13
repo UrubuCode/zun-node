@@ -162,8 +162,6 @@ TAKEN = ("Event|CustomEvent|EventTarget|AbortController|AbortSignal|DOMException
 
 # (file, old, new): each must be found.
 EDITS = [
-    ("internal/data_url", "const { Buffer } = require('buffer');\n", ""),
-    ("internal/encoding", "const { Buffer } = require('buffer');\n", ""),
     ("internal/encoding", "const TextDecoder =\n", "const $TextDecoder: any =\n"),
     # A static method under a symbol is not found.
     ("internal/abort_controller", "  return AbortController[kMakeTransferable]();", "  const controller: any = new AbortController();\n  markTransferMode(controller.signal, false, true);\n  return controller;"),
@@ -300,6 +298,8 @@ def port(checkout, name):
     # The global itself, so that `[Symbol.asyncIterator]` is seen for what it is.
     text = re.sub(r"(?m)^  Symbol,\n", "", text, count=1)
     text = text.replace("= primordials;", "= __webPrim;")
+    # Read off an object, the engine's Buffer has none of its static methods.
+    text = re.sub(r"const \{\s*Buffer,?\s*\} = __req\('buffer'\);\n", "", text)
     # `new X` resolves to a class of the bundle before a local binding of that
     # name, so the error codes go under names no class has.
     text = re.sub(r"(?<!['\"\w$])ERR_(?=[A-Z])", "$ERR_", text)

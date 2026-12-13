@@ -562,7 +562,6 @@ __webDefine("internal/webstreams/readablestream", function (module: any, exports
     writableStreamDefaultWriterWrite,
   } = __req('internal/webstreams/writablestream');
 
-  const { Buffer } = __req('buffer');
 
   const assert = __req('internal/assert');
 
@@ -5878,9 +5877,6 @@ __webDefine("internal/webstreams/adapters", function (module: any, exports: any,
     isWritableEnded,
   } = __req('internal/streams/utils');
 
-  const {
-    Buffer,
-  } = __req('buffer');
 
   const {
     $AbortError,
